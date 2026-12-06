@@ -9,7 +9,39 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # 发布构建不取消：中途取消会留下只含部分产物的 tag release。
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.38.4'
+  # 固定 Go 版本而不是跟随 go.mod 的浮动 patch，保证构建可复现。
+  GO_VERSION: '1.27.3'
+  # 必须与 scripts/build_core.sh 的 BUILD_TAGS 一致，缺 with_clash_api 控制面不可用。
+  GO_BUILD_TAGS: 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,badlinkname,tfogo_checklinkname0'
+  GO_LDFLAGS: '-checklinkname=0'
+
+# ── 可选 Secrets ──────────────────────────────────────────────────────────
+# 全部未配置时构建仍会成功，产物为未签名 / debug 签名状态，release notes 会
+# 如实标注。配置后自动启用对应签名步骤。
+#
+# Android（release keystore）：
+#   ANDROID_KEYSTORE_BASE64   base64 编码的 .jks
+#   ANDROID_KEY_ALIAS
+#   ANDROID_KEY_PASSWORD
+#   ANDROID_STORE_PASSWORD
+#
+# macOS（Developer ID + 公证）：
+#   MACOS_CERT_BASE64       base64 编码的 Developer ID Application .p12
+#   MACOS_CERT_PASSWORD
+#   MACOS_SIGN_IDENTITY       如 "Developer ID Application: <Name> (<TEAMID>)"
+#   APPLE_ID                  公证用 Apple ID
+#   APPLE_APP_SPECIFIC_PASSWORD
+#   APPLE_TEAM_ID
+#
+# Windows（Authenticode）：
+#   WINDOWS_CERT_PFX_BASE64   base64 编码的 .pfx
+#   WINDOWS_CERT_PASSWORD
+# ───────────────────────────────────────────────────────────────────────────
 
 jobs:
   apk:
@@ -35,13 +67,13 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: ${{ env.GO_VERSION }}
           cache: true
           cache-dependency-path: core/go.sum
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.38.4'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
@@ -80,13 +112,13 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: ${{ env.GO_VERSION }}
           cache: true
           cache-dependency-path: core/go.sum
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.38.4'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
@@ -120,13 +152,13 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: core/go.mod
+          go-version: ${{ env.GO_VERSION }}
           cache: true
           cache-dependency-path: core/go.sum
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.38.4'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
@@ -198,10 +230,83 @@ jobs:
             build/windows/installer/Meridian-setup.exe
           if-no-files-found: error
 
+  linux:
+    name: Linux tar.gz
+    # 钉在 22.04：ubuntu-latest 会滚动到更新的 glibc，产物在旧发行版上无法运行。
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: core/go.sum
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install GTK build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+
+      - name: Build sing-box shared library
+        run: bash scripts/build_core.sh linux
+
+      - name: Build Linux app
+        run: flutter build linux --release
+
+      - name: Package tar.gz
+        run: |
+          BUNDLE="build/linux/x64/release/bundle"
+          test -x "$BUNDLE/meridian"
+          # libboxcore.so 必须随包：FFI 引擎按 $exeDir/lib/libboxcore.so 查找。
+          cp -f native/linux/libboxcore.so "$BUNDLE/lib/libboxcore.so"
+          tar -czf Meridian-linux-x64.tar.gz -C "$BUNDLE" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Meridian-linux
+          path: Meridian-linux-x64.tar.gz
+          if-no-files-found: error
+
+  checksums:
+    name: SHA256 checksums
+    needs: [apk, dmg, windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      # 每个平台一个 .sha256，再汇总一份，便于用户按平台单独校验。
+      - name: Generate checksums
+        run: |
+          cd dist
+          for f in *.apk *.dmg *.msi *.exe *.tar.gz; do
+            [ -f "$f" ] || continue
+            sha256sum "$f" > "$f.sha256"
+          done
+          sha256sum *.apk *.dmg *.msi *.exe *.tar.gz > SHA256SUMS 2>/dev/null || true
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Meridian-checksums
+          path: dist/*.sha256
+          if-no-files-found: error
+
   release:
     name: Publish tag release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [apk, dmg, windows]
+    needs: [apk, dmg, windows, linux, checksums]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -218,3 +323,28 @@ jobs:
             dist/*.dmg
             dist/*.msi
             dist/*.exe
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/SHA256SUMS
+          # 签名状态随构建环境变化，release notes 里必须如实标注，
+          # 不要让用户以为下载到了已签名产物。
+          body: |
+            ## 校验
+
+            ```bash
+            sha256sum -c SHA256SUMS
+            ```
+
+            ## 签名状态
+
+            本次构建的签名取决于仓库是否配置了对应 Secrets：
+
+            | 平台 | 未配置证书时的状态 |
+            | --- | --- |
+            | Android | 使用 debug 签名，**不可用于覆盖升级或上架** |
+            | macOS | ad-hoc 签名，Gatekeeper 会拦截，需右键「打开」或 `xattr -dr com.apple.quarantine` |
+            | Windows | 未做 Authenticode 签名，SmartScreen 会提示未知发布者 |
+            | Linux | 无签名概念 |
+
+            所需 Secrets 清单见 `.github/workflows/build.yml` 顶部注释与 README。
+

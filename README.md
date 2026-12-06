@@ -16,6 +16,26 @@ Meridian 是一个基于 **Flutter 3.38 + Go 1.27** 的 sing-box v1.14.6 图形�
 - **代理控制**：规则/全局/直连模式、一键系统代理（macOS `networksetup`、Windows `reg`、Linux `gsettings`）、TUN 模式配置与失败回滚。
 - **跨端适配**：桌面侧边栏布局 + 移动底部导航布局，冷色铝合金浅色主题与深色航海主题。
 
+## 平台支持矩阵
+
+| 功能 | macOS | Windows | Linux | Android | iOS |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| 内嵌核心（FFI / AAR / XCFramework） | ✅ | ✅ | ✅ | ✅ | ⚠️ 需先本地构建 |
+| 外部 `sing-box` 进程模式 | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Clash API 控制面（策略组 / 测速 / 流量 / 连接 / 日志） | ✅ | ✅ | ✅ | ✅ | ⚠️ 未在真机验证 |
+| 系统代理 | ✅ `networksetup` | ✅ `reg` | ✅ `gsettings` | ❌ | ❌ |
+| TUN 模式 | ✅ setuid-root 助手 | ✅ 需管理员 | ⚠️ 需 root | ✅ `VpnService` | ⚠️ 需签名验证 |
+| 内嵌 Sub-Store WebView | ❌ | ✅ `webview_windows` | ❌ | ❌ | ❌ |
+| 核心下载（Release / Alpha 双通道） | ✅ | ✅ | ✅ | ❌ | ❌ |
+| OpenWrt SSH 部署 | ✅ | ✅ | ✅ | ❌ | ❌ |
+| 订阅导入 / 模板生成 / 路由与 DNS 编辑 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 预编译包 | ⚠️ ad-hoc 签名 | ⚠️ MSI 待验证 | ✅ tar.gz | ⚠️ debug 签名 | ❌ 无 CI |
+
+**iOS 为实验性支持**：`PacketTunnelProvider`、`Boxcore.xcframework` 与 App Group 已接入
+`ios/Runner.xcodeproj`，`flutter build ios --release --no-codesign` 可编译；但
+`ios/Frameworks/` 不入库（需先跑 `scripts/build_core.sh ios`），真机 VPN 授权与签名
+仍需在 Apple Developer 账号下验证，且 CI 不覆盖 iOS。
+
 ## 目录结构
 
 ```
@@ -123,18 +143,52 @@ Meridian 以 **GNU General Public License v3.0 or later** 发布，详见
   订阅与 token 由其数据目录管理，Meridian 不记录、不序列化任何密钥。
 - **Flutter / Dart** — Google 与 Dart 项目作者，BSD-3-Clause。
 
-## GitHub Actions 出包
+## CI 与出包
 
-`.github/workflows/build.yml` **仅在推送 `v*` 标签时触发**，构建四个产物：
+### PR 质量门禁（`.github/workflows/ci.yml`）
+
+push 到 `main` 与每个 PR 都会跑：
+
+| Job | Runner | 内容 |
+| --- | --- | --- |
+| `analyze` | ubuntu-latest | `flutter analyze --fatal-infos`（要求 0 error / 0 warning） |
+| `dart-test` | ubuntu-latest | 领域单测 + Widget 测试（不含 golden，见下） |
+| `golden` | **windows-latest** | golden / ui_snapshot / android_layout 基准图校验 |
+| `go-test` | ubuntu-latest | `go test ./bridge`，带完整 build tags 与 `-checklinkname=0` |
+| `real-core` | ubuntu-latest | 先 `build_core.sh linux`，再跑真实内核 start 校验 |
+
+> golden job 必须在 Windows 上跑：`ui_snapshot_test.dart` 通过
+> `C:\Windows\Fonts` 下的系统字体生成基准图，Linux / macOS runner 没有这些字体。
+
+### 发布构建（`.github/workflows/build.yml`）
+
+**仅在推送 `v*` 标签时触发**：
 
 | 产物 | Runner | 说明 |
 | --- | --- | --- |
-| `Meridian-android.apk` | ubuntu-latest | JDK 17 + Android SDK/NDK，自动 patch gomobile 后构建 AAR 与 release APK |
+| `Meridian-android.apk` | ubuntu-latest | JDK 17 + Android SDK 35 / NDK 28.2，patch gomobile 后构建 AAR 与 release APK |
 | `Meridian-macos-<arch>.dmg` | macos-latest | 构建 dylib 与 release app，用 `hdiutil` 打包 DMG |
-| `Meridian-windows-x64.msi` | windows-latest | MinGW 构建 DLL，WiX Toolset 打包 MSI |
-| `Meridian-setup.exe` | windows-latest | Inno Setup 打包可安装 EXE |
+| `Meridian-windows-x64.msi` | windows-latest | MinGW 构建 DLL，WiX Toolset v3 打包 MSI |
+| `Meridian-setup.exe` | windows-latest | Inno Setup 6 打包可安装 EXE |
+| `Meridian-linux-x64.tar.gz` | ubuntu-22.04 | GTK3 构建，附带 `libboxcore.so`；钉在 22.04 以保证 glibc 兼容面 |
+| `SHA256SUMS` + `*.sha256` | ubuntu-latest | 每个产物单独一份校验文件，另附汇总 |
 
-产物会作为 workflow artifacts 上传；推送 `v*` 标签时 release job 会把 APK/DMG/MSI/EXE 附加到对应 GitHub Release。
+工具链固定：Flutter `3.38.4`、Go `1.27.3`、JDK 17、Android SDK 35 / NDK `28.2.13676358`。
+
+### 签名 Secrets（全部可选）
+
+未配置任何 Secret 时构建照常成功，产物为未签名 / debug 签名状态，Release
+说明会如实标注。配置后自动启用对应签名：
+
+| 平台 | Secrets |
+| --- | --- |
+| Android | `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`、`ANDROID_STORE_PASSWORD` |
+| macOS | `MACOS_CERT_BASE64`、`MACOS_CERT_PASSWORD`、`MACOS_SIGN_IDENTITY`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` |
+| Windows | `WINDOWS_CERT_PFX_BASE64`、`WINDOWS_CERT_PASSWORD` |
+
+> iOS 不在 CI 覆盖范围内：需要 Apple 签名证书与 Provisioning Profile，且
+> `Boxcore.xcframework` 不入库（需先跑 `scripts/build_core.sh ios`）。
+> 本地可执行 `flutter build ios --release --no-codesign` 验证编译。
 
 ## 订阅模板与 OpenWrt 一键部署（sing-box-subscribe / Sub-Store）
 

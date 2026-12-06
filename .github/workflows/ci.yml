@@ -1,0 +1,159 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.38.4'
+  # Go 内核桥接的测试缺一不可：Go 1.23+ 限制 go:linkname，控制面需要 with_clash_api。
+  GO_BUILD_TAGS: 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,badlinkname,tfogo_checklinkname0'
+  GO_LDFLAGS: '-checklinkname=0'
+
+jobs:
+  analyze:
+    name: flutter analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      # AGENTS.md 要求提交前 0 error / 0 warning。
+      - run: flutter analyze --fatal-infos
+
+  dart-test:
+    name: flutter test (domain + widget)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      # 按领域分组跑。golden / ui_snapshot 不在这里：它们的基准图依赖
+      # Windows 系统字体（见 ui_snapshot_test.dart 的 _loadSystemFonts），
+      # 在 Linux runner 上必然失败，由 golden job 在 windows-latest 上跑。
+      - name: Run domain and widget tests
+        run: |
+          flutter test \
+            test/core_domain_test.dart \
+            test/dns_route_synthesizer_test.dart \
+            test/config_policy_test.dart \
+            test/config_importer_test.dart \
+            test/config_import_controller_test.dart \
+            test/template_deploy_actions_test.dart \
+            test/route_editor_test.dart \
+            test/routing_screen_smoke_test.dart \
+            test/builtin_template_test.dart \
+            test/grouped_template_synthesis_test.dart \
+            test/subscribe_template_synthesizer_test.dart \
+            test/template_fetcher_test.dart \
+            test/template_deploy_grouped_test.dart \
+            test/openwrt_deployer_test.dart \
+            test/port_inspector_test.dart \
+            test/core_download_test.dart \
+            test/clash_api_client_test.dart \
+            test/outbound_graph_test.dart \
+            test/strategy_groups_test.dart \
+            test/dns_route_rules_editor_test.dart \
+            test/dns_route_settings_test.dart \
+            test/storage_service_resilience_test.dart \
+            test/dns_query_and_log_sanitize_test.dart \
+            test/widget_test.dart
+
+  golden:
+    name: golden baselines
+    # 必须在 Windows 上跑：基准图由 ui_snapshot_test.dart 注册系统字体生成，
+    # Linux / macOS runner 没有 C:\Windows\Fonts 下的中文字体。
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      # 只校验不改图。改 UI 时本地跑 --update-goldens 并检查 diff 后提交。
+      - name: Verify golden baselines
+        run: |
+          flutter test test/golden_test.dart
+          flutter test test/ui_snapshot_test.dart
+          flutter test test/android_layout_test.dart
+
+  go-test:
+    name: go test (bridge)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: true
+          cache-dependency-path: core/go.sum
+
+      - name: Test bridge (real sing-box start + Clash API)
+        working-directory: core
+        run: go test -tags "$GO_BUILD_TAGS" -ldflags "$GO_LDFLAGS" ./bridge
+
+  real-core:
+    name: real-kernel config validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: true
+          cache-dependency-path: core/go.sum
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install GTK build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+
+      # AGENTS.md 4.2：check config 不校验悬空引用，只有真正 start 才报错。
+      # 没有本机核心库时这组用例会静默跳过，所以必须先构建再跑。
+      - name: Build embedded core for the host
+        run: bash scripts/build_core.sh linux
+
+      - run: flutter pub get
+
+      - name: Validate synthesized configs against the real kernel
+        run: flutter test test/builtin_template_test.dart test/config_policy_test.dart
