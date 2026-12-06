@@ -240,7 +240,11 @@ void main() {
         final result = importDnsRouteFromConfig(
           nativeConfig(),
           // 避开默认端口，防止与本机正在运行的 Meridian 实例冲突。
-          const AppSettings(mixedPort: 47893, clashApiPort: 49093),
+          const AppSettings(
+            mixedPort: 47893,
+            clashApiPort: 49093,
+            clashApiSecret: 'test-real-core-secret',
+          ),
         );
         final cfg = ConfigSynthesizer.synthesize(
           profile: _rawProfile(nativeConfig()),

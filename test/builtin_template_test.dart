@@ -452,6 +452,7 @@ void main() {
         const settings = AppSettings(
           mixedPort: 47890,
           clashApiPort: 49090,
+          clashApiSecret: 'test-real-core-secret',
           overrideProfileDnsRoute: true,
         );
         final profile = ProfileEntry(
@@ -520,7 +521,11 @@ void main() {
         final engine = FfiSingBoxEngine();
         if (!await engine.isAvailable()) return;
         // 避开默认端口，防止与本机正在运行的 Meridian 实例冲突。
-        const settings = AppSettings(mixedPort: 47890, clashApiPort: 49090);
+        const settings = AppSettings(
+          mixedPort: 47890,
+          clashApiPort: 49090,
+          clashApiSecret: 'test-real-core-secret',
+        );
         // 内核启动后会 chdir 到 workDir 且 stop 后不切回，目录在本进程内
         // 无法删除；复用固定目录，交给系统临时目录清理。
         final dir = Directory(

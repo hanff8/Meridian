@@ -1197,6 +1197,7 @@ void main() {
       const settings = AppSettings(
         mixedPort: mixedPort,
         clashApiPort: clashApiPort,
+        clashApiSecret: 'test-real-core-secret',
         // 导入配置后由 importDnsRouteFromConfig 填入的真实 tag。
         routeFinal: '我的节点',
         dnsFinal: 'orig-dns',
@@ -1270,6 +1271,7 @@ void main() {
       const settings = AppSettings(
         mixedPort: mixedPort,
         clashApiPort: clashApiPort,
+        clashApiSecret: 'test-real-core-secret',
         dnsEnabled: false,
         routeFinal: '我的节点',
       );
@@ -1303,6 +1305,7 @@ void main() {
       const settings = AppSettings(
         mixedPort: mixedPort,
         clashApiPort: clashApiPort,
+        clashApiSecret: 'test-real-core-secret',
         dnsRules: [
           DnsRule(
             id: 'geosite-only',
@@ -1358,6 +1361,7 @@ void main() {
       final settings = AppSettings(
         mixedPort: mixedPort,
         clashApiPort: clashApiPort,
+        clashApiSecret: 'test-real-core-secret',
         customDnsServers: const [
           // https + 已知 IP：SNI 必须推断成证书域名，否则 TLS 校验失败。
           CustomDnsServer(
