@@ -115,6 +115,7 @@ class _MeridianShellState extends State<MeridianShell> {
         onOpenProfiles: () => _openTab(MeridianTab.profiles),
         onOpenConnections: () => _openTab(MeridianTab.connections),
         onOpenDns: () => _openTab(MeridianTab.dnsQuery),
+        onOpenRouting: () => _openTab(MeridianTab.routing),
       ),
       MeridianTab.nodes => NodesScreen(controller: ctrl),
       MeridianTab.profiles => ProfilesScreen(controller: ctrl),
