@@ -8,12 +8,20 @@ import '../../core/models/app_settings.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
+import 'core_download_screen.dart';
 import 'routing_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.controller});
+  const SettingsScreen({
+    super.key,
+    required this.controller,
+    this.onOpenRouting,
+  });
 
   final AppController controller;
+
+  /// 桌面端由壳层切到「路由与 DNS」页签；为空时本页自行压栈。
+  final VoidCallback? onOpenRouting;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -23,8 +31,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late TextEditingController _mixedPortCtrl;
   late TextEditingController _clashPortCtrl;
   late TextEditingController _tunMtuCtrl;
-  late TextEditingController _remoteDnsCtrl;
-  late TextEditingController _directDnsCtrl;
   late TextEditingController _testUrlCtrl;
   late TextEditingController _latencyTimeoutCtrl;
   late TextEditingController _externalBinCtrl;
@@ -40,9 +46,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late EngineDriverPreference _enginePref;
   late TunStack _tunStack;
   late bool _tunStrictRoute;
-  late bool _bypassChina;
   late bool _allowLan;
   late String _logLevel;
+  bool _coreManagerExpanded = false;
 
   @override
   void initState() {
@@ -56,8 +62,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _mixedPortCtrl = TextEditingController(text: '${s.mixedPort}');
     _clashPortCtrl = TextEditingController(text: '${s.clashApiPort}');
     _tunMtuCtrl = TextEditingController(text: '${s.tunMtu}');
-    _remoteDnsCtrl = TextEditingController(text: s.remoteDns);
-    _directDnsCtrl = TextEditingController(text: s.directDns);
     _testUrlCtrl = TextEditingController(text: s.latencyTestUrl);
     _latencyTimeoutCtrl = TextEditingController(text: '${s.latencyTimeoutMs}');
     _externalBinCtrl = TextEditingController(text: s.externalBinaryPath);
@@ -65,7 +69,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _enginePref = s.enginePreference;
     _tunStack = s.tunStack;
     _tunStrictRoute = s.tunStrictRoute;
-    _bypassChina = s.bypassLanAndChina;
     _allowLan = s.allowLan;
     _logLevel = s.logLevel;
   }
@@ -82,8 +85,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_syncField(_mixedPortCtrl, '${s.mixedPort}')) changed = true;
     if (_syncField(_clashPortCtrl, '${s.clashApiPort}')) changed = true;
     if (_syncField(_tunMtuCtrl, '${s.tunMtu}')) changed = true;
-    if (_syncField(_remoteDnsCtrl, s.remoteDns)) changed = true;
-    if (_syncField(_directDnsCtrl, s.directDns)) changed = true;
     if (_syncField(_testUrlCtrl, s.latencyTestUrl)) changed = true;
     if (_syncField(_latencyTimeoutCtrl, '${s.latencyTimeoutMs}')) changed = true;
     if (_syncField(_externalBinCtrl, s.externalBinaryPath)) changed = true;
@@ -92,13 +93,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_enginePref != s.enginePreference ||
         _tunStack != s.tunStack ||
         _tunStrictRoute != s.tunStrictRoute ||
-        _bypassChina != s.bypassLanAndChina ||
         _allowLan != s.allowLan ||
         _logLevel != s.logLevel) {
       _enginePref = s.enginePreference;
       _tunStack = s.tunStack;
       _tunStrictRoute = s.tunStrictRoute;
-      _bypassChina = s.bypassLanAndChina;
       _allowLan = s.allowLan;
       _logLevel = s.logLevel;
       changed = true;
@@ -140,8 +139,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _mixedPortCtrl.dispose();
     _clashPortCtrl.dispose();
     _tunMtuCtrl.dispose();
-    _remoteDnsCtrl.dispose();
-    _directDnsCtrl.dispose();
     _testUrlCtrl.dispose();
     _latencyTimeoutCtrl.dispose();
     _externalBinCtrl.dispose();
@@ -164,12 +161,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       clashApiPort: clashPort.clamp(1024, 65535),
       tunMtu: mtu.clamp(1280, 65535),
       latencyTimeoutMs: latencyTimeout.clamp(1000, 30000),
-      remoteDns: _remoteDnsCtrl.text.trim().isEmpty
-          ? 'https://1.1.1.1/dns-query'
-          : _remoteDnsCtrl.text.trim(),
-      directDns: _directDnsCtrl.text.trim().isEmpty
-          ? '223.5.5.5'
-          : _directDnsCtrl.text.trim(),
       latencyTestUrl: _testUrlCtrl.text.trim().isEmpty
           ? 'https://www.gstatic.com/generate_204'
           : _testUrlCtrl.text.trim(),
@@ -178,7 +169,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       enginePreference: _enginePref,
       tunStack: _tunStack,
       tunStrictRoute: _tunStrictRoute,
-      bypassLanAndChina: _bypassChina,
       allowLan: _allowLan,
       logLevel: _logLevel,
     );
@@ -189,6 +179,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SnackBar(content: Text('核心与网络参数已保存')),
       );
     }
+  }
+
+  /// 桌面由壳层切页签；移动端（或独立渲染）压成带返回键的普通路由。
+  void _openRouting() {
+    final jump = widget.onOpenRouting;
+    if (jump != null) {
+      jump();
+      return;
+    }
+    final mc = context.mc;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          backgroundColor: mc.canvas,
+          appBar: AppBar(
+            backgroundColor: mc.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            title: Text(
+              'DNS 与路由',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: mc.inkPrimary,
+              ),
+            ),
+          ),
+          body: SafeArea(
+            child: RoutingScreen(controller: widget.controller),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -211,7 +234,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           MeridianPageHeader(
             title: '核心参数与系统设置',
-            subtitle: '调整 sing-box 运行驱动、入站监听、TUN 协议栈、防污染 DNS 与界面外观',
+            subtitle: '调整 sing-box 运行驱动、入站监听、TUN 协议栈、内核版本与界面外观',
             actions: [
               FilledButton.icon(
                 onPressed: _saveAll,
@@ -222,66 +245,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // DNS & 路由 快捷入口
+          // DNS / 绕过大陆 已归口到「路由与 DNS」，这里只保留说明与入口，
+          // 避免同一份设置出现两个可编辑位置、互相覆盖。
           _SettingsSectionCard(
             title: 'DNS 与路由',
             icon: Icons.alt_route_rounded,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'DNS 设置 / DNS 规则 / 路由策略 / 路由规则',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: mc.inkPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '在独立页面集中配置域名解析与出站路由规则',
-                          style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => Scaffold(
-                            backgroundColor: mc.canvas,
-                            appBar: AppBar(
-                              backgroundColor: mc.surface,
-                              surfaceTintColor: Colors.transparent,
-                              elevation: 0,
-                              title: Text(
-                                'DNS 与路由',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: mc.inkPrimary,
-                                ),
-                              ),
-                            ),
-                            body: SafeArea(
-                              child: RoutingScreen(
-                                controller: widget.controller,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.alt_route_rounded, size: 17),
-                    label: const Text('打开 DNS 与路由'),
-                  ),
-                ],
+              _SettingRow(
+                title: '远程 / 直连 DNS、绕过局域网与中国大陆',
+                subtitle: '统一在「路由与 DNS」中配置，作为客户端全局覆写作用于当前激活配置',
+                trailing: OutlinedButton.icon(
+                  onPressed: _openRouting,
+                  icon: const Icon(Icons.alt_route_rounded, size: 17),
+                  label: const Text('前往路由与 DNS 设置'),
+                ),
               ),
             ],
           ),
@@ -289,7 +266,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           // Appearance & Engine Section
           _SettingsSectionCard(
-            title: '界面与核心驱动',
+            title: '界面与内核驱动',
             icon: Icons.palette_outlined,
             children: [
               _SettingRow(
@@ -356,7 +333,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   label: '外部可执行文件',
                   detected: detectedBin != null,
                   detail: _displayPath(detectedBin) ??
-                      '未找到核心，请到「核心管理」下载，或在此指定路径',
+                      '未找到核心，请在下方「核心版本管理」下载，或在此指定路径',
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -382,6 +359,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 14),
+                Divider(height: 1, color: mc.borderSubtle),
+                const SizedBox(height: 12),
+                // 原侧边栏「核心管理」并入此处：桌面端直接下载 / 替换核心。
+                _SettingRow(
+                  title: '核心版本管理',
+                  subtitle: '下载或替换托管目录中的 sing-box 核心，支持 Release / Alpha 双通道',
+                  trailing: OutlinedButton.icon(
+                    onPressed: () => setState(
+                      () => _coreManagerExpanded = !_coreManagerExpanded,
+                    ),
+                    icon: Icon(
+                      _coreManagerExpanded
+                          ? Icons.expand_less_rounded
+                          : Icons.memory_rounded,
+                      size: 17,
+                    ),
+                    label: Text(_coreManagerExpanded ? '收起' : '管理内核版本'),
+                  ),
+                ),
+                if (_coreManagerExpanded) ...[
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: mc.surfaceRecessed,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: mc.border),
+                      ),
+                      child: SizedBox(
+                        height: 560,
+                        child: CoreDownloadScreen(controller: widget.controller),
+                      ),
+                    ),
+                  ),
+                ],
+              ] else ...[
+                const SizedBox(height: 12),
+                Divider(height: 1, color: mc.borderSubtle),
+                const SizedBox(height: 12),
+                _MobileKernelInfoCard(controller: widget.controller),
               ],
             ],
           ),
@@ -487,16 +506,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 10),
               _SettingRow(
-                title: '绕过局域网与中国大陆地址 (CN Direct)',
-                subtitle: '自动对私有网段、.cn 域名与常用国内服务启用本地直连与国内 DNS 解析',
-                trailing: Switch.adaptive(
-                  value: _bypassChina,
-                  mouseCursor: SystemMouseCursors.click,
-                  onChanged: (v) => setState(() => _bypassChina = v),
-                ),
-              ),
-              const SizedBox(height: 10),
-              _SettingRow(
                 title: '严格路由防泄漏 (strict_route)',
                 subtitle: '防止开启 TUN 时系统多网卡环境产生 DNS 或 UDP 旁路泄漏',
                 trailing: Switch.adaptive(
@@ -509,51 +518,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 12),
 
-          // DNS & URL Test
+          // 测速与连通性探测（DNS 地址已迁到「路由与 DNS」）
           _SettingsSectionCard(
-            title: 'DNS 解析与连通性探测',
-            icon: Icons.dns_outlined,
+            title: '测速与连通性探测',
+            icon: Icons.speed_rounded,
             children: [
-              // 两个 DNS 输入框并排时，窄屏下标签会被截断，「（仅影响生成
-              // 配置）」这种关键说明恰好是被截掉的那半句，所以窄屏改为上下
-              // 排列。协议前缀提示移到 helperText，避免和标签抢同一行。
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final remote = TextField(
-                    controller: _remoteDnsCtrl,
-                    focusNode: _focusOf(_remoteDnsCtrl),
-                    decoration: const InputDecoration(
-                      labelText: '远程代理 DNS（仅影响生成配置）',
-                      helperText: '支持 https://, tls://, udp',
-                    ),
-                  );
-                  final direct = TextField(
-                    controller: _directDnsCtrl,
-                    focusNode: _focusOf(_directDnsCtrl),
-                    decoration: const InputDecoration(
-                      labelText: '国内直连 DNS（仅影响生成配置）',
-                    ),
-                  );
-                  if (constraints.maxWidth < 620) {
-                    return Column(
-                      children: [
-                        remote,
-                        const SizedBox(height: 10),
-                        direct,
-                      ],
-                    );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: remote),
-                      const SizedBox(width: 12),
-                      Expanded(child: direct),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -585,6 +554,100 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 移动端只读内核摘要。
+///
+/// 内核随 gomobile 打包进安装包，移动端没有可执行文件路径、也无法在应用内
+/// 下载替换，因此这里只展示版本 / ABI / 驱动，不出现任何下载按钮。
+class _MobileKernelInfoCard extends StatelessWidget {
+  const _MobileKernelInfoCard({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final status = controller.engineStatus;
+    final version =
+        status.coreVersion.isEmpty ? '随应用打包' : status.coreVersion;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: mc.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.memory_rounded, size: 16, color: mc.accent),
+              const SizedBox(width: 8),
+              Text(
+                '移动端内核（只读）',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: mc.inkPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _KernelInfoLine(label: '驱动', value: controller.mobileEngine.driverLabel),
+          const SizedBox(height: 5),
+          _KernelInfoLine(label: 'sing-box', value: version),
+          const SizedBox(height: 5),
+          FutureBuilder<String>(
+            future: controller.mobileEngine.getDeviceAbi(),
+            builder: (context, snapshot) => _KernelInfoLine(
+              label: '设备 ABI',
+              value: snapshot.data?.isNotEmpty == true
+                  ? snapshot.data!
+                  : '由原生端提供',
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '移动端内核随安装包分发，不支持在应用内下载或替换。',
+            style: TextStyle(fontSize: 11, height: 1.5, color: mc.inkMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KernelInfoLine extends StatelessWidget {
+  const _KernelInfoLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 72,
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: MeridianTheme.mono(size: 11.5, color: mc.inkPrimary),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -7,7 +7,6 @@ import 'package:window_manager/window_manager.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../state/app_controller.dart';
 import '../screens/connections_screen.dart';
-import '../screens/core_download_screen.dart';
 import '../screens/dashboard_screen.dart';
 import '../screens/dns_query_screen.dart';
 import '../screens/logs_screen.dart';
@@ -17,9 +16,40 @@ import '../screens/routing_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/substore_screen.dart';
 import '../screens/template_deploy_screen.dart';
+import '../screens/tools_screen.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import 'app_title_bar.dart';
+
+/// 全应用唯一的页面枚举。
+///
+/// 取代旧版的魔法数字：核心管理已并入 [settings]，仅保留 [tools] 作为
+/// 移动端的二级功能聚合页。桌面侧边栏与移动底部栏都从这里取值。
+enum MeridianTab {
+  dashboard('控制台'),
+  nodes('策略组'),
+  profiles('订阅与配置'),
+  connections('实时连接'),
+  logs('内核日志'),
+  dnsQuery('DNS 查询'),
+  routing('路由与 DNS'),
+  templateDeploy('模板与部署'),
+  substore('Sub-Store'),
+  settings('核心设置'),
+  tools('工具');
+
+  const MeridianTab(this.label);
+  final String label;
+}
+
+/// 移动端底部导航的 5 个高频页签，其余页面经「工具」进入。
+const List<MeridianTab> _mobilePrimaryTabs = <MeridianTab>[
+  MeridianTab.dashboard,
+  MeridianTab.nodes,
+  MeridianTab.profiles,
+  MeridianTab.connections,
+  MeridianTab.tools,
+];
 
 class MeridianShell extends StatefulWidget {
   const MeridianShell({super.key, required this.controller});
@@ -31,34 +61,79 @@ class MeridianShell extends StatefulWidget {
 }
 
 class _MeridianShellState extends State<MeridianShell> {
-  int _selectedIndex = 0;
+  MeridianTab _selectedTab = MeridianTab.dashboard;
 
-  Widget _buildActivePage() {
-    final ctrl = widget.controller;
-    return switch (_selectedIndex) {
-      0 => DashboardScreen(
-        controller: ctrl,
-        onOpenNodes: () => setState(() => _selectedIndex = 1),
-        onOpenProfiles: () => setState(() => _selectedIndex = 2),
-        onOpenConnections: () => setState(() => _selectedIndex = 3),
-        onOpenDns: () => setState(() => _selectedIndex = 10),
+  bool get _isDesktop => MediaQuery.sizeOf(context).width >= 820;
+
+  /// 统一入口：桌面切侧边栏，移动端主 Tab 直接切换，二级页面压栈。
+  ///
+  /// 移动端没有侧边栏，把日志 / DNS / 路由 / 设置压成带返回键的普通路由，
+  /// 避免出现旧版「越界索引回退到控制台」的问题。
+  void _openTab(MeridianTab tab) {
+    if (_isDesktop || _mobilePrimaryTabs.contains(tab)) {
+      if (_selectedTab != tab) setState(() => _selectedTab = tab);
+      return;
+    }
+    _pushTabPage(tab);
+  }
+
+  void _pushTabPage(MeridianTab tab) {
+    final mc = context.mc;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => Scaffold(
+          backgroundColor: mc.canvas,
+          appBar: AppBar(
+            backgroundColor: mc.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            title: Text(
+              tab.label,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: mc.inkPrimary,
+              ),
+            ),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Divider(height: 1, color: mc.border),
+            ),
+          ),
+          body: SafeArea(child: _pageFor(tab, pushed: true)),
+        ),
       ),
-      1 => NodesScreen(controller: ctrl),
-      2 => ProfilesScreen(controller: ctrl),
-      3 => ConnectionsScreen(controller: ctrl),
-      4 => LogsScreen(controller: ctrl),
-      5 => RoutingScreen(controller: ctrl),
-      6 => SettingsScreen(controller: ctrl),
-      7 => TemplateDeployScreen(controller: ctrl),
-      8 => SubStoreScreen(controller: ctrl),
-      9 => CoreDownloadScreen(controller: ctrl),
-      10 => DnsQueryScreen(controller: ctrl),
-      _ => DashboardScreen(
+    );
+  }
+
+  Widget _pageFor(MeridianTab tab, {bool pushed = false}) {
+    final ctrl = widget.controller;
+    return switch (tab) {
+      MeridianTab.dashboard => DashboardScreen(
         controller: ctrl,
-        onOpenNodes: () => setState(() => _selectedIndex = 1),
-        onOpenProfiles: () => setState(() => _selectedIndex = 2),
-        onOpenConnections: () => setState(() => _selectedIndex = 3),
-        onOpenDns: () => setState(() => _selectedIndex = 10),
+        onOpenNodes: () => _openTab(MeridianTab.nodes),
+        onOpenProfiles: () => _openTab(MeridianTab.profiles),
+        onOpenConnections: () => _openTab(MeridianTab.connections),
+        onOpenDns: () => _openTab(MeridianTab.dnsQuery),
+      ),
+      MeridianTab.nodes => NodesScreen(controller: ctrl),
+      MeridianTab.profiles => ProfilesScreen(controller: ctrl),
+      MeridianTab.connections => ConnectionsScreen(controller: ctrl),
+      MeridianTab.logs => LogsScreen(controller: ctrl),
+      MeridianTab.dnsQuery => DnsQueryScreen(controller: ctrl),
+      MeridianTab.routing => RoutingScreen(controller: ctrl),
+      MeridianTab.templateDeploy => TemplateDeployScreen(controller: ctrl),
+      MeridianTab.substore => SubStoreScreen(controller: ctrl),
+      MeridianTab.settings => SettingsScreen(
+        controller: ctrl,
+        // 桌面在壳内切页签；移动端设置页自身负责压栈，传 null 即可。
+        onOpenRouting: _isDesktop && !pushed
+            ? () => _openTab(MeridianTab.routing)
+            : null,
+      ),
+      MeridianTab.tools => ToolsScreen(
+        controller: ctrl,
+        onOpenTab: _openTab,
       ),
     };
   }
@@ -84,9 +159,8 @@ class _MeridianShellState extends State<MeridianShell> {
                       children: [
                         _DesktopSidebar(
                           controller: ctrl,
-                          selectedIndex: _selectedIndex,
-                          onSelect: (idx) =>
-                              setState(() => _selectedIndex = idx),
+                          selectedTab: _selectedTab,
+                          onSelect: _openTab,
                         ),
                         VerticalDivider(
                           width: 1,
@@ -109,8 +183,8 @@ class _MeridianShellState extends State<MeridianShell> {
                                     switchInCurve: Curves.easeOutCubic,
                                     switchOutCurve: Curves.easeInCubic,
                                     child: KeyedSubtree(
-                                      key: ValueKey<int>(_selectedIndex),
-                                      child: _buildActivePage(),
+                                      key: ValueKey<MeridianTab>(_selectedTab),
+                                      child: _pageFor(_selectedTab),
                                     ),
                                   ),
                                 ),
@@ -127,11 +201,10 @@ class _MeridianShellState extends State<MeridianShell> {
           );
         }
 
-        // Mobile / Compact Adaptive Layout
-        final navIndex = _selectedIndex == 7
-            ? 6
-            : (_selectedIndex > 5 ? 0 : _selectedIndex);
-        // 移动端无 Sub-Store destination（index 8），归 0 避免越界。
+        final selectedIndex = _mobilePrimaryTabs.contains(_selectedTab)
+            ? _mobilePrimaryTabs.indexOf(_selectedTab)
+            : 0;
+
         return Scaffold(
           backgroundColor: mc.canvas,
           appBar: AppBar(
@@ -176,16 +249,6 @@ class _MeridianShellState extends State<MeridianShell> {
               ],
             ),
             actions: [
-              // 移动端没有侧边栏，核心管理从这里进入（index 9）。
-              IconButton(
-                tooltip: '核心管理',
-                onPressed: () => setState(() => _selectedIndex = 9),
-                icon: Icon(
-                  Icons.memory_rounded,
-                  size: 19,
-                  color: _selectedIndex == 9 ? mc.accent : mc.inkSecondary,
-                ),
-              ),
               IconButton(
                 tooltip: '切换亮暗主题',
                 onPressed: ctrl.toggleDarkMode,
@@ -194,15 +257,6 @@ class _MeridianShellState extends State<MeridianShell> {
                       ? Icons.light_mode_outlined
                       : Icons.dark_mode_outlined,
                   size: 19,
-                ),
-              ),
-              IconButton(
-                tooltip: '核心设置',
-                onPressed: () => setState(() => _selectedIndex = 6),
-                icon: Icon(
-                  Icons.settings_outlined,
-                  size: 19,
-                  color: _selectedIndex == 6 ? mc.accent : mc.inkSecondary,
                 ),
               ),
               const SizedBox(width: 6),
@@ -214,15 +268,18 @@ class _MeridianShellState extends State<MeridianShell> {
           ),
           body: ListenableBuilder(
             listenable: ctrl,
-            builder: (context, _) => _buildActivePage(),
+            builder: (context, _) => KeyedSubtree(
+              key: ValueKey<MeridianTab>(_selectedTab),
+              child: _pageFor(_selectedTab),
+            ),
           ),
           bottomNavigationBar: NavigationBar(
-            selectedIndex: navIndex,
+            selectedIndex: selectedIndex,
             backgroundColor: mc.surface,
             indicatorColor: mc.accentSoft,
             height: 64,
             onDestinationSelected: (idx) =>
-                setState(() => _selectedIndex = idx == 6 ? 7 : idx),
+                _openTab(_mobilePrimaryTabs[idx]),
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.tune_rounded),
@@ -241,16 +298,8 @@ class _MeridianShellState extends State<MeridianShell> {
                 label: '连接',
               ),
               NavigationDestination(
-                icon: Icon(Icons.terminal_rounded),
-                label: '日志',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.alt_route_rounded),
-                label: '路由',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.cloud_upload_outlined),
-                label: '模板与部署',
+                icon: Icon(Icons.widgets_outlined),
+                label: '工具',
               ),
             ],
           ),
@@ -262,13 +311,13 @@ class _MeridianShellState extends State<MeridianShell> {
 
 class _NavItemSpec {
   const _NavItemSpec({
-    required this.index,
+    required this.tab,
     required this.icon,
     required this.label,
     this.badge,
   });
 
-  final int index;
+  final MeridianTab tab;
   final IconData icon;
   final String label;
   final String? badge;
@@ -277,13 +326,13 @@ class _NavItemSpec {
 class _DesktopSidebar extends StatelessWidget {
   const _DesktopSidebar({
     required this.controller,
-    required this.selectedIndex,
+    required this.selectedTab,
     required this.onSelect,
   });
 
   final AppController controller;
-  final int selectedIndex;
-  final ValueChanged<int> onSelect;
+  final MeridianTab selectedTab;
+  final ValueChanged<MeridianTab> onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -301,36 +350,31 @@ class _DesktopSidebar extends StatelessWidget {
 
           final configItems = <_NavItemSpec>[
             _NavItemSpec(
-              index: 2,
+              tab: MeridianTab.profiles,
               icon: Icons.layers_outlined,
               label: '订阅与配置',
               badge: '${controller.profiles.length}',
             ),
             const _NavItemSpec(
-              index: 5,
+              tab: MeridianTab.routing,
               icon: Icons.alt_route_rounded,
               label: '路由与 DNS',
             ),
             const _NavItemSpec(
-              index: 7,
+              tab: MeridianTab.templateDeploy,
               icon: Icons.cloud_upload_outlined,
               label: '模板与部署',
             ),
             const _NavItemSpec(
-              index: 8,
+              tab: MeridianTab.substore,
               icon: Icons.dns_outlined,
               label: 'Sub-Store',
             ),
           ];
 
-          final systemItems = <_NavItemSpec>[
-            const _NavItemSpec(
-              index: 9,
-              icon: Icons.memory_rounded,
-              label: '核心管理',
-            ),
-            const _NavItemSpec(
-              index: 6,
+          const systemItems = <_NavItemSpec>[
+            _NavItemSpec(
+              tab: MeridianTab.settings,
               icon: Icons.settings_outlined,
               label: '核心设置',
             ),
@@ -352,18 +396,18 @@ class _DesktopSidebar extends StatelessWidget {
                         builder: (context, _) {
                           final monitorItems = <_NavItemSpec>[
                             const _NavItemSpec(
-                              index: 0,
+                              tab: MeridianTab.dashboard,
                               icon: Icons.tune_rounded,
                               label: '控制台',
                             ),
                             _NavItemSpec(
-                              index: 1,
+                              tab: MeridianTab.nodes,
                               icon: Icons.hub_outlined,
                               label: '策略组',
                               badge: '${controller.activeNodes.length}',
                             ),
                             _NavItemSpec(
-                              index: 3,
+                              tab: MeridianTab.connections,
                               icon: Icons.swap_horiz_rounded,
                               label: '实时连接',
                               badge: controller.connections.isNotEmpty
@@ -371,12 +415,12 @@ class _DesktopSidebar extends StatelessWidget {
                                   : null,
                             ),
                             const _NavItemSpec(
-                              index: 4,
+                              tab: MeridianTab.logs,
                               icon: Icons.terminal_rounded,
                               label: '内核日志',
                             ),
                             const _NavItemSpec(
-                              index: 10,
+                              tab: MeridianTab.dnsQuery,
                               icon: Icons.travel_explore_rounded,
                               label: 'DNS 查询',
                             ),
@@ -389,8 +433,8 @@ class _DesktopSidebar extends StatelessWidget {
                                   icon: item.icon,
                                   label: item.label,
                                   badge: item.badge,
-                                  selected: selectedIndex == item.index,
-                                  onTap: () => onSelect(item.index),
+                                  selected: selectedTab == item.tab,
+                                  onTap: () => onSelect(item.tab),
                                 ),
                                 const SizedBox(height: 3),
                               ],
@@ -399,15 +443,15 @@ class _DesktopSidebar extends StatelessWidget {
                         },
                       ),
                       const SizedBox(height: 14),
-                      const _SidebarSectionLabel(label: '配置与路由'),
+                      const _SidebarSectionLabel(label: '配置与工具'),
                       const SizedBox(height: 6),
                       for (final item in configItems) ...[
                         _SidebarNavButton(
                           icon: item.icon,
                           label: item.label,
                           badge: item.badge,
-                          selected: selectedIndex == item.index,
-                          onTap: () => onSelect(item.index),
+                          selected: selectedTab == item.tab,
+                          onTap: () => onSelect(item.tab),
                         ),
                         const SizedBox(height: 3),
                       ],
@@ -419,8 +463,8 @@ class _DesktopSidebar extends StatelessWidget {
                           icon: item.icon,
                           label: item.label,
                           badge: item.badge,
-                          selected: selectedIndex == item.index,
-                          onTap: () => onSelect(item.index),
+                          selected: selectedTab == item.tab,
+                          onTap: () => onSelect(item.tab),
                         ),
                         const SizedBox(height: 3),
                       ],

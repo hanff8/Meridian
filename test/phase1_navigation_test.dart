@@ -1,0 +1,376 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:meridian/core/engine/mobile_engine.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/deploy_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/screens/logs_screen.dart';
+import 'package:meridian/ui/screens/routing_screen.dart';
+import 'package:meridian/ui/screens/settings_screen.dart';
+import 'package:meridian/ui/screens/tools_screen.dart';
+import 'package:meridian/ui/shell/meridian_shell.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
+
+/// Phase 1：双端导航收敛、配置归口与兼容模型。
+///
+/// 三类覆盖：
+///   1. 壳层导航：移动端恰好 5 个 Tab、工具页二级入口、桌面侧边栏无「核心管理」；
+///   2. 配置归口：路由页 4 页签 + 全局覆写提示，设置页只保留跳转入口；
+///   3. 兼容模型与 Android 桥接：新字段缺省值、旧 JSON 读取、分应用参数转发。
+void main() {
+  late AppController controller;
+
+  setUpAll(() async {
+    final dir = Directory(
+      '${Directory.systemTemp.path}/merdian_phase1_nav',
+    );
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    final storage = StorageService(overrideBaseDir: dir.path);
+    final settings = await storage.loadSettings();
+    await storage.saveSettings(
+      settings.copyWith(
+        enginePreference: EngineDriverPreference.externalProcess,
+      ),
+    );
+    controller = AppController(
+      storage: StorageService(overrideBaseDir: dir.path),
+    );
+    await controller.initialize();
+  });
+
+  tearDownAll(() => controller.dispose());
+
+  tearDown(() {
+    AppSettings.debugPlatformOverride = null;
+  });
+
+  void setSize(WidgetTester tester, Size size) {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+  }
+
+  Widget app(Widget child) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: MeridianTheme.build(dark: false),
+        home: child,
+      );
+
+  group('MeridianTab 枚举', () {
+    test('包含全部 11 个命名页签且核心管理不再是独立 Tab', () {
+      expect(MeridianTab.values.length, 11);
+      expect(MeridianTab.values, contains(MeridianTab.tools));
+      expect(MeridianTab.values, contains(MeridianTab.settings));
+      // 核心管理并入核心设置后不应再保留单独枚举值。
+      expect(
+        MeridianTab.values.map((tab) => tab.name),
+        isNot(contains('coreDownload')),
+      );
+      expect(MeridianTab.routing.label, '路由与 DNS');
+      expect(MeridianTab.tools.label, '工具');
+    });
+  });
+
+  group('移动端导航', () {
+    testWidgets('底部恰好 5 个高频 Tab，工具页进入二级页面', (tester) async {
+      AppSettings.debugPlatformOverride = TargetPlatform.android;
+      setSize(tester, const Size(412, 915));
+      await tester.pumpWidget(app(MeridianShell(controller: controller)));
+      await tester.pumpAndSettle();
+
+      final bar = find.byType(NavigationBar);
+      expect(bar, findsOneWidget);
+      expect(tester.widget<NavigationBar>(bar).destinations.length, 5);
+
+      await tester.tap(
+        find.descendant(of: bar, matching: find.text('工具')).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ToolsScreen), findsOneWidget);
+      for (final entry in const [
+        '诊断与监控',
+        '分流与配置',
+        '应用与核心',
+        '内核日志',
+        'DNS 查询',
+        '路由与 DNS',
+        '模板与部署',
+        '核心设置',
+        '核心版本信息',
+      ]) {
+        expect(find.text(entry), findsWidgets, reason: '工具页缺少 $entry');
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('工具页的二级页面以带返回键的路由打开', (tester) async {
+      setSize(tester, const Size(412, 915));
+      await tester.pumpWidget(app(MeridianShell(controller: controller)));
+      await tester.pumpAndSettle();
+
+      final bar = find.byType(NavigationBar);
+      await tester.tap(
+        find.descendant(of: bar, matching: find.text('工具')).first,
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('内核日志'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LogsScreen), findsOneWidget);
+      // 压栈页面自带 AppBar，确保用户能返回。
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ToolsScreen), findsOneWidget);
+    });
+  });
+
+  group('桌面端侧边栏', () {
+    testWidgets('不再有「核心管理」独立入口，核心设置保留', (tester) async {
+      setSize(tester, const Size(1280, 900));
+      await tester.pumpWidget(app(MeridianShell(controller: controller)));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.text('核心设置'), findsOneWidget);
+      expect(find.text('核心管理'), findsNothing);
+      expect(find.text('运行监控'), findsOneWidget);
+      expect(find.text('配置与工具'), findsOneWidget);
+
+      await tester.tap(find.text('路由与 DNS'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RoutingScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('核心设置内可直接展开核心版本管理', (tester) async {
+      setSize(tester, const Size(1280, 900));
+      await tester.pumpWidget(app(MeridianShell(controller: controller)));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('核心设置'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('前往路由与 DNS 设置'), findsOneWidget);
+      expect(find.text('核心版本管理'), findsOneWidget);
+      expect(find.text('管理内核版本'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('配置单一事实来源', () {
+    testWidgets('路由页只保留 4 个页签并提示全局覆写', (tester) async {
+      setSize(tester, const Size(1200, 900));
+      await tester.pumpWidget(
+        app(Scaffold(body: RoutingScreen(controller: controller))),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('客户端全局覆写（Override）'), findsOneWidget);
+      expect(find.text('路由编辑'), findsNothing);
+
+      // 绕过大陆归口到「路由策略」页签。
+      await tester.tap(find.text('路由策略').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('绕过局域网与中国大陆地址'), findsOneWidget);
+    });
+
+    testWidgets('设置页通过 onOpenRouting 跳到路由页', (tester) async {
+      var jumped = false;
+      setSize(tester, const Size(1200, 900));
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: SettingsScreen(
+              controller: controller,
+              onOpenRouting: () => jumped = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 设置页不再提供 DNS / 绕过大陆的直接编辑控件。
+      expect(find.text('远程代理 DNS'), findsNothing);
+      expect(find.text('国内直连 DNS'), findsNothing);
+
+      await tester.tap(find.text('前往路由与 DNS 设置'));
+      await tester.pumpAndSettle();
+      expect(jumped, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('共享模型向后兼容', () {
+    test('旧 settings.json 缺少新键时使用安全默认值', () {
+      final restored = AppSettings.fromJson(const <String, dynamic>{});
+      expect(restored.launchAtStartup, isFalse);
+      expect(restored.minimizeToTrayOnClose, isFalse);
+      expect(restored.restoreSystemProxyOnExit, isTrue);
+      expect(restored.coreDownloadViaProxy, isFalse);
+      expect(restored.coreDownloadMirrorPrefix, '');
+      expect(restored.perAppProxyMode, PerAppProxyMode.all);
+      expect(restored.perAppProxyPackages, isEmpty);
+      expect(restored.androidNetworkSwitchBehavior, 'auto');
+    });
+
+    test('新设置字段可 round-trip 且非法网络策略回退 auto', () {
+      const settings = AppSettings(
+        launchAtStartup: true,
+        minimizeToTrayOnClose: true,
+        restoreSystemProxyOnExit: false,
+        coreDownloadViaProxy: true,
+        coreDownloadMirrorPrefix: 'https://ghproxy.example/',
+        perAppProxyMode: PerAppProxyMode.allowlist,
+        perAppProxyPackages: ['com.example.a', 'com.example.b'],
+        androidNetworkSwitchBehavior: 'keep',
+      );
+      final restored = AppSettings.fromJson(settings.toJson());
+      expect(restored.launchAtStartup, isTrue);
+      expect(restored.minimizeToTrayOnClose, isTrue);
+      expect(restored.restoreSystemProxyOnExit, isFalse);
+      expect(restored.coreDownloadViaProxy, isTrue);
+      expect(restored.coreDownloadMirrorPrefix, 'https://ghproxy.example/');
+      expect(restored.perAppProxyMode, PerAppProxyMode.allowlist);
+      expect(restored.perAppProxyPackages, ['com.example.a', 'com.example.b']);
+      expect(restored.androidNetworkSwitchBehavior, 'keep');
+
+      final invalid = AppSettings.fromJson(
+        const {'androidNetworkSwitchBehavior': 'bogus'},
+      );
+      expect(invalid.androidNetworkSwitchBehavior, 'auto');
+    });
+
+    test('ProfileEntry 自动更新字段向后兼容', () {
+      final legacy = ProfileEntry.fromJson(const {
+        'id': 'p',
+        'name': '旧配置',
+        'kind': 'subscription',
+      });
+      expect(legacy.autoUpdateEnabled, isFalse);
+      expect(legacy.updateOnStartup, isFalse);
+      expect(legacy.autoUpdateHours, 24);
+
+      final updated = legacy.copyWith(
+        autoUpdateEnabled: true,
+        updateOnStartup: true,
+        autoUpdateHours: 72,
+      );
+      final restored = ProfileEntry.fromJson(updated.toJson());
+      expect(restored.autoUpdateEnabled, isTrue);
+      expect(restored.updateOnStartup, isTrue);
+      expect(restored.autoUpdateHours, 72);
+    });
+
+    test('DeploySettings 旧单路由器 JSON 与多设备预设共存', () {
+      final legacy = DeploySettings.fromJson(const {
+        'host': '10.0.0.1',
+        'user': 'root',
+      });
+      expect(legacy.host, '10.0.0.1');
+      expect(legacy.presets, isEmpty);
+      expect(legacy.activePresetId, '');
+
+      const preset = OpenWrtDevicePreset(
+        id: 'r1',
+        name: '客厅路由',
+        host: '192.168.1.2',
+        password: 'secret',
+        autoBackup: false,
+      );
+      final restored = DeploySettings.fromJson(
+        legacy.copyWith(presets: [preset], activePresetId: 'r1').toJson(),
+      );
+      expect(restored.presets.single.name, '客厅路由');
+      expect(restored.presets.single.password, 'secret');
+      expect(restored.presets.single.autoBackup, isFalse);
+      expect(restored.activePresetId, 'r1');
+    });
+  });
+
+  group('Android 原生桥接', () {
+    const channel = MethodChannel('dev.meridian.singbox/vpn');
+
+    testWidgets('startVpn / reloadVpn 转发分应用参数', (tester) async {
+      AppSettings.debugPlatformOverride = TargetPlatform.android;
+      final calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async {
+          calls.add(call);
+          return <String, dynamic>{'ok': true};
+        },
+      );
+      addTearDown(() {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        );
+      });
+
+      final engine = MobileMethodChannelEngine()
+        ..perAppProxyMode = PerAppProxyMode.disallowlist
+        ..perAppProxyPackages = const ['com.example.video'];
+
+      await engine.start('{"outbounds":[]}', workDir: '/data/app');
+      await engine.reload('{"outbounds":[]}', workDir: '/data/app');
+
+      expect(calls.map((c) => c.method), ['startVpn', 'reloadVpn']);
+      for (final call in calls) {
+        final args = call.arguments as Map;
+        expect(args['perAppMode'], 'disallowlist');
+        expect(args['perAppPackages'], ['com.example.video']);
+      }
+    });
+
+    testWidgets('getInstalledApps 在 Android 上返回规范化列表', (tester) async {
+      AppSettings.debugPlatformOverride = TargetPlatform.android;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async {
+          expect(call.method, 'getInstalledApps');
+          return <Map<String, Object>>[
+            {
+              'name': '示例',
+              'packageName': 'com.example.app',
+              'isSystem': false,
+              'iconBase64': '',
+            },
+          ];
+        },
+      );
+      addTearDown(() {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        );
+      });
+
+      final apps = await MobileMethodChannelEngine().getInstalledApps();
+      expect(apps.single['packageName'], 'com.example.app');
+      expect(apps.single['isSystem'], isFalse);
+    });
+
+    test('非 Android 宿主上桥接方法安全降级', () async {
+      AppSettings.debugPlatformOverride = TargetPlatform.windows;
+      final engine = MobileMethodChannelEngine();
+      expect(await engine.getInstalledApps(), isEmpty);
+      expect(await engine.getDeviceAbi(), '');
+      expect(await engine.getBatteryOptimizationStatus(), isFalse);
+      expect(await engine.requestIgnoreBatteryOptimizations(), isFalse);
+    });
+  });
+}

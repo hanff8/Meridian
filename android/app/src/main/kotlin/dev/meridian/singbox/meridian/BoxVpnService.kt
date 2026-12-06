@@ -71,6 +71,8 @@ class BoxVpnService : VpnService() {
         const val ACTION_STOP = "dev.meridian.singbox.STOP_VPN"
         const val EXTRA_CONFIG = "config_json"
         const val EXTRA_WORKDIR = "work_dir"
+        const val EXTRA_PER_APP_MODE = "per_app_mode"
+        const val EXTRA_PER_APP_PACKAGES = "per_app_packages"
 
         private const val CHANNEL_ID = "meridian_vpn_channel"
         private const val NOTIFICATION_ID = 1042
@@ -89,6 +91,8 @@ class BoxVpnService : VpnService() {
     }
 
     private var tunInterface: ParcelFileDescriptor? = null
+    private var activePerAppMode = "all"
+    private var activePerAppPackages = emptyList<String>()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -100,46 +104,30 @@ class BoxVpnService : VpnService() {
             ACTION_RELOAD -> {
                 val cfg = intent.getStringExtra(EXTRA_CONFIG) ?: return START_STICKY
                 val workDir = intent.getStringExtra(EXTRA_WORKDIR) ?: filesDir.absolutePath
-                reloadTunnelInternal(cfg, workDir)
+                reloadTunnelInternal(cfg, workDir,
+                    intent.getStringExtra(EXTRA_PER_APP_MODE) ?: "all",
+                    intent.getStringArrayListExtra(EXTRA_PER_APP_PACKAGES) ?: emptyList())
                 return START_STICKY
             }
             ACTION_START -> {
                 val cfg = intent.getStringExtra(EXTRA_CONFIG) ?: return START_NOT_STICKY
                 val workDir = intent.getStringExtra(EXTRA_WORKDIR) ?: filesDir.absolutePath
                 startForeground(NOTIFICATION_ID, buildNotification("Meridian 隧道运行中"))
-                startTunnelInternal(cfg, workDir)
+                startTunnelInternal(cfg, workDir,
+                    intent.getStringExtra(EXTRA_PER_APP_MODE) ?: "all",
+                    intent.getStringArrayListExtra(EXTRA_PER_APP_PACKAGES) ?: emptyList())
                 return START_STICKY
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun startTunnelInternal(configJson: String, workDir: String) {
+    private fun startTunnelInternal(configJson: String, workDir: String,
+        perAppMode: String, perAppPackages: List<String>) {
         try {
             lastError = null
             val mixedPort = extractMixedPort(configJson)
-
-            // Exclude our own app from VPN capture so sing-box outbound sockets bypass TUN loop
-            val builder = Builder()
-                .setSession("Meridian")
-                .setMtu(9000)
-                .addAddress("172.19.0.1", 30)
-                .addAddress("fdfe:dcba:9876::1", 126)
-                .addDnsServer("1.1.1.1")
-                .addRoute("0.0.0.0", 0)
-                .addRoute("::", 0)
-
-            try {
-                builder.addDisallowedApplication(packageName)
-            } catch (_: Throwable) {
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mixedPort > 0) {
-                builder.setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1", mixedPort))
-            }
-
-            tunInterface?.close()
-            tunInterface = builder.establish()
+            establishTun(perAppMode, perAppPackages, mixedPort)
 
             if (!BoxMobileCore.isPresent()) {
                 throw IllegalStateException("未找到 boxcore.aar，请先执行 ./scripts/build_core.sh android")
@@ -161,8 +149,62 @@ class BoxVpnService : VpnService() {
         }
     }
 
-    private fun reloadTunnelInternal(configJson: String, workDir: String) {
+    /// 分应用名单属于 VpnService.Builder 的建立期参数，reload 无法原地修改，
+    /// 名单变化时必须重建 TUN，否则界面里的选择不会真正生效。
+    private fun establishTun(perAppMode: String, perAppPackages: List<String>, mixedPort: Int) {
+        val builder = Builder()
+            .setSession("Meridian")
+            .setMtu(9000)
+            .addAddress("172.19.0.1", 30)
+            .addAddress("fdfe:dcba:9876::1", 126)
+            .addDnsServer("1.1.1.1")
+            .addRoute("0.0.0.0", 0)
+            .addRoute("::", 0)
+
+        val packages = perAppPackages.filter { it.isNotBlank() && it != packageName }.distinct()
+        activePerAppMode = perAppMode
+        activePerAppPackages = packages
+        when (perAppMode) {
+            "allowlist" -> {
+                var allowedCount = 0
+                for (pkg in packages) {
+                    try {
+                        builder.addAllowedApplication(pkg)
+                        allowedCount++
+                    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                        // 应用可能已卸载；白名单全部失效时不能退化为全应用代理。
+                    }
+                }
+                require(allowedCount > 0) { "请至少选择一个已安装的代理应用（不能是 Meridian 自身）" }
+            }
+            "disallowlist" -> {
+                builder.addDisallowedApplication(packageName)
+                for (pkg in packages) {
+                    try {
+                        builder.addDisallowedApplication(pkg)
+                    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                    }
+                }
+            }
+            else -> builder.addDisallowedApplication(packageName)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mixedPort > 0) {
+            builder.setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1", mixedPort))
+        }
+
+        tunInterface?.close()
+        tunInterface = builder.establish()
+            ?: throw IllegalStateException("Android VPN 授权失效，请重新连接")
+    }
+
+    private fun reloadTunnelInternal(configJson: String, workDir: String,
+        perAppMode: String, perAppPackages: List<String>) {
         try {
+            val packages = perAppPackages.filter { it.isNotBlank() && it != packageName }.distinct()
+            if (perAppMode != activePerAppMode || packages != activePerAppPackages) {
+                establishTun(perAppMode, packages, extractMixedPort(configJson))
+            }
             val mobileConfig = stripDuplicateTunInbound(configJson)
             BoxMobileCore.reload(mobileConfig, workDir)
             lastError = null

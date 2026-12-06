@@ -2,7 +2,7 @@
 
 本文件面向在本仓库工作的编码智能体（Claude Code、Codex 等）与协作者，记录项目的真实技术栈、模块边界、硬性约束和验证命令。改代码前先读本文件；它与代码冲突时以代码为准，并顺手更新本文件。
 
-最后核对：2026-12-06。本文只描述当前代码中真实存在的结构与命令；未合入的改造不写入。
+最后核对：2026-12-07。本文只描述当前代码中真实存在的结构与命令；未合入的改造不写入。
 
 ---
 
@@ -16,7 +16,7 @@
 | Go | `core/go.mod` 为 `go 1.27.3` |
 | sing-box | `v1.14.6`，版本由 `scripts/build_core.sh` 的 ldflags 注入 |
 | 状态管理 | 原生 `ChangeNotifier`（`AppController`）+ `ListenableBuilder`，没有 Provider/Bloc/Riverpod |
-| 路由 | 原生索引切换（`MeridianShell._selectedIndex` + `AnimatedSwitcher`），没有 go_router |
+| 路由 | 命名枚举 `MeridianTab`（`meridian_shell.dart`）+ `AnimatedSwitcher`；移动端二级页面用 `Navigator.push`，没有 go_router |
 | 序列化 | 手写 `toJson` / `fromJson` / `copyWith`，没有 build_runner / json_serializable |
 | 国际化 | 没有 l10n 框架；界面文案直接写中文 |
 | 依赖 | `ffi`、`http`、`crypto`、`collection`、`intl`、`cupertino_icons`，原生插件仅 `window_manager`（桌面窗口）与 `webview_windows`（Windows 内嵌 Sub-Store） |
@@ -174,8 +174,8 @@ lib/
 │   ├── node_latency_notifier.dart     节点延迟、测速中标记与批量测速开关
 │   └── template_config_store.dart     模板生成与路由编辑共享的配置草稿
 └── ui/
-    ├── shell/                         响应式主框架：≥820px 桌面侧边栏，<820px 移动底部导航
-    ├── screens/                       11 个页面（控制台、策略组、订阅与配置、实时连接、内核日志、DNS 查询、路由与 DNS、核心设置、模板与部署、Sub-Store、核心管理）
+    ├── shell/                         响应式主框架：≥820px 桌面侧边栏，<820px 移动 5 项底部导航
+    ├── screens/                       12 个页面（控制台、策略组、订阅与配置、实时连接、内核日志、DNS 查询、路由与 DNS、核心设置、模板与部署、Sub-Store、工具、核心管理（内嵌于核心设置））
     ├── widgets/                       通用组件、JSON 高亮折叠查看器、DNS/路由规则枚举编辑器、流量图、端口冲突对话框
     └── theme/                         MeridianColors 亮/暗双主题、等宽数字样式
 
@@ -206,7 +206,8 @@ native/                                各平台生成的核心动态库与 macO
 - `lib/core/config/subscribe_template_synthesizer.dart` — 模板占位符、过滤、字段归一化。
 - `lib/core/config/template_fetcher.dart` — 远程模板拉取与多格式解析。
 - `lib/state/app_controller.dart` — 全局状态的唯一持有者。
-- `lib/ui/shell/meridian_shell.dart` — 桌面/移动两套导航的唯一入口。
+- `lib/ui/shell/meridian_shell.dart` — 桌面/移动两套导航的唯一入口，页面枚举为 `MeridianTab`（不要再用魔法索引）。
+- `lib/ui/screens/tools_screen.dart` — 移动端「工具」聚合页：日志、DNS 查询、路由、模板与部署、核心设置、核心版本信息。
 
 ---
 
@@ -302,6 +303,8 @@ native/                                各平台生成的核心动态库与 macO
 - macOS TUN 需要真实 `euid 0`：通过一次性管理员授权安装 setuid-root 助手，之后普通用户启动。不要改回 `osascript` 直接运行核心——它只是认证用户，进程仍是 uid 501，创建 utun 会失败。
 - TUN 助手加固（`lib/core/tun/macos_tun_helper.dart` + `core/cmd/tunhelper/main.go`）：安装/启动前校验目标是 **常规文件**（拒绝符号链接）、`uid 0`、`gid 0`、带 setuid 位；特权进程使用独立工作目录 `<base>/runtime/tun-helper`（拒绝符号链接、`chmod 700`），配置 `chmod 600`；Go 侧 `validatePrivilegedEnv` 再校验 `euid 0`、绝对路径、非符号链接；启动时传 `-parent-pid`，GUI 消失后助手自行退出，避免 root 孤儿进程一直持有 utun 与控制端口。
 - Linux TUN 需要 root；Android/iOS 走系统 VPN 授权。
+- **Android 分应用代理**：`AppSettings.perAppProxyMode`（`all` / `allowlist` / `disallowlist`）与 `perAppProxyPackages` 由 `AppController._syncEnginePaths` 同步到 `MobileMethodChannelEngine`，随 `startVpn` / `reloadVpn` 的 `perAppMode` / `perAppPackages` 参数下发；`BoxVpnService` 在 `VpnService.Builder` 上调用 `addAllowedApplication` / `addDisallowedApplication`。名单属于建立期参数，reload 时若名单变化必须重建 TUN。`allowlist` 必须至少命中一个已安装包（且排除自身包名），否则拒绝启动，不能退化为全局代理。
+- Android 只读内核信息与原生能力经同一 `MethodChannel('dev.meridian.singbox/vpn')` 暴露：`getInstalledApps`（后台线程生成 48×48 PNG base64）、`getDeviceAbi`、`getBatteryOptimizationStatus`、`requestIgnoreBatteryOptimizations`。Dart 侧在非 Android 宿主上一律返回空 / false。`AndroidManifest.xml` 需要 `QUERY_ALL_PACKAGES` 与 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`。
 - Sub-Store 的 WebView 仅 Windows 支持，其他平台显示「当前平台不支持内嵌 WebView（仅 Windows）」，不要新增跨平台 WebView 依赖。
 - 系统代理实现按平台分派：macOS `networksetup`、Windows `reg`、Linux `gsettings`。
 
@@ -329,10 +332,11 @@ native/                                各平台生成的核心动态库与 macO
 
 - 颜色/边框/阴影一律取 `MeridianColors`（`context.mc`）的 token，不要硬编码颜色；亮暗主题都要成立。
 - 数字使用等宽 tabular figures；主强调色是信号蓝，绿色/橙色/红色只用于状态语义（延迟、告警、错误）。
-- 桌面断点 `820px`：以上是侧边栏布局，以下是移动底部导航。改动顶栏、导航或卡片后，确保 `360×800`（`test/android_layout_test.dart`）无溢出。
-- 页面标题与导航名称统一为：控制台、策略组、实时连接、内核日志、DNS 查询、订阅与配置、路由与 DNS、核心设置、模板与部署、Sub-Store、核心管理。不要在不同页面给同一功能起不同名字。
+- 桌面断点 `820px`：以上是侧边栏布局，以下是移动底部导航。移动端底部导航**固定 5 项**（控制台、节点、订阅、连接、工具），二级页面一律 `Navigator.push` 成带返回键的路由，不要恢复 7 项导航或越界索引回退。改动顶栏、导航或卡片后，确保 `360×800`（`test/android_layout_test.dart`）无溢出。
+- 桌面侧边栏分组：运行监控（控制台、策略组、实时连接、内核日志、DNS 查询）、配置与工具（订阅与配置、路由与 DNS、模板与部署、Sub-Store）、系统（核心设置）。**核心管理不再是独立入口**，已内嵌在「核心设置 · 界面与内核驱动」里（移动端只显示只读内核版本 / ABI 卡片）。
+- 页面标题与导航名称统一为：控制台、策略组、实时连接、内核日志、DNS 查询、订阅与配置、路由与 DNS、核心设置、模板与部署、Sub-Store、工具。不要在不同页面给同一功能起不同名字。
 - 统一流量文案：实时流量图标题用「实时流量」，徽章用「最近 60 秒」；节点页与导航用「策略组」；不要恢复旧的「节点矩阵」「实时吞吐示波器」「出站节点快速矩阵」。
-- 「路由与 DNS」页有 5 个页签：DNS 设置、DNS 规则、路由策略、路由规则、路由编辑；「模板与部署」页有 2 个页签：模板生成、OpenWrt 部署。改页签结构时同步更新测试和本文件。
+- 「路由与 DNS」页有 4 个页签：DNS 设置、DNS 规则、路由策略、路由规则；远程/直连 DNS 与绕过大陆只在「路由与 DNS」编辑，核心设置里只保留跳转说明。「模板与部署」页有 3 个页签：模板生成、路由草稿编辑、OpenWrt 部署。改页签结构时同步更新测试和本文件。
 
 ### 5.3 依赖与打包
 

@@ -22,6 +22,7 @@ import '../../state/template_config_store.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/json_code_viewer.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/route_config_editor.dart';
 
 class _TemplateSynthesisRequest {
   const _TemplateSynthesisRequest({
@@ -68,7 +69,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
   // 复用 controller 的存储实例，避免测试环境读到真实用户目录。
   StorageService get _storage => widget.controller.storage;
 
-  /// 与「路由与 DNS · 路由编辑」共用的配置草稿。
+  /// 与「路由草稿编辑」页签共用的配置草稿。
   TextEditingController get _jsonController =>
       widget.controller.templateConfig.controller;
   final TextEditingController _hostController =
@@ -853,6 +854,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       _showError('SSH 端口必须是 1 到 65535 之间的数字');
       return null;
     }
+    // 本页只编辑单台路由器；多设备预设属于其他界面维护的数据，保存时原样保留。
+    final cached = widget.controller.templateConfig.cachedDeploySettings;
     return OpenWrtDeploySettings.fromJson(<String, dynamic>{
       'host': _hostController.text.trim(),
       'user': _userController.text.trim(),
@@ -861,6 +864,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       'remoteConfigPath': _pathController.text.trim(),
       'serviceName': _serviceController.text.trim(),
       'timeoutSeconds': _timeoutSeconds,
+      'presets': cached?.presets.map((preset) => preset.toJson()).toList(),
+      'activePresetId': cached?.activePresetId,
     });
   }
 
@@ -1011,11 +1016,11 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
           child: Align(
             alignment: Alignment.centerLeft,
             child: _TabStrip(
-              labels: const <String>['模板生成', 'OpenWrt 部署'],
+              labels: const <String>['模板生成', '路由草稿编辑', 'OpenWrt 部署'],
               selectedIndex: _selectedTab,
               onSelect: (index) => setState(() {
                 _selectedTab = index;
-                if (index == 1) _deployTabMounted = true;
+                if (index == 2) _deployTabMounted = true;
               }),
             ),
           ),
@@ -1063,6 +1068,10 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                 onCopyJson: _copyJson,
                 onFormatJson: _formatJson,
                 onClearJson: _clearJson,
+              ),
+              // 路由草稿编辑：原「路由与 DNS · 路由编辑」页签，跟随模板工作流。
+              _RouteDraftTab(
+                controller: widget.controller.templateConfig.controller,
               ),
               if (_deployTabMounted)
                 _DeployTab(
@@ -1133,6 +1142,34 @@ class _DeployOutcome {
   final int? exitCode;
   final String stdout;
   final String stderr;
+}
+
+/// 模板草稿的策略组 / 路由规则编辑。
+///
+/// 编辑对象是「模板与部署」页共享的 JSON 草稿，与当前运行配置无关；
+/// 因此保留一句显式说明，避免用户误以为改动会立即生效。
+class _RouteDraftTab extends StatelessWidget {
+  const _RouteDraftTab({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 16, 22, 0),
+          child: Text(
+            '此页编辑的是本页模板生成 / 推送所用的配置草稿，不直接影响当前运行配置',
+            style: TextStyle(fontSize: 11.5, height: 1.5, color: mc.inkMuted),
+          ),
+        ),
+        Expanded(child: RouteConfigEditor(controller: controller)),
+      ],
+    );
+  }
 }
 
 class _TabStrip extends StatelessWidget {

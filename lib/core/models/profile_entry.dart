@@ -103,6 +103,8 @@ class ProfileEntry {
     this.selectedOutboundTag = '',
     this.quota,
     this.autoUpdateHours = 24,
+    this.autoUpdateEnabled = false,
+    this.updateOnStartup = false,
   });
 
   final String id;
@@ -115,6 +117,8 @@ class ProfileEntry {
   final String selectedOutboundTag;
   final SubscriptionQuota? quota;
   final int autoUpdateHours;
+  final bool autoUpdateEnabled;
+  final bool updateOnStartup;
 
   bool get hasRawJson =>
       rawSingBoxJson != null && rawSingBoxJson!.trim().isNotEmpty;
@@ -131,6 +135,8 @@ class ProfileEntry {
     String? selectedOutboundTag,
     SubscriptionQuota? quota,
     int? autoUpdateHours,
+    bool? autoUpdateEnabled,
+    bool? updateOnStartup,
   }) {
     return ProfileEntry(
       id: id ?? this.id,
@@ -144,6 +150,8 @@ class ProfileEntry {
       selectedOutboundTag: selectedOutboundTag ?? this.selectedOutboundTag,
       quota: quota ?? this.quota,
       autoUpdateHours: autoUpdateHours ?? this.autoUpdateHours,
+      autoUpdateEnabled: autoUpdateEnabled ?? this.autoUpdateEnabled,
+      updateOnStartup: updateOnStartup ?? this.updateOnStartup,
     );
   }
 
@@ -159,6 +167,8 @@ class ProfileEntry {
       'selectedOutboundTag': selectedOutboundTag,
       'quota': quota?.toJson(),
       'autoUpdateHours': autoUpdateHours,
+      'autoUpdateEnabled': autoUpdateEnabled,
+      'updateOnStartup': updateOnStartup,
     };
   }
 
@@ -182,6 +192,8 @@ class ProfileEntry {
           ? SubscriptionQuota.fromJson(Map<String, dynamic>.from(quotaMap))
           : null,
       autoUpdateHours: (json['autoUpdateHours'] as num?)?.toInt() ?? 24,
+      autoUpdateEnabled: (json['autoUpdateEnabled'] as bool?) ?? false,
+      updateOnStartup: (json['updateOnStartup'] as bool?) ?? false,
     );
   }
 }

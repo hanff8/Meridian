@@ -59,6 +59,20 @@ enum TunStack {
   }
 }
 
+enum PerAppProxyMode {
+  all('all'),
+  allowlist('allowlist'),
+  disallowlist('disallowlist');
+
+  const PerAppProxyMode(this.id);
+  final String id;
+
+  static PerAppProxyMode fromId(String? id) => values.firstWhere(
+        (mode) => mode.id == id,
+        orElse: () => all,
+      );
+}
+
 class AppSettings {
   const AppSettings({
     this.mixedPort = 7890,
@@ -110,6 +124,14 @@ class AppSettings {
     this.substoreDataDir = '',
     this.substoreNodeBinary = '',
     this.coreRepo = '',
+    this.launchAtStartup = false,
+    this.minimizeToTrayOnClose = false,
+    this.restoreSystemProxyOnExit = true,
+    this.coreDownloadViaProxy = false,
+    this.coreDownloadMirrorPrefix = '',
+    this.perAppProxyMode = PerAppProxyMode.all,
+    this.perAppProxyPackages = const [],
+    this.androidNetworkSwitchBehavior = 'auto',
   })  : dnsRules = dnsRules ?? DnsRouteDefaults.defaultDnsRules,
         routeRules = routeRules ?? DnsRouteDefaults.defaultRouteRules,
         customDnsServers = customDnsServers ?? const [],
@@ -245,6 +267,18 @@ class AppSettings {
   /// 留空时使用官方 SagerNet/sing-box。
   final String coreRepo;
 
+  // 平台专属偏好只持久化于此，其他平台读取时保持原值。
+  final bool launchAtStartup;
+  final bool minimizeToTrayOnClose;
+  final bool restoreSystemProxyOnExit;
+  final bool coreDownloadViaProxy;
+  final String coreDownloadMirrorPrefix;
+  final PerAppProxyMode perAppProxyMode;
+  final List<String> perAppProxyPackages;
+
+  /// Android 网络切换策略：keep / reconnect / auto。
+  final String androidNetworkSwitchBehavior;
+
   /// 平台判定入口。
   ///
   /// 默认走真实的 `dart:io` Platform。桌面端跑测试时 `Platform.isAndroid`
@@ -322,6 +356,14 @@ class AppSettings {
     String? substoreDataDir,
     String? substoreNodeBinary,
     String? coreRepo,
+    bool? launchAtStartup,
+    bool? minimizeToTrayOnClose,
+    bool? restoreSystemProxyOnExit,
+    bool? coreDownloadViaProxy,
+    String? coreDownloadMirrorPrefix,
+    PerAppProxyMode? perAppProxyMode,
+    List<String>? perAppProxyPackages,
+    String? androidNetworkSwitchBehavior,
   }) {
     return AppSettings(
       mixedPort: mixedPort ?? this.mixedPort,
@@ -383,6 +425,17 @@ class AppSettings {
       substoreDataDir: substoreDataDir ?? this.substoreDataDir,
       substoreNodeBinary: substoreNodeBinary ?? this.substoreNodeBinary,
       coreRepo: coreRepo ?? this.coreRepo,
+      launchAtStartup: launchAtStartup ?? this.launchAtStartup,
+      minimizeToTrayOnClose: minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
+      restoreSystemProxyOnExit:
+          restoreSystemProxyOnExit ?? this.restoreSystemProxyOnExit,
+      coreDownloadViaProxy: coreDownloadViaProxy ?? this.coreDownloadViaProxy,
+      coreDownloadMirrorPrefix:
+          coreDownloadMirrorPrefix ?? this.coreDownloadMirrorPrefix,
+      perAppProxyMode: perAppProxyMode ?? this.perAppProxyMode,
+      perAppProxyPackages: perAppProxyPackages ?? this.perAppProxyPackages,
+      androidNetworkSwitchBehavior:
+          androidNetworkSwitchBehavior ?? this.androidNetworkSwitchBehavior,
     );
   }
 
@@ -437,6 +490,14 @@ class AppSettings {
       'substoreDataDir': substoreDataDir,
       'substoreNodeBinary': substoreNodeBinary,
       'coreRepo': coreRepo,
+      'launchAtStartup': launchAtStartup,
+      'minimizeToTrayOnClose': minimizeToTrayOnClose,
+      'restoreSystemProxyOnExit': restoreSystemProxyOnExit,
+      'coreDownloadViaProxy': coreDownloadViaProxy,
+      'coreDownloadMirrorPrefix': coreDownloadMirrorPrefix,
+      'perAppProxyMode': perAppProxyMode.id,
+      'perAppProxyPackages': perAppProxyPackages,
+      'androidNetworkSwitchBehavior': androidNetworkSwitchBehavior,
     };
   }
 
@@ -506,6 +567,17 @@ class AppSettings {
       substoreDataDir: (json['substoreDataDir'] as String?) ?? '',
       substoreNodeBinary: (json['substoreNodeBinary'] as String?) ?? '',
       coreRepo: (json['coreRepo'] as String?) ?? '',
+      launchAtStartup: (json['launchAtStartup'] as bool?) ?? false,
+      minimizeToTrayOnClose: (json['minimizeToTrayOnClose'] as bool?) ?? false,
+      restoreSystemProxyOnExit: (json['restoreSystemProxyOnExit'] as bool?) ?? true,
+      coreDownloadViaProxy: (json['coreDownloadViaProxy'] as bool?) ?? false,
+      coreDownloadMirrorPrefix: (json['coreDownloadMirrorPrefix'] as String?) ?? '',
+      perAppProxyMode: PerAppProxyMode.fromId(json['perAppProxyMode'] as String?),
+      perAppProxyPackages: _stringList(json['perAppProxyPackages']),
+      androidNetworkSwitchBehavior:
+          const ['keep', 'reconnect', 'auto'].contains(json['androidNetworkSwitchBehavior'])
+              ? json['androidNetworkSwitchBehavior'] as String
+              : 'auto',
       // 旧版 settings.json 可能残留 `groupedTemplate` 键（核心设置里曾经
       // 有一个「启用分组增强模板」开关）。这里有意不读取：未知键会被
       // 直接忽略，升级后既不报错也不会把旧值带进运行时。

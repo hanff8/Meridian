@@ -67,7 +67,7 @@ class AppController extends ChangeNotifier {
   /// 测试里就会读到真实用户目录。统一从这里取，保证同一份数据源。
   StorageService get storage => _storage;
 
-  /// 「模板与部署」生成、以及「路由与 DNS · 路由编辑」共同维护的配置草稿。
+  /// 「模板与部署」生成、以及「模板与部署 · 路由草稿编辑」共同维护的配置草稿。
   ///
   /// 两页共用同一个 [TextEditingController]，因此切换页面不会丢失编辑。
   final TemplateConfigStore templateConfig = TemplateConfigStore();
@@ -117,6 +117,9 @@ class AppController extends ChangeNotifier {
   late final SubprocessSingBoxEngine _processEngine = SubprocessSingBoxEngine();
   late final MobileMethodChannelEngine _mobileEngine =
       MobileMethodChannelEngine();
+
+  /// 供设置 / 工具页读取只读内核信息与原生桥接能力。
+  MobileMethodChannelEngine get mobileEngine => _mobileEngine;
 
   ClashApiClient? _clashApi;
   Timer? _telemetryTimer;
@@ -976,6 +979,8 @@ class AppController extends ChangeNotifier {
   }
 
   void _syncEnginePaths() {
+    _mobileEngine.perAppProxyMode = _settings.perAppProxyMode;
+    _mobileEngine.perAppProxyPackages = List.of(_settings.perAppProxyPackages);
     _ffiEngine.customLibraryPath = _settings.customLibraryPath;
     _processEngine.customBinaryPath = _settings.externalBinaryPath;
     if (_managedCoreDir.isNotEmpty) {
@@ -1007,8 +1012,11 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<SingBoxEngine> _currentEngine() async =>
-      _activeEngine ?? _resolveEngine();
+  Future<SingBoxEngine> _currentEngine() async {
+    // 活跃引擎不会重新解析，重载前也必须同步分应用策略。
+    _syncEnginePaths();
+    return _activeEngine ?? _resolveEngine();
+  }
 
   // ---------------------------------------------------------------------------
   // Synthesized Config & Effective Proxy Groups / Nodes

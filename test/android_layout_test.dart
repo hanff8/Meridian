@@ -191,7 +191,7 @@ void main() {
   });
 
   group('移动布局不溢出', () {
-    testWidgets('412x915 底部导航七项全部可达', (tester) async {
+    testWidgets('412x915 底部导航恰好五项高频入口', (tester) async {
       _setSize(tester, _phone);
       await tester.pumpWidget(_app(MeridianShell(controller: controller), dark: false));
       await tester.pumpAndSettle();
@@ -199,22 +199,25 @@ void main() {
       final bar = find.byType(NavigationBar);
       expect(bar, findsOneWidget);
 
-      // 七个 destination：控制台/节点/订阅/连接/日志/路由/模板与部署
-      for (final label in const [
-        '控制台',
-        '节点',
-        '订阅',
-        '连接',
-        '日志',
-        '路由',
-        '模板与部署',
-      ]) {
+      // 恰好 5 个 destination：控制台/节点/订阅/连接/工具。
+      for (final label in const ['控制台', '节点', '订阅', '连接', '工具']) {
         expect(
           find.descendant(of: bar, matching: find.text(label)),
           findsWidgets,
           reason: '底部导航缺少 $label',
         );
       }
+      for (final label in const ['日志', '路由', '模板与部署', '设置']) {
+        expect(
+          find.descendant(of: bar, matching: find.text(label)),
+          findsNothing,
+          reason: '底部导航不应再出现 $label',
+        );
+      }
+      expect(
+        tester.widget<NavigationBar>(bar).destinations.length,
+        5,
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -227,16 +230,22 @@ void main() {
     });
 
     testWidgets('手机宽度下逐个切页都不报错', (tester) async {
+      AppSettings.debugPlatformOverride = TargetPlatform.android;
       _setSize(tester, _phone);
       await tester.pumpWidget(_app(MeridianShell(controller: controller), dark: false));
       await tester.pumpAndSettle();
 
       final bar = find.byType(NavigationBar);
-      for (final label in const ['节点', '订阅', '连接', '日志', '路由']) {
+      for (final label in const ['节点', '订阅', '连接', '工具', '控制台']) {
         await tester.tap(find.descendant(of: bar, matching: find.text(label)).first);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: '切到 $label 时抛异常');
       }
+      // 工具页收纳了二级入口。
+      await tester.tap(find.descendant(of: bar, matching: find.text('工具')).first);
+      await tester.pumpAndSettle();
+      expect(find.text('诊断与监控'), findsOneWidget);
+      expect(find.text('核心版本信息'), findsOneWidget);
     });
   });
 
@@ -282,6 +291,21 @@ void main() {
       // 移动端隐藏桌面专属的引擎/动态库路径选择
       expect(find.textContaining('内嵌 Go 核心'), findsNothing);
       expect(find.textContaining('外部 sing-box 进程'), findsNothing);
+      // 只读内核摘要替代下载/替换入口。
+      expect(find.text('移动端内核（只读）'), findsOneWidget);
+      expect(find.text('管理内核版本'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('360×800 设置页与 DNS 归口提示不溢出', (tester) async {
+      _setSize(tester, _smallPhone);
+      await tester.pumpWidget(_app(
+        Scaffold(body: SettingsScreen(controller: controller)),
+        dark: false,
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('前往路由与 DNS 设置'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

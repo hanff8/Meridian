@@ -99,8 +99,7 @@ void main() {
     _overrideController.dispose();
   });
 
-  testWidgets('RoutingScreen renders all five tabs without error',
-      (tester) async {
+  testWidgets('RoutingScreen renders four tabs without error', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
@@ -124,6 +123,8 @@ void main() {
 
     // Tab 1: DNS 设置
     expect(find.text('DNS 设置'), findsWidgets);
+    // 顶部说明这里的作用域是「客户端全局覆写」。
+    expect(find.textContaining('客户端全局覆写（Override）'), findsOneWidget);
 
     // Tab 2: DNS 规则
     await tester.tap(find.text('DNS 规则').first);
@@ -137,11 +138,8 @@ void main() {
     await tester.tap(find.text('路由规则').first);
     await tester.pumpAndSettle();
 
-    // Tab 5: 路由编辑（尚无配置时显示引导）
-    await tester.tap(find.text('路由编辑').first);
-    await tester.pumpAndSettle();
-
-    expect(find.text('暂无可编辑的配置'), findsOneWidget);
+    // 路由编辑页签已迁到「模板与部署」，本页只剩四个页签。
+    expect(find.text('路由编辑'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -208,38 +206,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text('有 1 条配置文件自带的规则无法在界面中编辑，运行时仍按原配置生效'),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('路由编辑页签顶部说明它编辑的是模板草稿', (tester) async {
-    tester.view.physicalSize = const Size(1200, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    final controller = AppController(
-      storage: StorageService(overrideBaseDir: '/tmp/merdian-routing-smoke'),
-    );
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: MeridianTheme.build(dark: false),
-        home: Scaffold(body: RoutingScreen(controller: controller)),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('路由编辑').first);
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text('此页编辑的是「模板与部署」的配置草稿，不直接影响当前运行配置'),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
@@ -526,59 +492,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
-  });
-
-  testWidgets('路由编辑页签共享模板生成的配置草稿', (tester) async {
-    tester.view.physicalSize = const Size(1200, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    final controller = AppController(
-      storage: StorageService(overrideBaseDir: '/tmp/merdian-routing-smoke'),
-    );
-    addTearDown(controller.dispose);
-
-    controller.templateConfig.controller.text = const JsonEncoder.withIndent(
-      '  ',
-    ).convert(<String, dynamic>{
-      'outbounds': [
-        {
-          'type': 'selector',
-          'tag': 'proxy',
-          'outbounds': ['direct'],
-        },
-        {'type': 'direct', 'tag': 'direct'},
-      ],
-      'route': {
-        'rules': [
-          {
-            'domain_suffix': ['.cn'],
-            'outbound': 'direct',
-          },
-        ],
-      },
-    });
-
-    await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: MeridianTheme.build(dark: false),
-        home: Scaffold(body: RoutingScreen(controller: controller)),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('路由编辑').first);
-    await tester.pumpAndSettle();
-
-    expect(find.text('策略组'), findsOneWidget);
-    expect(find.text('路由规则'), findsWidgets);
-    expect(find.text('proxy'), findsWidgets);
-    expect(find.textContaining('domain_suffix: .cn'), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('DNS / 路由规则卡片直接展示 sing-box 字段，无虚拟规则名称',

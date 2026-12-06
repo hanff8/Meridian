@@ -158,12 +158,55 @@ void main() {
     } catch (_) {}
   });
 
-  testWidgets('路由编辑页签已从本页移除', (tester) async {
+  testWidgets('路由草稿编辑已并入本页三页签', (tester) async {
     await _pumpPage(tester, controller);
 
     expect(find.text('模板生成'), findsOneWidget);
+    expect(find.text('路由草稿编辑'), findsOneWidget);
     expect(find.text('OpenWrt 部署'), findsOneWidget);
     expect(find.text('路由编辑'), findsNothing);
+
+    await tester.tap(find.text('路由草稿编辑'));
+    await tester.pumpAndSettle();
+    // 页面会先说明编辑对象是草稿，再渲染编辑器（可能是引导或已有草稿）。
+    expect(
+      find.textContaining('不直接影响当前运行配置'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('路由草稿编辑共享模板生成的配置草稿', (tester) async {
+    await _pumpPage(tester, controller);
+
+    controller.templateConfig.controller.text = const JsonEncoder.withIndent(
+      '  ',
+    ).convert(<String, dynamic>{
+      'outbounds': [
+        {
+          'type': 'selector',
+          'tag': 'proxy',
+          'outbounds': ['direct'],
+        },
+        {'type': 'direct', 'tag': 'direct'},
+      ],
+      'route': {
+        'rules': [
+          {
+            'domain_suffix': ['.cn'],
+            'outbound': 'direct',
+          },
+        ],
+      },
+    });
+
+    await tester.tap(find.text('路由草稿编辑'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('策略组'), findsOneWidget);
+    expect(find.text('proxy'), findsWidgets);
+    expect(find.textContaining('domain_suffix: .cn'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('预览模板展示名称、描述、来源、字节数与完整 JSON', (tester) async {

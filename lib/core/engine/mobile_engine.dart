@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../models/app_settings.dart';
 import '../models/telemetry_snapshot.dart';
 import 'sing_box_engine.dart';
 
@@ -12,18 +12,71 @@ class MobileMethodChannelEngine implements SingBoxEngine {
   );
 
   int _lastSeq = 0;
+  PerAppProxyMode perAppProxyMode = PerAppProxyMode.all;
+  List<String> perAppProxyPackages = const [];
+
+  bool get _isAndroid =>
+      AppSettings.effectiveMobilePlatform == TargetPlatform.android;
+
+  /// Android 专属桥接在桌面 / iOS 或旧版原生端上安全降级。
+  Future<List<Map<String, dynamic>>> getInstalledApps() async {
+    if (!_isAndroid) return const [];
+    try {
+      final apps = await _channel.invokeListMethod<dynamic>('getInstalledApps');
+      return apps?.whereType<Map>().map((app) => Map<String, dynamic>.from(app)).toList() ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<String> getDeviceAbi() async {
+    if (!_isAndroid) return '';
+    try {
+      return await _channel.invokeMethod<String>('getDeviceAbi') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// true 表示应用已获准忽略电池优化；不支持时返回 false。
+  Future<bool> getBatteryOptimizationStatus() async {
+    if (!_isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('getBatteryOptimizationStatus') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestIgnoreBatteryOptimizations() async {
+    if (!_isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('requestIgnoreBatteryOptimizations') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Map<String, dynamic> _vpnArguments(String configJson, String workDir) => {
+    'config': configJson,
+    'workDir': workDir,
+    if (_isAndroid) ...{
+      'perAppMode': perAppProxyMode.id,
+      'perAppPackages': perAppProxyPackages,
+    },
+  };
 
   @override
   String get driverId => 'mobile';
 
   @override
-  String get driverLabel => Platform.isIOS
+  String get driverLabel => AppSettings.effectiveMobilePlatform == TargetPlatform.iOS
       ? 'iOS NetworkExtension (Libbox)'
       : 'Android VpnService (libbox)';
 
   @override
   Future<bool> isAvailable() async {
-    return Platform.isAndroid || Platform.isIOS;
+    return AppSettings.isMobileHost;
   }
 
   @override
@@ -55,10 +108,9 @@ class MobileMethodChannelEngine implements SingBoxEngine {
 
   @override
   Future<void> start(String configJson, {required String workDir}) async {
-    final res = await _channel.invokeMapMethod<String, dynamic>('startVpn', {
-      'config': configJson,
-      'workDir': workDir,
-    });
+    final res = await _channel.invokeMapMethod<String, dynamic>(
+      'startVpn', _vpnArguments(configJson, workDir),
+    );
     if (res != null && res['ok'] == false) {
       throw Exception(res['error'] ?? '启动系统 VPN 隧道失败');
     }
@@ -66,10 +118,9 @@ class MobileMethodChannelEngine implements SingBoxEngine {
 
   @override
   Future<void> reload(String configJson, {required String workDir}) async {
-    final res = await _channel.invokeMapMethod<String, dynamic>('reloadVpn', {
-      'config': configJson,
-      'workDir': workDir,
-    });
+    final res = await _channel.invokeMapMethod<String, dynamic>(
+      'reloadVpn', _vpnArguments(configJson, workDir),
+    );
     if (res != null && res['ok'] == false) {
       throw Exception(res['error'] ?? '重载系统 VPN 隧道失败');
     }

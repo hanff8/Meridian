@@ -8,21 +8,20 @@ import '../widgets/dns_rule_editor_dialog.dart';
 import '../widgets/dns_settings_panel.dart';
 import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
-import '../widgets/route_config_editor.dart';
 import '../widgets/route_rule_editor_dialog.dart';
 import '../widgets/route_strategy_panel.dart';
 
 /// DNS 与路由的集中配置页。
 ///
-/// 包含五个 tab：
+/// 包含四个 tab：
 ///   1. DNS 设置   —— 总开关、最终 DNS、独立缓存、远程/直连 DNS
 ///   2. DNS 规则   —— 结构化规则卡片（启用 / 编辑 / 删除 / 排序 / 恢复默认）
-///   3. 路由策略   —— 最终出站、自动探测出口网卡
+///   3. 路由策略   —— 最终出站、绕过大陆、自动探测出口网卡
 ///   4. 路由规则   —— 结构化规则卡片（启用 / 编辑 / 删除 / 排序 / 恢复默认）
-///   5. 路由编辑   —— 「模板与部署」生成的配置草稿中，策略组与 route.rules 编辑
 ///
-/// 前四个 tab 的持久化都通过 [AppController.updateSettings] 完成，本页不直接写
-/// storage；「路由编辑」直接修改与「模板与部署」共享的配置草稿。
+/// 这里是 DNS / 绕过大陆唯一的设置入口，全部持久化都通过
+/// [AppController.updateSettings] 完成；「路由编辑」草稿已迁到「模板与部署」。
+/// 本页设置作为客户端全局覆写（Override）作用于当前激活配置。
 class RoutingScreen extends StatefulWidget {
   const RoutingScreen({super.key, required this.controller});
 
@@ -39,7 +38,6 @@ class _RoutingScreenState extends State<RoutingScreen>
     'DNS 规则',
     '路由策略',
     '路由规则',
-    '路由编辑',
   ];
 
   /// 精简合成里「直连」出站的固定 tag；导入配置里的直连出站也统一映射成它。
@@ -50,7 +48,7 @@ class _RoutingScreenState extends State<RoutingScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
   }
 
   @override
@@ -243,7 +241,12 @@ class _RoutingScreenState extends State<RoutingScreen>
             subtitle: '分别配置域名解析策略与出站路由规则，未命中的流量由各自的最终出口承接',
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 22),
+          child: _GlobalOverrideBanner(),
+        ),
+        const SizedBox(height: 12),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 22),
           child: SingleChildScrollView(
@@ -262,7 +265,6 @@ class _RoutingScreenState extends State<RoutingScreen>
               _buildDnsRulesTab(),
               _buildRouteStrategyTab(),
               _buildRouteRulesTab(),
-              _buildRouteEditorTab(),
             ],
           ),
         ),
@@ -368,10 +370,29 @@ class _RoutingScreenState extends State<RoutingScreen>
   // ---------------------------------------------------------------------------
 
   Widget _buildRouteStrategyTab() {
-    return RouteStrategyPanel(
-      controller: widget.controller,
-      routeFinalOptions: _routeFinalOptions,
-      routeFinalLabel: _routeFinalLabel,
+    // 绕过大陆从「核心设置」归口到这里，与 DNS 设置一起构成唯一真源。
+    // 放在面板上方而不是塞进面板内部，面板本身是 ListView，不能嵌套滚动。
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
+          child: _BypassChinaCard(
+            value: _settings.bypassLanAndChina,
+            locked: _isHybrid,
+            onChanged: (v) async {
+              await _persist(_settings.copyWith(bypassLanAndChina: v));
+            },
+          ),
+        ),
+        Expanded(
+          child: RouteStrategyPanel(
+            controller: widget.controller,
+            routeFinalOptions: _routeFinalOptions,
+            routeFinalLabel: _routeFinalLabel,
+          ),
+        ),
+      ],
     );
   }
 
@@ -442,33 +463,6 @@ class _RoutingScreenState extends State<RoutingScreen>
             ),
             if (i != rules.length - 1) const SizedBox(height: 12),
           ],
-      ],
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Tab 5: 路由编辑（模板草稿）
-  // ---------------------------------------------------------------------------
-
-  /// 第 5 个页签编辑的是「模板与部署」共享的配置草稿，和当前运行配置无关。
-  /// 只加一行说明，语义保持原样。
-  Widget _buildRouteEditorTab() {
-    final mc = context.mc;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
-          child: Text(
-            '此页编辑的是「模板与部署」的配置草稿，不直接影响当前运行配置',
-            style: TextStyle(fontSize: 11.5, height: 1.5, color: mc.inkMuted),
-          ),
-        ),
-        Expanded(
-          child: RouteConfigEditor(
-            controller: widget.controller.templateConfig.controller,
-          ),
-        ),
       ],
     );
   }
@@ -722,6 +716,105 @@ class _RulesToolbar extends StatelessWidget {
 /// 混合模式提示：当前以配置文件为准，本页只读。
 ///
 /// 淡色（非警告色）——这不是错误，只是说明编辑入口为什么被锁住。
+/// 页面级说明：这里的 DNS / 路由设置是客户端覆写，不是配置文件本体。
+class _GlobalOverrideBanner extends StatelessWidget {
+  const _GlobalOverrideBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: mc.accentSoft,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: mc.accent.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.layers_outlined, size: 15, color: mc.accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '以下设置作为客户端全局覆写（Override）作用于当前激活配置；'
+              '未打开「覆盖原配置」时，原生配置仍以文件为准。',
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.5,
+                color: mc.inkSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 绕过局域网与中国大陆：唯一的编辑入口（核心设置里已改为跳转说明）。
+class _BypassChinaCard extends StatelessWidget {
+  const _BypassChinaCard({
+    required this.value,
+    required this.locked,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final bool locked;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+      decoration: BoxDecoration(
+        color: mc.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: mc.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '绕过局域网与中国大陆地址 (CN Direct)',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: mc.inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '自动对私有网段、.cn 域名与常用国内服务启用本地直连与国内 DNS 解析',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.5,
+                    color: mc.inkSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch.adaptive(
+            value: value,
+            mouseCursor: locked
+                ? SystemMouseCursors.basic
+                : SystemMouseCursors.click,
+            onChanged: locked ? null : onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _HybridModeNotice extends StatelessWidget {
   const _HybridModeNotice();
 
