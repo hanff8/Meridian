@@ -88,13 +88,19 @@ class DashboardScreen extends StatelessWidget {
             onOpenDns: onOpenDns,
           ),
           const SizedBox(height: 14),
-          TrafficOscilloscope(
-            samples: controller.trafficHistory,
-            currentDownBps: controller.currentDownBps,
-            currentUpBps: controller.currentUpBps,
-            totalDownBytes: controller.sessionDownloadBytes,
-            totalUpBytes: controller.sessionUploadBytes,
-            activeConnectionsCount: controller.activeConnectionsCount,
+          // 流量波形只依赖高频遥测；RepaintBoundary 把每秒重绘限制在图表内。
+          RepaintBoundary(
+            child: ListenableBuilder(
+              listenable: controller.telemetry,
+              builder: (context, _) => TrafficOscilloscope(
+                samples: controller.trafficHistory,
+                currentDownBps: controller.currentDownBps,
+                currentUpBps: controller.currentUpBps,
+                totalDownBytes: controller.sessionDownloadBytes,
+                totalUpBytes: controller.sessionUploadBytes,
+                activeConnectionsCount: controller.activeConnectionsCount,
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           _FooterPills(controller: controller),
@@ -122,117 +128,114 @@ class _TelemetryMatrix extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final settings = controller.settings;
 
-    final cards = <Widget>[
-      _MetricCard(
-        icon: Icons.memory_rounded,
-        title: '内存占用',
-        accent: mc.accent,
-        value: formatBytes(controller.coreMemoryBytes),
-        valueLabel: '内核内存',
-        footer: _metricLine(
-          context,
-          '应用内存 ${formatBytes(controller.appMemoryBytes)}',
-        ),
-      ),
-      _MetricCard(
-        icon: Icons.swap_horiz_rounded,
-        title: '连接与请求',
-        accent: mc.signalUp,
-        value: '${controller.activeConnectionsCount}',
-        valueLabel: '连接个数',
-        onTap: onOpenConnections,
-        footer: _metricLine(
-          context,
-          '总计请求 ${_formatCount(controller.totalRequests)}',
-        ),
-      ),
-      _MetricCard(
-        icon: Icons.dns_outlined,
-        title: 'DNS 解析',
-        accent: mc.warning,
-        value: _formatCount(controller.totalDnsQueries),
-        valueLabel: 'DNS 查询',
-        onTap: onOpenDns,
-        footer: _metricLine(
-          context,
-          settings.dnsEnabled ? '自定义 DNS 已启用' : 'DNS 直连',
-        ),
-      ),
-      _MetricCard(
-        icon: Icons.speed_rounded,
-        title: '流量统计',
-        accent: mc.accentEnd,
-        value: formatBytes(controller.totalSessionTrafficBytes),
-        valueLabel: '总计流量',
-        footer: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _metricLine(
+    return ListenableBuilder(
+      listenable: controller.telemetry,
+      builder: (context, _) {
+        final settings = controller.settings;
+        final cards = <Widget>[
+          _MetricCard(
+            icon: Icons.memory_rounded,
+            title: '内存占用',
+            accent: mc.accent,
+            value: formatBytes(controller.coreMemoryBytes),
+            valueLabel: '内核内存',
+            footer: _metricLine(
               context,
-              '↓ ${formatBytes(controller.sessionDownloadBytes)} · ↑ ${formatBytes(controller.sessionUploadBytes)}',
+              '应用内存 ${formatBytes(controller.appMemoryBytes)}',
             ),
-            const SizedBox(height: 2),
-            Row(
+          ),
+          _MetricCard(
+            icon: Icons.swap_horiz_rounded,
+            title: '连接与请求',
+            accent: mc.signalUp,
+            value: '${controller.activeConnectionsCount}',
+            valueLabel: '连接个数',
+            onTap: onOpenConnections,
+            footer: _metricLine(
+              context,
+              '总计请求 ${_formatCount(controller.totalRequests)}',
+            ),
+          ),
+          _MetricCard(
+            icon: Icons.dns_outlined,
+            title: 'DNS 解析',
+            accent: mc.warning,
+            value: _formatCount(controller.totalDnsQueries),
+            valueLabel: 'DNS 查询',
+            onTap: onOpenDns,
+            footer: _metricLine(
+              context,
+              settings.dnsEnabled ? '自定义 DNS 已启用' : 'DNS 直连',
+            ),
+          ),
+          _MetricCard(
+            icon: Icons.speed_rounded,
+            title: '流量统计',
+            accent: mc.accentEnd,
+            value: formatBytes(controller.totalSessionTrafficBytes),
+            valueLabel: '总计流量',
+            footer: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '上下行峰值',
-                  style: MeridianTheme.tabular(
-                    size: 10.5,
-                    weight: FontWeight.w500,
-                    color: mc.inkMuted,
-                  ),
+                _metricLine(
+                  context,
+                  '↓ ${formatBytes(controller.sessionDownloadBytes)} · ↑ ${formatBytes(controller.sessionUploadBytes)}',
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    '↓${_compactRate(controller.peakDownBps)} ↑${_compactRate(controller.peakUpBps)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: MeridianTheme.tabular(
-                      size: 10.5,
-                      weight: FontWeight.w500,
-                      color: mc.inkSecondary,
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Text(
+                      '上下行峰值',
+                      style: MeridianTheme.tabular(
+                        size: 10.5,
+                        weight: FontWeight.w500,
+                        color: mc.inkMuted,
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '↓${_compactRate(controller.peakDownBps)} ↑${_compactRate(controller.peakUpBps)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: MeridianTheme.tabular(
+                          size: 10.5,
+                          weight: FontWeight.w500,
+                          color: mc.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
-        ),
-      ),
-    ];
+          ),
+        ];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final columns = width >= 900 ? 4 : 2;
-        const gap = 12.0;
-        final cardWidth = (width - gap * (columns - 1)) / columns;
-        const cardHeight = 108.0;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final card in cards)
-              SizedBox(
-                width: cardWidth,
-                height: cardHeight,
-                child: card,
-              ),
-          ],
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final columns = width >= 900 ? 4 : 2;
+            const gap = 12.0;
+            final cardWidth = (width - gap * (columns - 1)) / columns;
+            const cardHeight = 108.0;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final card in cards)
+                  SizedBox(width: cardWidth, height: cardHeight, child: card),
+              ],
+            );
+          },
         );
       },
     );
   }
 
-  static Widget _metricLine(
-    BuildContext context,
-    String text, {
-    Color? color,
-  }) {
+  static Widget _metricLine(BuildContext context, String text, {Color? color}) {
     final mc = context.mc;
     return Text(
       text,
@@ -377,9 +380,9 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
     if (info == null) return;
     await Clipboard.setData(ClipboardData(text: info.ip));
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(content: Text('已复制出口 IP')),
-    );
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(const SnackBar(content: Text('已复制出口 IP')));
   }
 
   Widget _buildHeader(
@@ -417,8 +420,7 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
         ),
         if (compact)
           IconButton(
-            tooltip:
-                detecting ? '检测中' : (info == null ? '检测 IP' : '重新检测'),
+            tooltip: detecting ? '检测中' : (info == null ? '检测 IP' : '重新检测'),
             visualDensity: VisualDensity.compact,
             onPressed: detecting ? null : controller.detectOutboundIp,
             icon: detecting
@@ -606,8 +608,8 @@ class _DetectedIpView extends StatelessWidget {
             final columns = constraints.maxWidth >= 900
                 ? 4
                 : constraints.maxWidth >= 240
-                    ? 2
-                    : 1;
+                ? 2
+                : 1;
             final cellWidth =
                 (constraints.maxWidth - spacing * (columns - 1)) / columns;
             return Wrap(
@@ -626,7 +628,9 @@ class _DetectedIpView extends StatelessWidget {
                   width: cellWidth,
                   child: _InfoCell(
                     label: '经由出站',
-                    value: info.outboundTag.isEmpty ? '当前主出站' : info.outboundTag,
+                    value: info.outboundTag.isEmpty
+                        ? '当前主出站'
+                        : info.outboundTag,
                   ),
                 ),
                 SizedBox(
@@ -720,13 +724,13 @@ class _EmptyIpView extends StatelessWidget {
     final title = hasError
         ? '检测未完成'
         : connected
-            ? '尚未检测出站节点 IP'
-            : '启动代理后可探测出站节点 IP';
+        ? '尚未检测出站节点 IP'
+        : '启动代理后可探测出站节点 IP';
     final subtitle = hasError
         ? error!
         : connected
-            ? '点击「检测 IP」，经当前出站节点访问公共 IP 服务。'
-            : '检测会经本地 Mixed 端口 :$mixedPort 请求公共 IP 服务，真实反映当前出口。';
+        ? '点击「检测 IP」，经当前出站节点访问公共 IP 服务。'
+        : '检测会经本地 Mixed 端口 :$mixedPort 请求公共 IP 服务，真实反映当前出口。';
 
     return Container(
       width: double.infinity,
@@ -749,9 +753,7 @@ class _EmptyIpView extends StatelessWidget {
             ),
             alignment: Alignment.center,
             child: Icon(
-              hasError
-                  ? Icons.error_outline_rounded
-                  : Icons.public_rounded,
+              hasError ? Icons.error_outline_rounded : Icons.public_rounded,
               size: 21,
               color: tint,
             ),
@@ -786,9 +788,7 @@ class _EmptyIpView extends StatelessWidget {
               onPressed: () => onDetect(),
               icon: const Icon(Icons.play_arrow_rounded, size: 15),
               label: const Text('检测 IP', style: TextStyle(fontSize: 12)),
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-              ),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
             ),
           ],
         ],
@@ -829,14 +829,10 @@ class _TrafficHeroCard extends StatelessWidget {
     final statusColor = switch (state) {
       TunnelLifecycleState.connected => mc.signalUp,
       TunnelLifecycleState.starting ||
-      TunnelLifecycleState.stopping =>
-        mc.warning,
+      TunnelLifecycleState.stopping => mc.warning,
       TunnelLifecycleState.error => mc.danger,
       TunnelLifecycleState.disconnected => mc.inkMuted,
     };
-
-    final down = controller.currentDownBps;
-    final up = controller.currentUpBps;
 
     final wash = statusColor.withValues(alpha: connected ? 0.07 : 0.03);
 
@@ -899,12 +895,47 @@ class _TrafficHeroCard extends StatelessWidget {
           const SizedBox(height: 14),
           // 环形吞吐圈已移除：实时速率改为并排读数块，底部用 Spacer 把
           // 累计信息与主开关压到底部，宽/窄屏都不会留出空洞。
+          Expanded(child: _LiveTrafficReadout(controller: controller)),
+          const SizedBox(height: 10),
+          _PrimaryPowerButton(
+            connected: connected,
+            busy: busy,
+            onPressed: () => controller.toggleTunnel(),
+            fullWidth: true,
+            hint: settings.isMobilePlatform
+                ? 'VPN 隧道'
+                : 'Mixed :${controller.effectiveMixedPort}',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// hero 卡内的实时读数：只监听遥测 Notifier，生命周期 / 主题变化仍由外层
+/// 页面重建，互不牵动。
+class _LiveTrafficReadout extends StatelessWidget {
+  const _LiveTrafficReadout({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return ListenableBuilder(
+      listenable: controller.telemetry,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Row(
             children: [
               Expanded(
                 child: _RateStat(
                   label: '下行',
-                  value: formatBytes(down, perSecond: true),
+                  value: formatBytes(
+                    controller.currentDownBps,
+                    perSecond: true,
+                  ),
                   color: mc.accent,
                 ),
               ),
@@ -912,7 +943,7 @@ class _TrafficHeroCard extends StatelessWidget {
               Expanded(
                 child: _RateStat(
                   label: '上行',
-                  value: formatBytes(up, perSecond: true),
+                  value: formatBytes(controller.currentUpBps, perSecond: true),
                   color: mc.signalUp,
                 ),
               ),
@@ -925,16 +956,6 @@ class _TrafficHeroCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-          ),
-          const SizedBox(height: 10),
-          _PrimaryPowerButton(
-            connected: connected,
-            busy: busy,
-            onPressed: () => controller.toggleTunnel(),
-            fullWidth: true,
-            hint: settings.isMobilePlatform
-                ? 'VPN 隧道'
-                : 'Mixed :${controller.effectiveMixedPort}',
           ),
         ],
       ),
@@ -1029,8 +1050,8 @@ class _PrimaryPowerButton extends StatelessWidget {
     final label = busy
         ? '处理中…'
         : connected
-            ? '断开连接'
-            : '启动代理';
+        ? '断开连接'
+        : '启动代理';
 
     return MouseRegion(
       cursor: busy ? SystemMouseCursors.basic : SystemMouseCursors.click,
@@ -1126,7 +1147,6 @@ class _PrimaryPowerButton extends StatelessWidget {
   }
 }
 
-
 // -----------------------------------------------------------------------------
 // 右侧：快捷开关 + 当前出站
 // -----------------------------------------------------------------------------
@@ -1194,10 +1214,7 @@ class _SideStack extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        _CurrentOutboundBar(
-          controller: controller,
-          onTap: onOpenProfiles,
-        ),
+        _CurrentOutboundBar(controller: controller, onTap: onOpenProfiles),
       ],
     );
   }
@@ -1236,10 +1253,7 @@ class _QuickToggleTile extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: on
-            ? Color.alphaBlend(
-                mc.accent.withValues(alpha: 0.06),
-                mc.surface,
-              )
+            ? Color.alphaBlend(mc.accent.withValues(alpha: 0.06), mc.surface)
             : mc.surface,
         borderRadius: BorderRadius.circular(11),
         border: Border.all(
@@ -1319,8 +1333,8 @@ class _CompactSwitch extends StatelessWidget {
     final trackColor = !enabled
         ? mc.surfaceRecessed
         : value
-            ? mc.accent
-            : mc.borderStrong;
+        ? mc.accent
+        : mc.borderStrong;
 
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -1484,8 +1498,10 @@ class _CurrentOutboundBar extends StatelessWidget {
               const SizedBox(width: 8),
               if (delay != null && delay > 0)
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: mc.latencyBg(delay),
                     borderRadius: BorderRadius.circular(5),
@@ -1505,11 +1521,7 @@ class _CurrentOutboundBar extends StatelessWidget {
                   style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
                 ),
               const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 16,
-                color: mc.inkMuted,
-              ),
+              Icon(Icons.chevron_right_rounded, size: 16, color: mc.inkMuted),
             ],
           ),
         ),
@@ -1625,9 +1637,10 @@ String _formatCount(int value) {
 
 String _compactRate(int bps) {
   if (bps <= 0) return '0/s';
-  return formatBytes(bps, perSecond: true)
-      .replaceAll(' ', '')
-      .replaceAll('B/s', '/s');
+  return formatBytes(
+    bps,
+    perSecond: true,
+  ).replaceAll(' ', '').replaceAll('B/s', '/s');
 }
 
 String _formatClock(DateTime time) {
