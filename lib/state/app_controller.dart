@@ -1320,8 +1320,7 @@ class AppController extends ChangeNotifier {
     _lifecycleState = TunnelLifecycleState.stopping;
     notifyListeners();
 
-    _telemetryTimer?.cancel();
-    _telemetryTimer = null;
+    _stopTelemetryPolling();
     _stopWatchdog();
 
     try {
@@ -1400,8 +1399,7 @@ class AppController extends ChangeNotifier {
       );
 
       await _clashApi?.closeStreams();
-      _telemetryTimer?.cancel();
-      _telemetryTimer = null;
+      _stopTelemetryPolling();
       _stopWatchdog();
 
       if (_tunHelperActive) {
@@ -1464,6 +1462,14 @@ class AppController extends ChangeNotifier {
   }
 
   void _recordTrafficSample(int upBps, int downBps) {
+    // 空闲隧道每 1.2 秒都会采到同一个 0/0，值没变时不必通知界面：波形与
+    // 读数完全没有变化，重建整页纯属浪费。样本仍然追加，保证下一次真正
+    // 有流量时时间轴是连续的。
+    final unchanged =
+        upBps == _currentUpBps &&
+        downBps == _currentDownBps &&
+        upBps <= _peakUpBps &&
+        downBps <= _peakDownBps;
     _currentUpBps = upBps;
     _currentDownBps = downBps;
     if (downBps > _peakDownBps) {
@@ -1485,16 +1491,29 @@ class AppController extends ChangeNotifier {
         _trafficHistory.length - maxTrafficSamples,
       );
     }
-    notifyListeners();
+    if (!unchanged) notifyListeners();
+  }
+
+  /// 遥测轮询代号。每次启动/停止自增；回调闭包持有启动时的代号，代号不
+  /// 匹配说明这一轮已经被停止或被新的轮询取代，必须直接丢弃。
+  int _telemetryGeneration = 0;
+
+  void _stopTelemetryPolling() {
+    _telemetryGeneration++;
+    _telemetryTimer?.cancel();
+    _telemetryTimer = null;
   }
 
   void _startTelemetryPolling(SingBoxEngine? engine) {
-    _telemetryTimer?.cancel();
+    // 重入守卫：已有活动轮询时直接返回。重复进入会并列两个定时器，两份
+    // 连接差分互相覆盖，实时速率会抖动，看门狗也会被反复重建。
+    if (_telemetryTimer != null) return;
+    final generation = ++_telemetryGeneration;
     _startWatchdog();
     _telemetryTimer = Timer.periodic(const Duration(milliseconds: 1200), (
       _,
     ) async {
-      if (!isConnected) return;
+      if (generation != _telemetryGeneration || !isConnected) return;
       // 单次轮询可能超过 1.2s（内核繁忙 / 连接数多）。没有守卫时回调会重叠，
       // 后完成的旧请求会覆盖新结果，连接速度差分也会算错。
       if (_polling) return;
@@ -1513,8 +1532,7 @@ class AppController extends ChangeNotifier {
           } on ClashUnauthorizedException {
             // 凭据不再匹配：继续轮询只会每 1.2 秒拿一次 401。停掉轮询并把
             // 原因挂到告警条，让用户去重新生成凭据。
-            _telemetryTimer?.cancel();
-            _telemetryTimer = null;
+            _stopTelemetryPolling();
             _stopWatchdog();
             _errorBanner = 'Clash API 鉴权失败，已停止遥测轮询；'
                 '请在「核心设置」里重新生成控制面凭据后重连';
@@ -1926,8 +1944,7 @@ class AppController extends ChangeNotifier {
 
     await _clashApi?.closeStreams();
     _clashApi = null;
-    _telemetryTimer?.cancel();
-    _telemetryTimer = null;
+    _stopTelemetryPolling();
     _stopWatchdog();
 
     try {
@@ -2291,9 +2308,27 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 测试钩子：直接注入一次流量采样，验证「值未变不通知」。
+  @visibleForTesting
+  void debugRecordTrafficSample(int upBps, int downBps) =>
+      _recordTrafficSample(upBps, downBps);
+
+  /// 测试钩子：启动/停止轮询，验证重入守卫与代号失效。
+  @visibleForTesting
+  void debugStartTelemetryPolling() => _startTelemetryPolling(null);
+
+  @visibleForTesting
+  void debugStopTelemetryPolling() => _stopTelemetryPolling();
+
+  @visibleForTesting
+  bool get debugIsTelemetryPolling => _telemetryTimer != null;
+
+  @visibleForTesting
+  int get debugTelemetryGeneration => _telemetryGeneration;
+
   @override
   void dispose() {
-    _telemetryTimer?.cancel();
+    _stopTelemetryPolling();
     _stopWatchdog();
     _clashApi?.closeStreams();
     if (_tunHelperActive) {
