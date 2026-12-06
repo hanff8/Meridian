@@ -38,6 +38,35 @@ class ProxiesSnapshot {
   final Map<String, int> delaysMs;
 }
 
+/// 控制面返回 401/403：地址对、凭据错。
+///
+/// 典型成因是 App 侧 secret 与内核配置里的不一致（配置被外部改写、连到了
+/// 另一个实例、旧常量凭据）。轮询循环捕获它后应停止重试并提示重新生成，
+/// 否则只会每 1.2 秒刷一次同样的失败。
+class ClashUnauthorizedException implements Exception {
+  const ClashUnauthorizedException();
+
+  @override
+  String toString() => 'Clash API 鉴权失败（401/403），请重新生成控制面凭据';
+}
+
+/// `/version` 探测的结果。
+///
+/// 区分三种状态是必要的：内核没起来（unreachable）与内核起来了但凭据不对
+/// （unauthorized）需要完全不同的提示与修复动作。前者应该等或查日志，
+/// 后者必须重新生成 secret——把两者混成一个 bool 会让用户对着「连不上」
+/// 反复重启，而真正的原因是 App 手里的 token 与内核配置里的不一致。
+enum ClashPingStatus {
+  /// 控制面正常应答且鉴权通过。
+  ok,
+
+  /// 控制面应答了，但返回 401/403：地址对、凭据错。
+  unauthorized,
+
+  /// 连不上（端口未监听 / 超时 / 连接被拒）。
+  unreachable,
+}
+
 class ClashApiClient {
   ClashApiClient({
     required this.address,
@@ -52,8 +81,15 @@ class ClashApiClient {
   WebSocket? _trafficSocket;
   WebSocket? _logSocket;
 
+  /// 所有 HTTP 请求共用的请求头。
+  ///
+  /// `Authorization` 在 secret 非空时无条件注入——sing-box 的
+  /// authentication 中间件对每个路由都生效（见 experimental/clashapi/
+  /// server.go 的 r.Use(authentication(...))），漏掉任何一个调用点都会得到
+  /// 401。统一走这里而不是各方法自己拼，避免新增接口时再次漏掉。
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
+        'Accept': 'application/json',
         if (secret.isNotEmpty) 'Authorization': 'Bearer $secret',
       };
 
@@ -64,6 +100,7 @@ class ClashApiClient {
   Uri _wsUri(String path, [Map<String, String>? query]) {
     final merged = <String, String>{
       ...?query,
+      // 浏览器 WebSocket 无法自定义请求头，sing-box 因此额外支持 ?token=。
       if (secret.isNotEmpty) 'token': secret,
     };
     return Uri(
@@ -75,16 +112,24 @@ class ClashApiClient {
     );
   }
 
-  Future<bool> ping() async {
+  /// 探测控制面，并区分「没起来」与「凭据不对」。
+  Future<ClashPingStatus> pingStatus() async {
     try {
       final resp = await _http
           .get(_httpUri('/version'), headers: _headers)
           .timeout(const Duration(milliseconds: 1200));
-      return resp.statusCode == 200;
+      if (resp.statusCode == 200) return ClashPingStatus.ok;
+      if (resp.statusCode == 401 || resp.statusCode == 403) {
+        return ClashPingStatus.unauthorized;
+      }
+      return ClashPingStatus.unreachable;
     } catch (_) {
-      return false;
+      return ClashPingStatus.unreachable;
     }
   }
+
+  /// 兼容旧调用点的布尔探测：只有鉴权通过才算连上。
+  Future<bool> ping() async => (await pingStatus()) == ClashPingStatus.ok;
 
   Future<String> fetchVersion() async {
     final resp = await _http
@@ -344,6 +389,9 @@ class ClashApiClient {
     final resp = await _http
         .get(_httpUri('/connections'), headers: _headers)
         .timeout(const Duration(seconds: 3));
+    if (resp.statusCode == 401 || resp.statusCode == 403) {
+      throw const ClashUnauthorizedException();
+    }
     if (resp.statusCode != 200) {
       return const ConnectionsSnapshot(
         uploadTotalBytes: 0,

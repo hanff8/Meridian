@@ -11,6 +11,7 @@ class OpenWrtDeploySettings {
     this.remoteConfigPath = '/etc/sing-box/config.json',
     this.serviceName = 'sing-box',
     this.timeoutSeconds = 20,
+    this.remoteClashApiSecret = '',
   });
 
   final String host;
@@ -20,6 +21,14 @@ class OpenWrtDeploySettings {
   final String remoteConfigPath;
   final String serviceName;
   final int timeoutSeconds;
+
+  /// 推到路由器的配置里 `experimental.clash_api.secret` 用的独立凭据。
+  ///
+  /// 刻意与本机控制面凭据（`AppSettings.clashApiSecret`）分开：路由器上的
+  /// 配置会被备份、可能被其他人读取、也可能被同步到别处，共用凭据等于把
+  /// 本机控制面的访问权一并交出去。空值表示「沿用推送配置里已有的值」，
+  /// 不做改写。
+  final String remoteClashApiSecret;
 
   /// SSH 目标，格式为 user@host。
   String get sshTarget => '$user@$host';
@@ -32,6 +41,7 @@ class OpenWrtDeploySettings {
     String? remoteConfigPath,
     String? serviceName,
     int? timeoutSeconds,
+    String? remoteClashApiSecret,
   }) {
     return OpenWrtDeploySettings(
       host: host ?? this.host,
@@ -41,6 +51,8 @@ class OpenWrtDeploySettings {
       remoteConfigPath: remoteConfigPath ?? this.remoteConfigPath,
       serviceName: serviceName ?? this.serviceName,
       timeoutSeconds: timeoutSeconds ?? this.timeoutSeconds,
+      remoteClashApiSecret:
+          remoteClashApiSecret ?? this.remoteClashApiSecret,
     );
   }
 
@@ -53,6 +65,7 @@ class OpenWrtDeploySettings {
       'remoteConfigPath': remoteConfigPath,
       'serviceName': serviceName,
       'timeoutSeconds': timeoutSeconds,
+      'remoteClashApiSecret': remoteClashApiSecret,
     };
   }
 
@@ -66,6 +79,8 @@ class OpenWrtDeploySettings {
           '/etc/sing-box/config.json',
       serviceName: (json['serviceName'] as String?) ?? 'sing-box',
       timeoutSeconds: (json['timeoutSeconds'] as num?)?.toInt() ?? 20,
+      remoteClashApiSecret:
+          (json['remoteClashApiSecret'] as String?) ?? '',
     );
   }
 }

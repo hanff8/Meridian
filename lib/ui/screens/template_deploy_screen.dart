@@ -8,6 +8,7 @@ import '../../core/config/builtin_template.dart';
 import '../../core/config/subscribe_template.dart';
 import '../../core/config/template_fetcher.dart';
 import '../../core/config/subscribe_template_synthesizer.dart';
+import '../../core/deploy/deploy_config_sanitizer.dart';
 import '../../core/deploy/openwrt_deployer.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/models/deploy_settings.dart';
@@ -826,9 +827,19 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       _showError('请先在模板页生成配置 JSON');
       return;
     }
+    // 草稿里的 clash_api 带的是本机控制面凭据与本机端口。推到路由器前必须
+    // 换掉：共用凭据等于把本机控制面的访问权交出去，而 0.0.0.0 监听会把
+    // 路由器出站切换能力开放给整个 LAN。
+    final deploySettings = _readDeploySettings();
+    if (deploySettings == null) return;
+    final sanitized = applyDeployClashApiOverride(
+      configJson,
+      secret: deploySettings.remoteClashApiSecret,
+      listen: kDeployClashApiListen,
+    );
     _runDeploy(
       label: label,
-      action: (deployer) => action(deployer, configJson),
+      action: (deployer) => action(deployer, sanitized),
     );
   }
 

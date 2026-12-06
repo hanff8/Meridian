@@ -63,7 +63,7 @@ class AppSettings {
   const AppSettings({
     this.mixedPort = 7890,
     this.clashApiPort = 19090,
-    this.clashApiSecret = 'merdian-local-token',
+    this.clashApiSecret = '',
     this.routingMode = RoutingMode.rule,
     this.systemProxyEnabled = false,
     this.tunEnabled = false,
@@ -117,6 +117,12 @@ class AppSettings {
 
   final int mixedPort;
   final int clashApiPort;
+
+  /// Clash API 控制面凭据。
+  ///
+  /// 默认空值是刻意的：旧版本写死的常量凭据等同没有凭据，现在由
+  /// `AppController` 在每次启动时生成并持久化（见 `ClashApiSecret`）。
+  /// 空值与旧常量都会被 `ClashApiSecret.needsRotation` 判为需要轮换。
   final String clashApiSecret;
   final RoutingMode routingMode;
   final bool systemProxyEnabled;
@@ -438,8 +444,7 @@ class AppSettings {
     return AppSettings(
       mixedPort: (json['mixedPort'] as num?)?.toInt() ?? 7890,
       clashApiPort: (json['clashApiPort'] as num?)?.toInt() ?? 19090,
-      clashApiSecret:
-          (json['clashApiSecret'] as String?) ?? 'merdian-local-token',
+      clashApiSecret: (json['clashApiSecret'] as String?) ?? '',
       routingMode: RoutingMode.fromApi(json['routingMode'] as String?),
       systemProxyEnabled: (json['systemProxyEnabled'] as bool?) ?? false,
       tunEnabled: (json['tunEnabled'] as bool?) ?? false,

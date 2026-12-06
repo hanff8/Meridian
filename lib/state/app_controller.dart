@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../core/clash_api/clash_api_client.dart';
+import '../core/clash_api/clash_api_secret.dart';
 import '../core/config/config_importer.dart';
 import '../core/config/config_synthesizer.dart';
 import '../core/config/strategy_groups.dart';
@@ -615,6 +616,10 @@ class AppController extends ChangeNotifier {
       _activeProfileId = _profiles.first.id;
     }
 
+    // 控制面凭据每次启动轮换：旧版本写死的常量所有安装共享，等同于没有
+    // 凭据。轮换后立刻落盘，保证下次启动与内核配置用的是同一份。
+    await _rotateClashApiSecretIfNeeded();
+
     // 恢复的当前配置如果是原生 JSON，它的 DNS / 路由就是运行时的真实内容，
     // 先把界面设置对齐过去，后面所有合成与热重载才用的是同一份。
     await _syncDnsRouteFromActiveProfile();
@@ -659,6 +664,19 @@ class AppController extends ChangeNotifier {
     _initialized = true;
     _sampleAppMemory();
     notifyListeners();
+  }
+
+  /// 凭据为空或仍是旧常量时生成新值并落盘。
+  ///
+  /// 只在启动时调用一次：运行中轮换会让已建立的内核配置与 App 侧不一致，
+  /// 必须配一次热重载，所以不做成定时行为。
+  Future<void> _rotateClashApiSecretIfNeeded() async {
+    if (!ClashApiSecret.needsRotation(_settings.clashApiSecret)) return;
+    _settings = _settings.copyWith(
+      clashApiSecret: ClashApiSecret.generate(),
+    );
+    await _storage.saveSettings(_settings);
+    _pushAppLog('info', '已生成新的 Clash API 控制面凭据');
   }
 
   /// 根据当前设置同步 Sub-Store 服务参数（端口/数据目录/自定义 Node）。
@@ -1034,11 +1052,15 @@ class AppController extends ChangeNotifier {
       _clashApi = api;
 
       bool ready = false;
+      ClashPingStatus lastStatus = ClashPingStatus.unreachable;
       for (var attempt = 0; attempt < 15; attempt++) {
-        if (await api.ping()) {
+        lastStatus = await api.pingStatus();
+        if (lastStatus == ClashPingStatus.ok) {
           ready = true;
           break;
         }
+        // 凭据不对时重试没有意义：地址已经通了，再等也只是同样的 401。
+        if (lastStatus == ClashPingStatus.unauthorized) break;
         await Future<void>.delayed(const Duration(milliseconds: 150));
       }
 
@@ -1046,6 +1068,14 @@ class AppController extends ChangeNotifier {
         await api.setRoutingMode(_settings.routingMode);
         await _refreshProxiesFromApi();
         await _bindRealtimeStreams(api);
+      } else if (lastStatus == ClashPingStatus.unauthorized) {
+        // 内核起来了但拒绝我们的凭据：多半是配置里的 secret 被外部改写，
+        // 或连到了另一个占用同端口的实例。继续当成功会让界面显示「已连接」
+        // 而控制面完全不可用。
+        throw Exception(
+          'Clash API 鉴权失败：控制面在 ${_settings.clashApiAddress} 拒绝了本机凭据。'
+          '请确认没有其他 sing-box 实例占用该端口，或在「核心设置」里重新生成控制面凭据。',
+        );
       }
 
       if (_settings.systemProxyEnabled &&
@@ -1229,33 +1259,56 @@ class AppController extends ChangeNotifier {
       _,
     ) async {
       if (!isConnected) return;
-      if (engine != null && !_tunHelperActive) {
-        await _pullEngineLogs(engine);
-        _engineStatus = await engine.getStatus();
-      }
-
-      final api = _clashApi;
-      if (api != null) {
-        final connSnap = await api.fetchConnections();
-        _sessionUploadBytes = connSnap.uploadTotalBytes;
-        _sessionDownloadBytes = connSnap.downloadTotalBytes;
-        _coreMemoryBytes = connSnap.memoryBytes > 0
-            ? connSnap.memoryBytes
-            : _engineStatus.memoryBytes;
-        _connections = _withConnectionSpeeds(connSnap.connections);
-        for (final connection in connSnap.connections) {
-          _noteRequest(connection.id);
+      // 单次轮询可能超过 1.2s（内核繁忙 / 连接数多）。没有守卫时回调会重叠，
+      // 后完成的旧请求会覆盖新结果，连接速度差分也会算错。
+      if (_polling) return;
+      _polling = true;
+      try {
+        if (engine != null && !_tunHelperActive) {
+          await _pullEngineLogs(engine);
+          _engineStatus = await engine.getStatus();
         }
-        _sampleAppMemory();
 
-        if (DateTime.now().difference(_lastTrafficWsTick) >
-            const Duration(seconds: 2)) {
-          _recordTrafficSample(0, 0);
+        final api = _clashApi;
+        if (api != null) {
+          final ConnectionsSnapshot connSnap;
+          try {
+            connSnap = await api.fetchConnections();
+          } on ClashUnauthorizedException {
+            // 凭据不再匹配：继续轮询只会每 1.2 秒拿一次 401。停掉轮询并把
+            // 原因挂到告警条，让用户去重新生成凭据。
+            _telemetryTimer?.cancel();
+            _telemetryTimer = null;
+            _errorBanner = 'Clash API 鉴权失败，已停止遥测轮询；'
+                '请在「核心设置」里重新生成控制面凭据后重连';
+            _pushAppLog('error', _errorBanner!);
+            notifyListeners();
+            return;
+          }
+          _sessionUploadBytes = connSnap.uploadTotalBytes;
+          _sessionDownloadBytes = connSnap.downloadTotalBytes;
+          _coreMemoryBytes = connSnap.memoryBytes > 0
+              ? connSnap.memoryBytes
+              : _engineStatus.memoryBytes;
+          _connections = _withConnectionSpeeds(connSnap.connections);
+          for (final connection in connSnap.connections) {
+            _noteRequest(connection.id);
+          }
+          _sampleAppMemory();
+
+          if (DateTime.now().difference(_lastTrafficWsTick) >
+              const Duration(seconds: 2)) {
+            _recordTrafficSample(0, 0);
+          }
         }
+        notifyListeners();
+      } finally {
+        _polling = false;
       }
-      notifyListeners();
     });
   }
+
+  bool _polling = false;
 
   /// 基于相邻两次轮询的累计字节差，为每条连接计算实时上传/下载速度。
   List<ActiveConnection> _withConnectionSpeeds(List<ActiveConnection> raw) {
