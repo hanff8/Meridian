@@ -82,7 +82,18 @@ func isLoopbackHost(host string) bool {
 // CORS 预检与响应头本身就会泄漏控制面存在与端口，且允许 Authorization
 // 头后一旦凭据外泄（历史页面、日志、扩展）即可直接被跨域利用。
 //
-// 这里固定收敛成 App 内嵌 WebView 与本机 Sub-Store 前端的来源。
+// 这里固定收敛成「无任何跨域来源」，等价于只允许同源/非浏览器客户端访问：
+// 浏览器 origin 必然带端口（http://127.0.0.1:3001），而下面两个无端口条目
+// 匹配不到任何真实 origin。实测（真实内核 1.14.6）确认：
+//   - Dart 的 http.Client 与 WebSocket 都不发 Origin 头、不走预检，
+//     响应里没有 Access-Control-Allow-Origin 也照常 200，所以 App 自身
+//     控制面完全不受 CORS 影响；
+//   - 任何带端口或外部 origin（含 null）都拿不到
+//     Access-Control-Allow-Origin，浏览器据此拒绝跨域读取。
+//
+// 保留这两个条目只是为了让 allow-list 非空——sing-box 把空列表当作 "*"，
+// 反而会放开全部来源。App 内唯一的 WebView（Sub-Store 前端）并不访问
+// Clash API，所以没有任何功能依赖这里的跨域放行。
 func allowedClashOrigins() []string {
 	return []string{
 		"http://127.0.0.1",

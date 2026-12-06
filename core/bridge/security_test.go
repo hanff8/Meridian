@@ -1,8 +1,12 @@
 package bridge
 
 import (
+	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/option"
 )
@@ -135,5 +139,101 @@ func TestCheckConfigStillPassesUnsafeConfig(t *testing.T) {
 	}
 	if err := validateClashAPI(&opts); err == nil {
 		t.Fatal("validateClashAPI must reject what CheckConfig accepts")
+	}
+}
+
+// 真实内核下的 CORS 行为断言。
+//
+// 纯函数单测只能证明 AccessControlAllowOrigin 被填上了，不能证明内核
+// 真的按它应答。这里启动 sing-box 发真实 HTTP 请求，确认两件事：
+//  1. App 自身控制面不受影响——Dart 的 http.Client / WebSocket 不发
+//     Origin 头，拿不到 Access-Control-Allow-Origin 也必须照常 200；
+//  2. 浏览器跨域读取被拒——任何带端口或外部 origin 都拿不到
+//     Access-Control-Allow-Origin（浏览器据此拒绝读取响应）。
+func TestStartAppliesCORSAllowListOnRealCore(t *testing.T) {
+	clashPort := freePort(t)
+	mixedPort := freePort(t)
+	cfg := fmt.Sprintf(`{
+  "log": {"level": "info"},
+  "dns": {"servers": [{"type":"local","tag":"dns-local"}], "final": "dns-local"},
+  "inbounds": [{"type":"mixed","tag":"mixed-in","listen":"127.0.0.1","listen_port":%d}],
+  "outbounds": [
+    {"type":"selector","tag":"proxy","outbounds":["direct"],"default":"direct"},
+    {"type":"direct","tag":"direct"}
+  ],
+  "route": {"final": "proxy"},
+  "experimental": {"clash_api": {"external_controller":"127.0.0.1:%d","secret":"s3cret"}}
+}`, mixedPort, clashPort)
+
+	mgr := Default()
+	if err := mgr.Start(cfg, ""); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	defer mgr.Stop()
+
+	base := fmt.Sprintf("http://127.0.0.1:%d", clashPort)
+	client := &http.Client{Timeout: 3 * time.Second}
+
+	get := func(origin string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest("GET", base+"/version", nil)
+		if err != nil {
+			t.Fatalf("NewRequest failed: %v", err)
+		}
+		req.Header.Set("Authorization", "Bearer s3cret")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		var resp *http.Response
+		for i := 0; i < 30; i++ {
+			resp, err = client.Do(req)
+			if err == nil {
+				break
+			}
+			time.Sleep(80 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatalf("Clash API unreachable (origin=%q): %v", origin, err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		return resp
+	}
+
+	// App 自身：Dart 不发 Origin，必须 200。
+	if resp := get(""); resp.StatusCode != 200 {
+		t.Fatalf("Dart-style request without Origin must succeed, got %d", resp.StatusCode)
+	}
+
+	// 浏览器跨域：带端口与外部来源一律拿不到 Allow-Origin。
+	for _, origin := range []string{
+		"http://127.0.0.1:3001",
+		"http://localhost:3001",
+		"https://evil.example",
+		"null",
+	} {
+		if got := get(origin).Header.Get("Access-Control-Allow-Origin"); got != "" {
+			t.Errorf("origin %q must not be granted CORS access, got Allow-Origin=%q", origin, got)
+		}
+	}
+
+	// 白名单条目本身仍生效，证明 allow-list 真的被内核采用。
+	if got := get("http://127.0.0.1").Header.Get("Access-Control-Allow-Origin"); got != "http://127.0.0.1" {
+		t.Errorf("allow-listed origin must be echoed, got %q", got)
+	}
+
+	// 无凭据必须 401：收紧 CORS 不等于可以省掉鉴权。
+	req, err := http.NewRequest("GET", base+"/version", nil)
+	if err != nil {
+		t.Fatalf("NewRequest failed: %v", err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("unauthenticated request failed: %v", err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("unauthenticated request must be rejected, got %d", resp.StatusCode)
 	}
 }
