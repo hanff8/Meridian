@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'core/engine/core_watchdog.dart';
 import 'state/app_controller.dart';
 import 'ui/shell/meridian_shell.dart';
 import 'ui/theme/meridian_theme.dart';
@@ -53,25 +54,28 @@ class MeridianApp extends StatefulWidget {
 
 class _MeridianAppState extends State<MeridianApp> {
   AppLifecycleListener? _lifecycleListener;
+  ProcessSignalGuard? _signalGuard;
 
   @override
   void initState() {
     super.initState();
     _lifecycleListener = AppLifecycleListener(
       onExitRequested: () async {
-        if (widget.controller.isConnected) {
-          await widget.controller.stopTunnel();
-        }
-        if (widget.controller.substore.isRunning) {
-          await widget.controller.stopSubstore();
-        }
+        await widget.controller.shutdown();
         return AppExitResponse.exit;
       },
     );
+    // 用户主动关窗由 onExitRequested 覆盖；SIGTERM/SIGINT（注销、supervisor
+    // 停止、终端 Ctrl-C）不会触发它，必须单独接管，否则系统代理与内核会
+    // 被留在后台。
+    _signalGuard = ProcessSignalGuard(
+      onShutdown: widget.controller.shutdown,
+    )..start();
   }
 
   @override
   void dispose() {
+    _signalGuard?.dispose();
     _lifecycleListener?.dispose();
     super.dispose();
   }

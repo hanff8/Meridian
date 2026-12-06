@@ -9,6 +9,7 @@ import '../models/deploy_settings.dart';
 import '../models/profile_entry.dart';
 import '../models/template_variable.dart';
 import '../parser/share_uri_parser.dart';
+import '../system_proxy/system_proxy_snapshot.dart';
 
 class StorageService {
   StorageService({String? overrideBaseDir})
@@ -371,5 +372,31 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
       file,
       const JsonEncoder.withIndent('  ').convert(settings.toJson()),
     );
+  }
+
+  /// 读取系统代理接管日志；文件不存在或损坏时视为「未接管」。
+  ///
+  /// 损坏时返回 clean 而不是报错：日志读不出来时最安全的假设是「我们没有
+  /// 改过系统代理」，乱恢复反而会覆盖用户当前的设置。
+  Future<SystemProxyJournal> loadSystemProxyJournal() async {
+    final base = await getBaseDir();
+    final file = File('$base/system_proxy_journal.json');
+    if (!file.existsSync()) return const SystemProxyJournal(dirty: false);
+    try {
+      return SystemProxyJournal.fromJsonString(await file.readAsString());
+    } catch (_) {
+      return const SystemProxyJournal(dirty: false);
+    }
+  }
+
+  /// 原子写入系统代理接管日志。
+  ///
+  /// 必须在真正改动系统代理**之前**调用并确认成功：这是崩溃后恢复的唯一
+  /// 依据，先改系统再落盘等于没有保护。
+  Future<void> saveSystemProxyJournal(SystemProxyJournal journal) async {
+    final base = await getBaseDir();
+    final file = File('$base/system_proxy_journal.json');
+    final tmp = File('$base/system_proxy_journal.json.tmp');
+    await _writeJsonAtomically(tmp, file, journal.toJsonString());
   }
 }

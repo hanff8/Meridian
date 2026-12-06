@@ -14,6 +14,7 @@ import '../core/engine/ffi_engine.dart';
 import '../core/engine/mobile_engine.dart';
 import '../core/engine/sing_box_engine.dart';
 import '../core/engine/core_download_service.dart';
+import '../core/engine/core_watchdog.dart';
 import '../core/engine/subprocess_engine.dart';
 import '../core/models/app_settings.dart';
 import '../core/models/profile_entry.dart';
@@ -29,6 +30,7 @@ import '../core/parser/subscription_fetcher.dart';
 import '../core/storage/storage_service.dart';
 import '../core/substore/substore_service.dart';
 import '../core/system_proxy/system_proxy_manager.dart';
+import '../core/system_proxy/system_proxy_snapshot.dart';
 import '../core/tun/macos_tun_helper.dart';
 import 'template_config_store.dart';
 
@@ -98,6 +100,10 @@ class AppController extends ChangeNotifier {
 
   ClashApiClient? _clashApi;
   Timer? _telemetryTimer;
+
+  /// 控制面存活看门狗。连接期间持续探测 Clash API；连续失联时停核并恢复
+  /// 系统代理，避免界面显示「已连接」而实际整机断网。
+  CoreWatchdog? _watchdog;
 
   bool _initialized = false;
   bool get initialized => _initialized;
@@ -705,6 +711,10 @@ class AppController extends ChangeNotifier {
     // 凭据。轮换后立刻落盘，保证下次启动与内核配置用的是同一份。
     await _rotateClashApiSecretIfNeeded();
 
+    // 上次崩溃或被强杀时不会走 stopTunnel，系统代理会一直指向已消失的
+    // 入站。这里在启动最早阶段兜底恢复。
+    await _recoverDanglingSystemProxy();
+
     // 恢复的当前配置如果是原生 JSON，它的 DNS / 路由就是运行时的真实内容，
     // 先把界面设置对齐过去，后面所有合成与热重载才用的是同一份。
     await _syncDnsRouteFromActiveProfile();
@@ -762,6 +772,106 @@ class AppController extends ChangeNotifier {
     );
     await _storage.saveSettings(_settings);
     _pushAppLog('info', '已生成新的 Clash API 控制面凭据');
+  }
+
+  /// 接管系统代理：先捕获原值并落盘，确认落盘成功后才动系统设置。
+  ///
+  /// 顺序不能反。落盘是崩溃后恢复的唯一依据——先改系统再落盘的话，一旦在
+  /// 两者之间崩溃，用户原本的代理设置就永久丢失，且系统会一直指向一个
+  /// 已经不存在的 Merdian 入站。落盘失败时直接拒绝接管并提示，不留半接管
+  /// 状态。
+  Future<bool> _takeOverSystemProxy(int port) async {
+    if (!_systemProxy.isSupportedOnCurrentPlatform) return false;
+
+    final snapshot = await _systemProxy.captureSnapshot(ownedPort: port);
+    await _storage.saveSystemProxyJournal(
+      SystemProxyJournal(dirty: true, snapshot: snapshot),
+    );
+    final writeError = _storage.lastWriteError;
+    if (writeError != null) {
+      _errorBanner = '无法记录系统代理原始设置（$writeError），'
+          '为避免崩溃后无法恢复，本次不接管系统代理';
+      _pushAppLog('error', _errorBanner!);
+      return false;
+    }
+
+    await _systemProxy.enable(port: port);
+    _pushAppLog('info', '已接管系统代理 -> 127.0.0.1:$port');
+    return true;
+  }
+
+  /// 恢复系统代理为接管前的原样，并清掉落盘标记。
+  Future<void> _restoreSystemProxy() async {
+    if (!_systemProxy.isSupportedOnCurrentPlatform) return;
+    final journal = await _storage.loadSystemProxyJournal();
+    if (!journal.dirty) return;
+    await _systemProxy.restoreSnapshot(journal.snapshot);
+    await _storage.saveSystemProxyJournal(
+      const SystemProxyJournal(dirty: false),
+    );
+    _pushAppLog('info', '系统代理已恢复为接管前的设置');
+  }
+
+  /// 启动时检查上次是否遗留了未恢复的系统代理接管。
+  ///
+  /// App 崩溃或被强杀时不会走 stopTunnel，系统代理会一直指向已消失的入站，
+  /// 整机断网。这里在启动时兜底：只有系统状态仍是我们设的样子时才恢复，
+  /// 用户已经自己改过就尊重他的选择，只提示不覆盖。
+  Future<void> _recoverDanglingSystemProxy() async {
+    if (!_systemProxy.isSupportedOnCurrentPlatform) return;
+    final journal = await _storage.loadSystemProxyJournal();
+    if (!journal.dirty) return;
+
+    final untouched = await _systemProxy.matchesSnapshot(journal.snapshot);
+    if (!untouched) {
+      _infoBanner = '检测到上次退出时系统代理未恢复，但系统设置已被手动修改，'
+          '因此保留你的设置';
+      _pushAppLog('warn', _infoBanner!);
+      await _storage.saveSystemProxyJournal(
+        const SystemProxyJournal(dirty: false),
+      );
+      return;
+    }
+
+    await _systemProxy.restoreSnapshot(journal.snapshot);
+    await _storage.saveSystemProxyJournal(
+      const SystemProxyJournal(dirty: false),
+    );
+    _infoBanner = '已自动恢复上次未还原的系统代理设置';
+    _pushAppLog('info', _infoBanner!);
+  }
+
+  /// 启动控制面看门狗。每次绑定新的 [ClashApiClient] 后调用。
+  ///
+  /// 探测把「401/403」视为存活：控制面应答了说明内核没死，凭据问题由遥测
+  /// 轮询单独提示；只有连不上（unreachable）才计为失败。
+  void _startWatchdog() {
+    _watchdog?.dispose();
+    final api = _clashApi;
+    if (api == null) return;
+    _watchdog = CoreWatchdog(
+      probe: () async =>
+          (await api.pingStatus()) != ClashPingStatus.unreachable,
+      onFailure: _onWatchdogFailure,
+    )..start();
+  }
+
+  void _stopWatchdog() {
+    _watchdog?.dispose();
+    _watchdog = null;
+  }
+
+  /// 看门狗判定内核失联：停核并恢复系统代理，避免系统一直指向已消失的入站。
+  Future<void> _onWatchdogFailure(String reason) async {
+    _pushAppLog('error', reason);
+    _errorBanner = reason;
+    notifyListeners();
+    if (!isConnected) return;
+    // stopTunnel 的 finally 会恢复系统代理。它可能因状态忙提前返回，
+    // 但看门狗已经自停，不会重复触发。
+    await stopTunnel();
+    _errorBanner = reason;
+    notifyListeners();
   }
 
   /// 根据当前设置同步 Sub-Store 服务参数（端口/数据目录/自定义 Node）。
@@ -1171,8 +1281,7 @@ class AppController extends ChangeNotifier {
       if (_settings.systemProxyEnabled &&
           _systemProxy.isSupportedOnCurrentPlatform) {
         try {
-          await _systemProxy.enable(port: effectiveMixedPort);
-          _pushAppLog('info', '已启用系统代理 -> 127.0.0.1:$effectiveMixedPort');
+          await _takeOverSystemProxy(effectiveMixedPort);
         } catch (proxyErr) {
           _pushAppLog('warn', '系统代理设置未生效: $proxyErr');
         }
@@ -1213,6 +1322,7 @@ class AppController extends ChangeNotifier {
 
     _telemetryTimer?.cancel();
     _telemetryTimer = null;
+    _stopWatchdog();
 
     try {
       await _clashApi?.closeStreams();
@@ -1240,6 +1350,13 @@ class AppController extends ChangeNotifier {
     } catch (e) {
       _pushAppLog('warn', '停止核心时出现提示: $e');
     } finally {
+      // 恢复系统代理必须放在 finally：即使停核抛异常，系统代理也不能继续
+      // 指向一个已经消失的入站。
+      try {
+        await _restoreSystemProxy();
+      } catch (e) {
+        _pushAppLog('warn', '恢复系统代理失败: $e');
+      }
       _endSessionTelemetry();
       _connections = const [];
       _runtimeGroups = const [];
@@ -1247,6 +1364,25 @@ class AppController extends ChangeNotifier {
       _lifecycleState = TunnelLifecycleState.disconnected;
       _pushAppLog('info', '隧道已断开，系统网络状态已恢复');
       notifyListeners();
+    }
+  }
+
+  /// 统一的退出清理：停隧道（含系统代理恢复）并停止 Sub-Store。
+  ///
+  /// 窗口关闭回调与 POSIX 信号（SIGTERM/SIGINT）都走这里，保证无论进程
+  /// 以哪种方式退出，系统代理与内核都不会被留在后台。
+  Future<void> shutdown() async {
+    if (isConnected || _tunHelperActive) {
+      await stopTunnel();
+    } else {
+      // 即使未处于 connected（例如启动失败后的半状态），也尝试恢复系统
+      // 代理，避免上一次接管残留。
+      try {
+        await _restoreSystemProxy();
+      } catch (_) {}
+    }
+    if (_substore.isRunning) {
+      await stopSubstore();
     }
   }
 
@@ -1266,6 +1402,7 @@ class AppController extends ChangeNotifier {
       await _clashApi?.closeStreams();
       _telemetryTimer?.cancel();
       _telemetryTimer = null;
+      _stopWatchdog();
 
       if (_tunHelperActive) {
         // The privileged process owns the ports; restart it to apply config.
@@ -1353,6 +1490,7 @@ class AppController extends ChangeNotifier {
 
   void _startTelemetryPolling(SingBoxEngine? engine) {
     _telemetryTimer?.cancel();
+    _startWatchdog();
     _telemetryTimer = Timer.periodic(const Duration(milliseconds: 1200), (
       _,
     ) async {
@@ -1377,6 +1515,7 @@ class AppController extends ChangeNotifier {
             // 原因挂到告警条，让用户去重新生成凭据。
             _telemetryTimer?.cancel();
             _telemetryTimer = null;
+            _stopWatchdog();
             _errorBanner = 'Clash API 鉴权失败，已停止遥测轮询；'
                 '请在「核心设置」里重新生成控制面凭据后重连';
             _pushAppLog('error', _errorBanner!);
@@ -1700,12 +1839,14 @@ class AppController extends ChangeNotifier {
     if (isConnected && _systemProxy.isSupportedOnCurrentPlatform) {
       try {
         if (enabled) {
-          await _systemProxy.enable(port: _settings.mixedPort);
-          _infoBanner = '系统代理已开启 (127.0.0.1:${_settings.mixedPort})';
-          _pushAppLog('info', _infoBanner!);
+          final ok = await _takeOverSystemProxy(effectiveMixedPort);
+          _infoBanner = ok
+              ? '系统代理已开启 (127.0.0.1:$effectiveMixedPort)'
+              : _errorBanner;
+          if (ok) _pushAppLog('info', _infoBanner!);
         } else {
-          await _systemProxy.disable();
-          _infoBanner = '系统代理已关闭';
+          await _restoreSystemProxy();
+          _infoBanner = '系统代理已恢复为接管前的设置';
           _pushAppLog('info', _infoBanner!);
         }
       } catch (e) {
@@ -1787,6 +1928,7 @@ class AppController extends ChangeNotifier {
     _clashApi = null;
     _telemetryTimer?.cancel();
     _telemetryTimer = null;
+    _stopWatchdog();
 
     try {
       if (enabled) {
@@ -2152,6 +2294,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _telemetryTimer?.cancel();
+    _stopWatchdog();
     _clashApi?.closeStreams();
     if (_tunHelperActive) {
       _storage.getRuntimeWorkDir().then(
