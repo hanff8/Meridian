@@ -32,8 +32,6 @@ class RouteRuleEditorDialog extends StatefulWidget {
 }
 
 class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
-  late final TextEditingController _nameController =
-      TextEditingController(text: widget.initial.name);
   late final TextEditingController _outboundController =
       TextEditingController(text: widget.initial.outbound ?? '');
   late final TextEditingController _overrideAddressController =
@@ -79,7 +77,6 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
 
   @override
   void dispose() {
-    _nameController.dispose();
     _outboundController.dispose();
     _overrideAddressController.dispose();
     _overridePortController.dispose();
@@ -150,7 +147,6 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
   RouteRule _buildRule(String outbound) {
     return RouteRule(
       id: widget.initial.id,
-      name: _nameController.text.trim(),
       enabled: widget.initial.enabled,
       domains: _list('domain'),
       domainSuffixes: _list('domain_suffix'),
@@ -257,11 +253,6 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                controller: _nameController,
-                decoration: const InputDecoration(labelText: '规则名称'),
-              ),
-              const SizedBox(height: 14),
               _sectionTitle(mc, '动作 action'),
               const SizedBox(height: 8),
               Wrap(

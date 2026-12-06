@@ -34,8 +34,6 @@ class DnsRuleEditorDialog extends StatefulWidget {
 }
 
 class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
-  late final TextEditingController _nameController =
-      TextEditingController(text: widget.initial.name);
   late final TextEditingController _serverController =
       TextEditingController(text: widget.initial.server);
   late final TextEditingController _rewriteTtlController =
@@ -70,7 +68,6 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
 
   @override
   void dispose() {
-    _nameController.dispose();
     _serverController.dispose();
     _rewriteTtlController.dispose();
     _clientSubnetController.dispose();
@@ -149,7 +146,6 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
   DnsRule _buildRule(String server) {
     return DnsRule(
       id: widget.initial.id,
-      name: _nameController.text.trim(),
       enabled: widget.initial.enabled,
       domains: _list('domain'),
       domainSuffixes: _list('domain_suffix'),
@@ -248,11 +244,6 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                controller: _nameController,
-                decoration: const InputDecoration(labelText: '规则名称'),
-              ),
-              const SizedBox(height: 14),
               _sectionTitle(mc, '动作 action'),
               const SizedBox(height: 8),
               Wrap(

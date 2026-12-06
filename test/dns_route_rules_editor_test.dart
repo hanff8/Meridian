@@ -77,14 +77,12 @@ void main() {
         const [
           RouteRule(
             id: 'a',
-            name: 'a',
             domainSuffixes: ['.cn'],
             action: RouteRuleAction.route,
             outbound: 'proxy',
           ),
           RouteRule(
             id: 'b',
-            name: 'b',
             domainSuffixes: ['.cn'],
             action: RouteRuleAction.route,
             outbound: 'direct',
@@ -108,7 +106,6 @@ void main() {
         const [
           RouteRule(
             id: 'r',
-            name: 'r',
             domainSuffixes: ['a.example'],
             action: RouteRuleAction.route,
             outbound: 'proxy',
@@ -131,7 +128,6 @@ void main() {
         buildRouteRules(const [
           RouteRule(
             id: 'r',
-            name: 'r',
             domainSuffixes: ['a.example'],
             action: RouteRuleAction.routeOptions,
           ),
@@ -141,7 +137,6 @@ void main() {
       final built = buildRouteRules(const [
         RouteRule(
           id: 'r',
-          name: 'r',
           domainSuffixes: ['a.example'],
           action: RouteRuleAction.routeOptions,
           udpConnect: true,
@@ -161,27 +156,23 @@ void main() {
         const [
           RouteRule(
             id: 'bypass',
-            name: 'bypass',
             domainSuffixes: ['a.example'],
             action: RouteRuleAction.bypass,
             outbound: 'direct',
           ),
           RouteRule(
             id: 'reject',
-            name: 'reject',
             domainSuffixes: ['b.example'],
             action: RouteRuleAction.reject,
             rejectMethod: 'drop',
           ),
           RouteRule(
             id: 'hijack',
-            name: 'hijack',
             inboundTags: ['mixed-in'],
             action: RouteRuleAction.hijackDns,
           ),
           RouteRule(
             id: 'sniff',
-            name: 'sniff',
             inboundTags: ['tun-in'],
             action: RouteRuleAction.sniff,
             sniffers: ['tls', 'http'],
@@ -189,7 +180,6 @@ void main() {
           ),
           RouteRule(
             id: 'resolve',
-            name: 'resolve',
             domainSuffixes: ['c.example'],
             action: RouteRuleAction.resolve,
             resolveServer: 'dns-remote',
@@ -233,7 +223,6 @@ void main() {
       final built = buildRouteRules(const [
         RouteRule(
           id: 'r',
-          name: 'r',
           domainSuffixes: ['a.example'],
           action: RouteRuleAction.reject,
           rejectMethod: 'drop',
@@ -245,8 +234,8 @@ void main() {
 
     test('旧 sniff / hijackDns 布尔字段仍然生效', () {
       final built = buildRouteRules(const [
-        RouteRule(id: 's', name: 's', sniff: true),
-        RouteRule(id: 'h', name: 'h', hijackDns: true),
+        RouteRule(id: 's', sniff: true),
+        RouteRule(id: 'h', hijackDns: true),
       ]);
       expect(built[0], {'action': 'sniff'});
       expect(built[1], {'protocol': 'dns', 'action': 'hijack-dns'});
@@ -258,7 +247,6 @@ void main() {
       final built = buildDnsRules(const [
         DnsRule(
           id: 'd',
-          name: 'd',
           domainSuffixes: ['.cn'],
           server: 'dns-direct',
         ),
@@ -273,7 +261,6 @@ void main() {
       final built = buildDnsRules(const [
         DnsRule(
           id: 'd',
-          name: 'd',
           domainSuffixes: ['a.example'],
           server: 'dns-remote',
           strategy: 'prefer_ipv4',
@@ -293,21 +280,18 @@ void main() {
       final built = buildDnsRules(const [
         DnsRule(
           id: 'ro',
-          name: 'ro',
           domainSuffixes: ['a.example'],
           action: DnsRuleAction.routeOptions,
           disableCache: true,
         ),
         DnsRule(
           id: 'reject',
-          name: 'reject',
           domainSuffixes: ['b.example'],
           action: DnsRuleAction.reject,
           rejectMethod: 'drop',
         ),
         DnsRule(
           id: 'pre',
-          name: 'pre',
           domainSuffixes: ['c.example'],
           action: DnsRuleAction.predefined,
           predefinedRcode: 'NXDOMAIN',
@@ -315,14 +299,12 @@ void main() {
         ),
         DnsRule(
           id: 'eval',
-          name: 'eval',
           domainSuffixes: ['d.example'],
           action: DnsRuleAction.evaluate,
           server: 'dns-remote',
         ),
         DnsRule(
           id: 'respond',
-          name: 'respond',
           domainSuffixes: ['e.example'],
           action: DnsRuleAction.respond,
         ),
@@ -356,7 +338,6 @@ void main() {
         buildDnsRules(const [
           DnsRule(
             id: 'd',
-            name: 'd',
             domainSuffixes: ['a.example'],
             action: DnsRuleAction.routeOptions,
           ),
@@ -368,7 +349,6 @@ void main() {
     test('rule_set 只在已知 tag 集合里输出，未知引用被剔除', () {
       const rule = DnsRule(
         id: 'd',
-        name: 'd',
         domainSuffixes: ['a.example'],
         ruleSets: ['geosite-cn', 'missing-set'],
         server: 'dns-direct',
@@ -387,7 +367,6 @@ void main() {
         buildDnsRules(const [
           DnsRule(
             id: 'd',
-            name: 'd',
             ruleSets: ['missing-set'],
             server: 'dns-direct',
           ),
@@ -402,7 +381,6 @@ void main() {
       expect(
         formatDnsRuleSummary(const DnsRule(
           id: 'd',
-          name: 'd',
           domainSuffixes: ['.cn'],
           server: 'dns-direct',
         )),
@@ -411,7 +389,6 @@ void main() {
       expect(
         formatRouteRuleSummary(const RouteRule(
           id: 'r',
-          name: 'r',
           domainSuffixes: ['.cn'],
           action: RouteRuleAction.route,
           outbound: 'direct',
@@ -421,7 +398,6 @@ void main() {
       expect(
         formatRouteRuleSummary(const RouteRule(
           id: 'r',
-          name: 'r',
           action: RouteRuleAction.reject,
         )),
         '匹配全部 → reject',
@@ -429,7 +405,6 @@ void main() {
       expect(
         formatRouteRuleSummary(const RouteRule(
           id: 'r',
-          name: 'r',
           action: RouteRuleAction.sniff,
         )),
         '匹配全部 → sniff',
@@ -453,7 +428,7 @@ void main() {
             context: context,
             builder: (_) => const DnsRuleEditorDialog(
               title: '新增 DNS 规则',
-              initial: DnsRule(id: 'd', name: ''),
+              initial: DnsRule(id: 'd'),
             ),
           ),
           onResult: (value) => captured = value,
@@ -462,6 +437,7 @@ void main() {
       await tester.tap(find.text('打开'));
       await tester.pumpAndSettle();
 
+      expect(find.text('规则名称'), findsNothing);
       for (final action in const [
         'route',
         'route-options',
@@ -508,7 +484,6 @@ void main() {
               title: '编辑 DNS 规则',
               initial: DnsRule(
                 id: 'd',
-                name: 'demo',
                 domainSuffixes: ['.cn'],
                 server: 'dns-direct',
               ),
@@ -565,7 +540,7 @@ void main() {
             context: context,
             builder: (_) => const RouteRuleEditorDialog(
               title: '新增路由规则',
-              initial: RouteRule(id: 'r', name: ''),
+              initial: RouteRule(id: 'r'),
             ),
           ),
           onResult: (value) => captured = value,
@@ -574,6 +549,7 @@ void main() {
       await tester.tap(find.text('打开'));
       await tester.pumpAndSettle();
 
+      expect(find.text('规则名称'), findsNothing);
       for (final action in const [
         'route',
         'route-options',

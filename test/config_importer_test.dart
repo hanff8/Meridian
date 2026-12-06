@@ -638,7 +638,6 @@ void main() {
         const [
           RouteRule(
             id: 'r',
-            name: 'r',
             domainSuffixes: ['a.example'],
             action: RouteRuleAction.route,
             outbound: 'proxy',

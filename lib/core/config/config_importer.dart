@@ -715,7 +715,6 @@ List<DnsRule> _importDnsRules(
 
     final rule = DnsRule(
       id: 'import-dns-${out.length + 1}',
-      name: _dnsRuleName(raw, out.length + 1),
       domains: _stringList(raw['domain']),
       domainSuffixes: _stringList(raw['domain_suffix']),
       domainKeywords: _stringList(raw['domain_keyword']),
@@ -769,7 +768,7 @@ List<DnsRule> _importDnsRules(
     final builtinRule =
         built.isEmpty ? null : builtin[canonicalJson(built.first)];
     if (builtinRule != null) {
-      // 与内置三条规则等价：复用内置 id / 名称，让「恢复默认」和
+      // 与内置三条规则等价：复用内置 id，让「恢复默认」和
       // 绕过开关继续生效。
       if (emittedBuiltinIds.add(builtinRule.id)) out.add(builtinRule);
       continue;
@@ -777,14 +776,6 @@ List<DnsRule> _importDnsRules(
     out.add(rule);
   }
   return out;
-}
-
-String _dnsRuleName(Map<String, dynamic> raw, int index) {
-  final ruleSet = _stringList(raw['rule_set']);
-  if (ruleSet.isNotEmpty) return ruleSet.first;
-  final suffixes = _stringList(raw['domain_suffix']);
-  if (suffixes.isNotEmpty) return suffixes.first;
-  return '导入 DNS 规则 $index';
 }
 
 // ---------------------------------------------------------------------------
@@ -938,7 +929,6 @@ List<RouteRule> _importRouteRules(
 
     final rule = RouteRule(
       id: 'import-route-${out.length + 1}',
-      name: _routeRuleName(raw, out.length + 1),
       domains: _stringList(raw['domain']),
       domainSuffixes: _stringList(raw['domain_suffix']),
       domainKeywords: _stringList(raw['domain_keyword']),
@@ -1005,16 +995,6 @@ List<RouteRule> _importRouteRules(
     out.add(rule);
   }
   return out;
-}
-
-String _routeRuleName(Map<String, dynamic> raw, int index) {
-  final suffixes = _stringList(raw['domain_suffix']);
-  if (suffixes.isNotEmpty) return suffixes.first;
-  final geoip = _stringList(raw['geoip']);
-  if (geoip.isNotEmpty) return 'geoip ${geoip.first}';
-  final cidrs = _stringList(raw['ip_cidr']);
-  if (cidrs.isNotEmpty) return cidrs.first;
-  return '导入路由规则 $index';
 }
 
 // ---------------------------------------------------------------------------

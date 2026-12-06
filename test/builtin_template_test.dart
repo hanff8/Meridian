@@ -387,7 +387,6 @@ void main() {
           routeRules: [
             RouteRule(
               id: 'custom-proxy',
-              name: '自定义代理',
               domainSuffixes: ['example.com'],
               action: RouteRuleAction.route,
               outbound: 'proxy',

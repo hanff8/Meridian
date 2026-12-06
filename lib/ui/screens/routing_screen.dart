@@ -84,7 +84,6 @@ class _RoutingScreenState extends State<RoutingScreen>
       title: '新增 DNS 规则',
       initial: DnsRule(
         id: 'dns-${DateTime.now().millisecondsSinceEpoch}',
-        name: '',
         server: _settings.dnsFinal,
         enabled: true,
       ),
@@ -147,7 +146,6 @@ class _RoutingScreenState extends State<RoutingScreen>
       title: '新增路由规则',
       initial: RouteRule(
         id: 'route-${DateTime.now().millisecondsSinceEpoch}',
-        name: '',
         action: RouteRuleAction.route,
         outbound: 'proxy',
         enabled: true,
@@ -315,8 +313,8 @@ class _RoutingScreenState extends State<RoutingScreen>
         else
           for (var i = 0; i < rules.length; i++) ...[
             _RuleCard(
-              title: rules[i].name.isEmpty ? '未命名 DNS 规则' : rules[i].name,
-              subtitle: _dnsRuleSummary(rules[i]),
+              index: i,
+              summary: _dnsRuleSummary(rules[i]),
               enabled: rules[i].enabled,
               locked: locked,
               onToggle: (v) => _toggleDnsRule(rules[i], v),
@@ -398,8 +396,8 @@ class _RoutingScreenState extends State<RoutingScreen>
         else
           for (var i = 0; i < rules.length; i++) ...[
             _RuleCard(
-              title: rules[i].name.isEmpty ? '未命名路由规则' : rules[i].name,
-              subtitle: _routeRuleSummary(rules[i]),
+              index: i,
+              summary: _routeRuleSummary(rules[i]),
               enabled: rules[i].enabled,
               locked: locked,
               onToggle: (v) => _toggleRouteRule(rules[i], v),
@@ -764,8 +762,8 @@ class _EmptyHint extends StatelessWidget {
 
 class _RuleCard extends StatelessWidget {
   const _RuleCard({
-    required this.title,
-    required this.subtitle,
+    required this.index,
+    required this.summary,
     required this.enabled,
     required this.onToggle,
     required this.onEdit,
@@ -776,8 +774,8 @@ class _RuleCard extends StatelessWidget {
     this.locked = false,
   });
 
-  final String title;
-  final String subtitle;
+  final int index;
+  final String summary;
   final bool enabled;
   final ValueChanged<bool> onToggle;
   final VoidCallback onEdit;
@@ -792,9 +790,9 @@ class _RuleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final parts = subtitle.split(' → ');
-    final criteria = parts.first;
-    final target = parts.length > 1 ? parts.sublist(1).join(' → ') : null;
+    final sep = summary.lastIndexOf(' → ');
+    final criteria = sep >= 0 ? summary.substring(0, sep) : summary;
+    final target = sep >= 0 ? summary.substring(sep + 3) : null;
 
     // 只读态整卡压暗：规则内容照常可读，但一眼看出这里不能改。
     final active = enabled && !locked;
@@ -807,6 +805,7 @@ class _RuleCard extends StatelessWidget {
           Container(
             width: 30,
             height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 2),
             decoration: BoxDecoration(
               color: active
                   ? accentColor.withValues(alpha: 0.12)
@@ -819,30 +818,38 @@ class _RuleCard extends StatelessWidget {
               ),
             ),
             alignment: Alignment.center,
-            child: Icon(Icons.alt_route_rounded, size: 16, color: tint),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '#${index + 1}',
+                style: MeridianTheme.tabular(
+                  size: 11.5,
+                  weight: FontWeight.w600,
+                  color: tint,
+                ),
+              ),
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: active ? mc.inkPrimary : mc.inkSecondary,
-                        ),
-                      ),
-                    ),
-                    if (target != null) ...[
-                      const SizedBox(width: 8),
-                      // 窄屏（360 宽）里标题列只剩几十像素，胶囊必须能一起省略，
+                Text(
+                  criteria,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: MeridianTheme.mono(
+                    size: 12.5,
+                    weight: FontWeight.w600,
+                    color: active ? mc.inkPrimary : mc.inkSecondary,
+                  ),
+                ),
+                if (target != null) ...[
+                  const SizedBox(height: 5),
+                  Row(
+                    children: [
+                      // 窄屏（360 宽）里内容列只剩几十像素，胶囊必须能一起省略，
                       // 否则它按固有宽度撑破这一行。
                       Flexible(
                         child: MeridianPill(
@@ -857,18 +864,8 @@ class _RuleCard extends StatelessWidget {
                         ),
                       ),
                     ],
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  criteria,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: MeridianTheme.mono(
-                    size: 11.5,
-                    color: active ? mc.inkSecondary : mc.inkMuted,
                   ),
-                ),
+                ],
               ],
             ),
           ),

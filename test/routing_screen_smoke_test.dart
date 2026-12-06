@@ -386,6 +386,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('geosite'), findsNothing);
+    expect(find.text('规则名称'), findsNothing);
     // 动作直接展示 sing-box 官方英文枚举，不翻译成中文。
     expect(find.widgetWithText(ChoiceChip, 'route'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'route-options'), findsOneWidget);
@@ -426,6 +427,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('geoip'), findsNothing);
+    expect(find.text('规则名称'), findsNothing);
     // 7 种官方英文动作全部可选。
     for (final action in const [
       'route',
@@ -577,5 +579,83 @@ void main() {
     expect(find.text('proxy'), findsWidgets);
     expect(find.textContaining('domain_suffix: .cn'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('DNS / 路由规则卡片直接展示 sing-box 字段，无虚拟规则名称',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final controller = AppController(
+      storage: StorageService(overrideBaseDir: '/tmp/merdian-routing-smoke'),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(body: RoutingScreen(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tab 2: DNS 规则
+    await tester.tap(find.text('DNS 规则').first);
+    await tester.pumpAndSettle();
+    expect(find.text('未命名 DNS 规则'), findsNothing);
+    expect(find.text('国内域名直连解析'), findsNothing);
+    expect(find.text('#1'), findsOneWidget);
+    expect(find.text('route (dns-direct)'), findsOneWidget);
+    expect(find.text('clash_mode global'), findsOneWidget);
+    expect(find.text('route (dns-remote)'), findsOneWidget);
+
+    // Tab 4: 路由规则
+    await tester.tap(find.text('路由规则').first);
+    await tester.pumpAndSettle();
+    expect(find.text('未命名路由规则'), findsNothing);
+    expect(find.text('国内域名直连'), findsNothing);
+    expect(find.text('#1'), findsOneWidget);
+    expect(find.text('route (direct)'), findsOneWidget);
+    expect(find.textContaining('domain_suffix .cn'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('360×800 默认规则卡片在 DNS / 路由规则页不溢出', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final controller = AppController(
+      storage: StorageService(overrideBaseDir: '/tmp/merdian-routing-smoke'),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(body: RoutingScreen(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (final tab in const ['DNS 规则', '路由规则']) {
+      await tester.ensureVisible(find.text(tab).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tab).first, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.text('#1'), findsOneWidget);
+      expect(find.text('未命名 DNS 规则'), findsNothing);
+      expect(find.text('未命名路由规则'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
   });
 }

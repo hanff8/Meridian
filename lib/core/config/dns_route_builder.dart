@@ -50,7 +50,6 @@ enum DnsRuleAction {
 class DnsRule {
   const DnsRule({
     required this.id,
-    required this.name,
     this.domains = const [],
     this.domainSuffixes = const [],
     this.domainKeywords = const [],
@@ -102,7 +101,6 @@ class DnsRule {
   });
 
   final String id;
-  final String name;
 
   // 域名类匹配
   final List<String> domains;
@@ -167,7 +165,6 @@ class DnsRule {
 
   DnsRule copyWith({
     String? id,
-    String? name,
     List<String>? domains,
     List<String>? domainSuffixes,
     List<String>? domainKeywords,
@@ -216,7 +213,6 @@ class DnsRule {
   }) {
     return DnsRule(
       id: id ?? this.id,
-      name: name ?? this.name,
       domains: domains ?? this.domains,
       domainSuffixes: domainSuffixes ?? this.domainSuffixes,
       domainKeywords: domainKeywords ?? this.domainKeywords,
@@ -291,7 +287,6 @@ class DnsRule {
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'name': name,
         'domains': domains,
         'domainSuffixes': domainSuffixes,
         'domainKeywords': domainKeywords,
@@ -340,9 +335,9 @@ class DnsRule {
       };
 
   factory DnsRule.fromJson(Map<String, dynamic> json) {
+    // 旧版 settings.json 可能带有非 sing-box 字段 `name`，这里静默忽略。
     return DnsRule(
       id: (json['id'] as String?) ?? 'dns-rule',
-      name: (json['name'] as String?) ?? 'DNS 规则',
       domains: _stringList(json['domains']),
       domainSuffixes: _stringList(json['domainSuffixes']),
       domainKeywords: _stringList(json['domainKeywords']),
@@ -427,7 +422,6 @@ enum RouteRuleAction {
 class RouteRule {
   const RouteRule({
     required this.id,
-    required this.name,
     this.domains = const [],
     this.domainSuffixes = const [],
     this.domainKeywords = const [],
@@ -490,7 +484,6 @@ class RouteRule {
   });
 
   final String id;
-  final String name;
 
   // 域名类匹配
   final List<String> domains;
@@ -573,7 +566,6 @@ class RouteRule {
 
   RouteRule copyWith({
     String? id,
-    String? name,
     List<String>? domains,
     List<String>? domainSuffixes,
     List<String>? domainKeywords,
@@ -631,7 +623,6 @@ class RouteRule {
   }) {
     return RouteRule(
       id: id ?? this.id,
-      name: name ?? this.name,
       domains: domains ?? this.domains,
       domainSuffixes: domainSuffixes ?? this.domainSuffixes,
       domainKeywords: domainKeywords ?? this.domainKeywords,
@@ -725,7 +716,6 @@ class RouteRule {
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'name': name,
         'domains': domains,
         'domainSuffixes': domainSuffixes,
         'domainKeywords': domainKeywords,
@@ -806,9 +796,9 @@ class RouteRule {
       action = RouteRuleAction.fromId(rawAction);
     }
 
+    // 旧版 settings.json 可能带有非 sing-box 字段 `name`，这里静默忽略。
     return RouteRule(
       id: (json['id'] as String?) ?? 'route-rule',
-      name: (json['name'] as String?) ?? '路由规则',
       domains: _stringList(json['domains']),
       domainSuffixes: _stringList(json['domainSuffixes']),
       domainKeywords: _stringList(json['domainKeywords']),
@@ -929,21 +919,18 @@ class DnsRouteDefaults {
   static const List<DnsRule> defaultDnsRules = [
     DnsRule(
       id: 'dns-cn-direct',
-      name: '国内域名直连解析',
       domainSuffixes: chinaDomainSuffixes,
       server: 'dns-direct',
       action: DnsRuleAction.route,
     ),
     DnsRule(
       id: 'dns-global-remote',
-      name: '海外流量远程解析',
       server: 'dns-remote',
       action: DnsRuleAction.route,
       clashMode: 'global',
     ),
     DnsRule(
       id: 'dns-private-local',
-      name: '本地/私有网络',
       domainSuffixes: ['.local', '.lan'],
       server: 'dns-local',
       action: DnsRuleAction.route,
@@ -963,7 +950,6 @@ class DnsRouteDefaults {
   static const List<RouteRule> defaultRouteRules = [
     RouteRule(
       id: 'route-cn-direct',
-      name: '国内域名直连',
       domainSuffixes: chinaDomainSuffixes,
       action: RouteRuleAction.route,
       outbound: 'direct',

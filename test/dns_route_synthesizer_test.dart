@@ -108,7 +108,6 @@ void main() {
         dnsRules: const [
           DnsRule(
             id: 'r1',
-            name: 'custom',
             domainSuffixes: ['.test'],
             server: 'dns-local',
           ),
@@ -116,7 +115,6 @@ void main() {
         routeRules: const [
           RouteRule(
             id: 'rr1',
-            name: 'block ads',
             domainKeywords: ['ads'],
             action: RouteRuleAction.reject,
           ),
@@ -131,8 +129,36 @@ void main() {
       expect(restored.routeAutoDetectInterface, isFalse);
       expect(restored.dnsRules.single.domainSuffixes, ['.test']);
       expect(restored.dnsRules.single.action, DnsRuleAction.route);
+      expect(restored.dnsRules.single.toJson().containsKey('name'), isFalse);
       expect(restored.routeRules.single.action, RouteRuleAction.reject);
       expect(restored.routeRules.single.domainKeywords, ['ads']);
+      expect(restored.routeRules.single.toJson().containsKey('name'), isFalse);
+    });
+
+    test('DnsRule/RouteRule fromJson ignores legacy name and toJson omits name',
+        () {
+      final dnsRule = DnsRule.fromJson(const {
+        'id': 'legacy-dns',
+        'name': '旧版规则名称',
+        'domainSuffixes': ['.cn'],
+        'server': 'dns-direct',
+        'action': 'route',
+      });
+      expect(dnsRule.id, 'legacy-dns');
+      expect(dnsRule.domainSuffixes, ['.cn']);
+      expect(dnsRule.server, 'dns-direct');
+      expect(dnsRule.toJson().containsKey('name'), isFalse);
+
+      final routeRule = RouteRule.fromJson(const {
+        'id': 'legacy-route',
+        'name': '旧版路由名称',
+        'domainKeywords': ['ads'],
+        'action': 'reject',
+      });
+      expect(routeRule.id, 'legacy-route');
+      expect(routeRule.domainKeywords, ['ads']);
+      expect(routeRule.action, RouteRuleAction.reject);
+      expect(routeRule.toJson().containsKey('name'), isFalse);
     });
   });
 
@@ -140,16 +166,14 @@ void main() {
     test('drives route.rules from structured routeRules (custom rules)', () {
       final settings = AppSettings(
         routeRules: [
-          const RouteRule(id: 'sniff', name: 'sniff', sniff: true),
+          const RouteRule(id: 'sniff', sniff: true),
           const RouteRule(
             id: 'ads',
-            name: 'block ads',
             domainKeywords: ['doubleclick'],
             action: RouteRuleAction.reject,
           ),
           const RouteRule(
             id: 'cn',
-            name: 'CN',
             domainSuffixes: ['.cn'],
             action: RouteRuleAction.route,
             outbound: 'direct',
@@ -192,13 +216,11 @@ void main() {
         dnsRules: [
           const DnsRule(
             id: 'cn',
-            name: 'CN',
             domainSuffixes: ['.cn'],
             server: 'dns-direct',
           ),
           const DnsRule(
             id: 'block',
-            name: 'block',
             domainKeywords: ['tracker'],
             action: DnsRuleAction.reject,
           ),

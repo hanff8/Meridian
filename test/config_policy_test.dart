@@ -163,7 +163,6 @@ void main() {
         routeRules: [
           RouteRule(
             id: 'custom-route',
-            name: '自定义代理',
             domainSuffixes: ['only-this.example'],
             action: RouteRuleAction.route,
             outbound: 'proxy',
@@ -172,7 +171,6 @@ void main() {
         dnsRules: [
           DnsRule(
             id: 'custom-dns',
-            name: '自定义解析',
             domainSuffixes: ['only-this.example'],
             server: 'dns-remote',
           ),
@@ -208,7 +206,6 @@ void main() {
         routeRules: [
           RouteRule(
             id: 'custom-route',
-            name: '自定义代理',
             domainSuffixes: ['only-this.example'],
             action: RouteRuleAction.route,
             outbound: 'proxy',
@@ -217,7 +214,6 @@ void main() {
         dnsRules: [
           DnsRule(
             id: 'custom-dns',
-            name: '自定义解析',
             domainSuffixes: ['only-this.example'],
             server: 'dns-remote',
           ),
@@ -291,7 +287,6 @@ void main() {
         routeRules: [
           RouteRule(
             id: 'custom-route',
-            name: '自定义直连',
             domainSuffixes: ['direct-this.example'],
             action: RouteRuleAction.route,
             outbound: 'direct',
@@ -335,7 +330,6 @@ void main() {
         routeRules: [
           RouteRule(
             id: 'custom-route',
-            name: '自定义代理',
             domainSuffixes: ['template.example'],
             action: RouteRuleAction.route,
             outbound: 'proxy',
@@ -407,7 +401,6 @@ void main() {
       routeRules: [
         RouteRule(
           id: 'custom-proxy',
-          name: '自定义代理',
           domainSuffixes: ['custom.example'],
           action: RouteRuleAction.route,
             outbound: 'proxy',
@@ -416,7 +409,6 @@ void main() {
       dnsRules: [
         DnsRule(
           id: 'custom-dns',
-          name: '自定义解析',
           domainSuffixes: ['custom.example'],
           server: 'dns-remote',
         ),
@@ -1032,7 +1024,6 @@ void main() {
         routeRules: [
           RouteRule(
             id: 'r',
-            name: 'r',
             domainSuffixes: ['a.example'],
             action: RouteRuleAction.route,
             outbound: 'proxy',
@@ -1048,7 +1039,6 @@ void main() {
         routeRules: [
           RouteRule(
             id: 'r',
-            name: 'r',
             domainSuffixes: ['a.example'],
             action: RouteRuleAction.route,
             outbound: 'proxy',
@@ -1214,14 +1204,12 @@ void main() {
         routeRules: [
           RouteRule(
             id: 'to-direct',
-            name: '直连规则',
             domainSuffixes: ['direct.example'],
             action: RouteRuleAction.route,
             outbound: 'direct',
           ),
           RouteRule(
             id: 'to-proxy',
-            name: '代理规则',
             domainSuffixes: ['proxy.example'],
             action: RouteRuleAction.route,
             outbound: 'proxy',
@@ -1230,7 +1218,6 @@ void main() {
         dnsRules: [
           DnsRule(
             id: 'dns-real-tag',
-            name: '真实服务器',
             domainSuffixes: ['dns.example'],
             server: 'orig-dns',
           ),
@@ -1319,7 +1306,6 @@ void main() {
         dnsRules: [
           DnsRule(
             id: 'geosite-only',
-            name: 'geosite',
             geosite: ['geosite-cn'],
             server: 'dns-direct',
           ),
@@ -1327,7 +1313,6 @@ void main() {
         routeRules: [
           RouteRule(
             id: 'geoip-only',
-            name: 'geoip',
             geoip: ['cn'],
             action: RouteRuleAction.route,
             outbound: 'direct',
@@ -1452,14 +1437,12 @@ void main() {
       // 新写入的 json 不再出现旧 id。
       const routeRule = RouteRule(
         id: 'r',
-        name: 'r',
         domainSuffixes: ['a.example'],
         action: RouteRuleAction.reject,
       );
       expect(routeRule.toJson()['action'], 'reject');
       const dnsRule = DnsRule(
         id: 'd',
-        name: 'd',
         domainSuffixes: ['a.example'],
         action: DnsRuleAction.route,
       );
