@@ -18,6 +18,7 @@ class DnsRuleEditorDialog extends StatefulWidget {
     required this.initial,
     this.availableServers = const ['dns-remote', 'dns-direct', 'dns-local'],
     this.availableInbounds = const ['mixed-in', 'tun-in'],
+    this.availableRuleSets = const [],
   });
 
   final String title;
@@ -28,6 +29,9 @@ class DnsRuleEditorDialog extends StatefulWidget {
 
   /// 已知入站 tag（点选或自定义输入）。
   final List<String> availableInbounds;
+
+  /// 规则集候选：已配置的 `route.rule_set` tag + 官方 `.srs` 预设。
+  final List<String> availableRuleSets;
 
   @override
   State<DnsRuleEditorDialog> createState() => _DnsRuleEditorDialogState();
@@ -694,10 +698,13 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
             hintText: spec.hint,
           ),
         );
-        if (spec.key != 'inbound' || widget.availableInbounds.isEmpty) {
-          return field;
-        }
-        // inbound：已知入站快捷 Chip + 自定义输入。
+        // inbound / rule_set：已知 tag 快捷 Chip + 自定义输入。
+        final options = spec.key == 'inbound'
+            ? widget.availableInbounds
+            : spec.key == 'rule_set'
+                ? widget.availableRuleSets
+                : const <String>[];
+        if (options.isEmpty) return field;
         final selected = _list(spec.key);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -706,16 +713,16 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final inbound in widget.availableInbounds)
+                for (final option in options)
                   FilterChip(
-                    label: Text(inbound, style: const TextStyle(fontSize: 12.5)),
-                    selected: selected.contains(inbound),
+                    label: Text(option, style: const TextStyle(fontSize: 12.5)),
+                    selected: selected.contains(option),
                     onSelected: (on) {
                       final next = [...selected];
                       if (on) {
-                        if (!next.contains(inbound)) next.add(inbound);
+                        if (!next.contains(option)) next.add(option);
                       } else {
-                        next.remove(inbound);
+                        next.remove(option);
                       }
                       setState(() {
                         _values[spec.key] = next;

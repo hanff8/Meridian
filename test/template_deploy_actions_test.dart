@@ -162,11 +162,12 @@ void main() {
     await _pumpPage(tester, controller);
 
     expect(find.text('模板生成'), findsOneWidget);
-    expect(find.text('路由草稿编辑'), findsOneWidget);
+    // 四步工作流里也有同名步骤，加上页签本身共两处。
+    expect(find.text('路由草稿编辑'), findsNWidgets(2));
     expect(find.text('OpenWrt 部署'), findsOneWidget);
     expect(find.text('路由编辑'), findsNothing);
 
-    await tester.tap(find.text('路由草稿编辑'));
+    await tester.tap(find.text('路由草稿编辑').last);
     await tester.pumpAndSettle();
     // 页面会先说明编辑对象是草稿，再渲染编辑器（可能是引导或已有草稿）。
     expect(
@@ -200,7 +201,7 @@ void main() {
       },
     });
 
-    await tester.tap(find.text('路由草稿编辑'));
+    await tester.tap(find.text('路由草稿编辑').last);
     await tester.pumpAndSettle();
 
     expect(find.text('策略组'), findsOneWidget);

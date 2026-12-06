@@ -170,6 +170,9 @@ class OpenWrtDeployer {
     return _runRemote(remoteCommand: 'echo ok', label: '连接检查');
   }
 
+  /// 部署页「连通性测试」入口；与 [checkConnection] 等价，命名对齐 UI。
+  Future<DeployResult> testConnection() => checkConnection();
+
   /// 把配置内容写到远端，内容通过 stdin 传递，不出现在命令行中。
   Future<DeployResult> pushConfig(String configJson) {
     final path = settings.remoteConfigPath;
@@ -205,22 +208,46 @@ class OpenWrtDeployer {
     );
   }
 
+  /// 读取路由器端最近 [lines] 行 sing-box 日志。
+  ///
+  /// OpenWrt 默认用 `logread`；不支持的固件返回失败，由 UI 决定是否展示。
+  /// 命令只包含固定参数与白名单服务名，日志正文原样返回，不写入本地。
+  Future<DeployResult> recentLogs({int lines = 20}) {
+    final safeLines = lines.clamp(1, 200);
+    return _runRemote(
+      remoteCommand: 'logread -e sing-box | tail -n $safeLines',
+      label: '读取内核日志',
+    );
+  }
+
+  /// 解析后的服务状态，供部署结果卡片展示。
+  Future<OpenWrtServiceState> serviceState() async {
+    final result = await serviceStatus();
+    return parseOpenWrtServiceState('${result.stdout}\n${result.stderr}');
+  }
+
   /// 一键部署：备份旧配置 -> 推送 -> 校验 JSON -> 重启服务。
   ///
+  /// [autoBackup] 为 false 时跳过备份阶段（用户显式关闭「推送前自动备份」）。
   /// 备份文件名带时间戳，避免覆盖已有的 .bak 备份。
   /// 任一步失败立即返回，并在 stderr 前附加中文阶段说明。
-  Future<DeployResult> deployAndStart(String configJson) async {
+  Future<DeployResult> deployAndStart(
+    String configJson, {
+    bool autoBackup = true,
+  }) async {
     final path = settings.remoteConfigPath;
     final stamp = _timestampTag(DateTime.now());
     final backupPath = '$path.bak-$stamp';
 
-    final backup = await _runRemote(
-      remoteCommand:
-          'if [ -f "$path" ]; then cp -f "$path" "$backupPath"; fi',
-      label: '备份旧配置',
-    );
-    if (!backup.success) {
-      return _withHint(backup, '备份旧配置失败');
+    if (autoBackup) {
+      final backup = await _runRemote(
+        remoteCommand:
+            'if [ -f "$path" ]; then cp -f "$path" "$backupPath"; fi',
+        label: '备份旧配置',
+      );
+      if (!backup.success) {
+        return _withHint(backup, '备份旧配置失败');
+      }
     }
 
     final push = await pushConfig(configJson);

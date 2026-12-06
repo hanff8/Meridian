@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../../core/config/config_policy.dart' show logicalDirectTag;
@@ -6,6 +9,77 @@ import '../../core/models/dns_route_options.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_components.dart';
+import 'per_app_proxy_dialog.dart';
+
+/// 官方 / 社区常用的 sing-box v1.14 `.srs` 规则集预设。
+///
+/// 只定义 tag 与下载地址，真正的启用状态存在 `settings.routeRuleSets`。
+/// UI（路由策略面板与规则编辑器）共用这份列表，避免两处 tag 拼写漂移。
+class SingBoxRuleSetPreset {
+  const SingBoxRuleSetPreset({
+    required this.tag,
+    required this.label,
+    required this.url,
+    required this.description,
+  });
+
+  final String tag;
+  final String label;
+  final String url;
+  final String description;
+}
+
+const List<SingBoxRuleSetPreset> kSingBoxRuleSetPresets = <SingBoxRuleSetPreset>[
+  SingBoxRuleSetPreset(
+    tag: 'geosite-cn',
+    label: 'geosite-cn',
+    url: 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs',
+    description: '国内常见站点域名（含 Google/Apple 中国站等）',
+  ),
+  SingBoxRuleSetPreset(
+    tag: 'geoip-cn',
+    label: 'geoip-cn',
+    url: 'https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs',
+    description: '中国大陆 IP 段',
+  ),
+  SingBoxRuleSetPreset(
+    tag: 'category-ads-all',
+    label: 'category-ads-all',
+    url: 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs',
+    description: '常见广告 / 跟踪域名，可直接 reject',
+  ),
+  SingBoxRuleSetPreset(
+    tag: 'geosite-geolocation-!cn',
+    label: 'geolocation-!cn',
+    url: 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-geolocation-!cn.srs',
+    description: '非中国大陆站点（geolocation-!cn）',
+  ),
+];
+
+/// 按 tag 找预设；找不到返回 null。
+SingBoxRuleSetPreset? findRuleSetPreset(String tag) {
+  final normalized = tag.trim();
+  for (final preset in kSingBoxRuleSetPresets) {
+    if (preset.tag == normalized) return preset;
+  }
+  return null;
+}
+
+/// 把预设转换成可直接写入设置的规则集条目。
+RouteRuleSetEntry presetRuleSetEntry(
+  SingBoxRuleSetPreset preset, {
+  String? id,
+}) {
+  return RouteRuleSetEntry(
+    id: id ?? 'rule-set-${preset.tag}-${DateTime.now().millisecondsSinceEpoch}',
+    tag: preset.tag,
+    type: RouteRuleSetType.remote,
+    format: RouteRuleSetFormat.binary,
+    url: preset.url,
+    updateInterval: '1d',
+    enabled: true,
+  );
+}
 
 /// 「路由与 DNS · 路由策略」页签。
 ///
@@ -47,20 +121,27 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
     'fallback',
   ];
 
+  /// 本机 runtime 目录里的规则集缓存文件。
+  List<_RuleSetCacheFile> _cacheFiles = const [];
+  bool _cacheLoaded = false;
+  bool _refreshingCache = false;
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
+    // 异步扫描 runtime 目录；失败只影响状态展示，不影响任何设置。
+    unawaited(_scanRuleSetCache());
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
     super.dispose();
-  }
-
-  void _onControllerChanged() {
-    if (mounted) setState(() {});
   }
 
   AppSettings get _settings => widget.controller.settings;
@@ -72,6 +153,7 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
   Future<void> _persist(AppSettings updated) async {
     await widget.controller.updateSettings(updated, reloadCore: true);
     if (mounted) setState(() {});
+    unawaited(_scanRuleSetCache());
   }
 
   String _routeFinalOrDefault(String value) =>
@@ -252,10 +334,164 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
             ),
           ],
         ),
+        if (AppSettings.isMobileHost) ...[
+          const SizedBox(height: 12),
+          _buildPerAppProxyCard(s),
+        ],
         const SizedBox(height: 12),
         _buildRuleSetsCard(s, locked),
       ],
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Android 分应用代理
+  // ---------------------------------------------------------------------------
+
+  Widget _buildPerAppProxyCard(AppSettings s) {
+    final mc = context.mc;
+    final selectedCount = s.perAppProxyPackages.length;
+    return _SectionCard(
+      title: '分应用代理（Android）',
+      children: [
+        Text(
+          '控制哪些应用走系统 VPN。白名单 / 黑名单名单变化后需要重载内核。',
+          style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final mode in PerAppProxyMode.values)
+              ChoiceChip(
+                label: Text(
+                  switch (mode) {
+                    PerAppProxyMode.all => '全部应用代理',
+                    PerAppProxyMode.allowlist => '仅选中应用代理（白名单）',
+                    PerAppProxyMode.disallowlist => '绕过选中应用（黑名单）',
+                  },
+                  style: const TextStyle(fontSize: 12),
+                ),
+                selected: s.perAppProxyMode == mode,
+                onSelected: (_) => _persist(
+                  s.copyWith(perAppProxyMode: mode),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            MeridianPill(
+              icon: Icons.apps_rounded,
+              text: '已选 $selectedCount 个应用',
+              fg: mc.inkSecondary,
+              mono: false,
+            ),
+            OutlinedButton.icon(
+              onPressed: s.perAppProxyMode == PerAppProxyMode.all
+                  ? null
+                  : _pickPerAppPackages,
+              icon: const Icon(Icons.playlist_add_check_rounded, size: 16),
+              label: const Text('选择应用', style: TextStyle(fontSize: 12.5)),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 32),
+              ),
+            ),
+          ],
+        ),
+        if (s.perAppProxyMode == PerAppProxyMode.allowlist &&
+            selectedCount == 0) ...[
+          const SizedBox(height: 6),
+          Text(
+            '白名单至少需要选择一个已安装应用，否则内核会拒绝启动。',
+            style: TextStyle(fontSize: 10.5, color: mc.warning),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _pickPerAppPackages() async {
+    await showDialog<List<String>>(
+      context: context,
+      builder: (_) => PerAppProxyDialog(controller: widget.controller),
+    );
+    // 弹窗内已通过 updateSettings 落盘并触发热重载，这里只需刷新自身。
+    if (mounted) setState(() {});
+  }
+
+  // ---------------------------------------------------------------------------
+  // 规则集缓存状态
+  // ---------------------------------------------------------------------------
+
+  Future<void> _scanRuleSetCache() async {
+    try {
+      final runtimeDir =
+          await widget.controller.storage.getRuntimeWorkDir();
+      final files = <_RuleSetCacheFile>[];
+      final directory = Directory(runtimeDir);
+      if (directory.existsSync()) {
+        for (final entity in directory.listSync(followLinks: false)) {
+          if (entity is! File) continue;
+          final name = entity.uri.pathSegments.last;
+          if (name == 'cache.db' || name.endsWith('.srs')) {
+            final stat = entity.statSync();
+            files.add(
+              _RuleSetCacheFile(
+                name: name,
+                sizeBytes: stat.size,
+                modifiedAt: stat.modified,
+              ),
+            );
+          }
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _cacheFiles = files;
+        _cacheLoaded = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _cacheLoaded = true);
+    }
+  }
+
+  Future<void> _refreshRuleSetCache() async {
+    if (_refreshingCache) return;
+    setState(() => _refreshingCache = true);
+    try {
+      final wasConnected = widget.controller.isConnected;
+      if (wasConnected) {
+        await widget.controller.reloadTunnelIfRunning();
+      }
+      await _scanRuleSetCache();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            wasConnected
+                ? '已重新加载内核，并刷新规则集缓存状态'
+                : '核心未运行，已刷新本机缓存文件状态',
+          ),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('刷新规则集缓存失败：$error')),
+      );
+    } finally {
+      if (mounted) setState(() => _refreshingCache = false);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -313,6 +549,36 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
           style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
         ),
         const SizedBox(height: 10),
+        Text(
+          '常用 .srs 预设：点一下即可添加并启用（再次点击切换启用状态）',
+          style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final preset in kSingBoxRuleSetPresets)
+              Tooltip(
+                message: preset.description,
+                child: FilterChip(
+                  label: Text(
+                    preset.label,
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  selected: entries.any(
+                    (entry) => entry.tag == preset.tag && entry.enabled,
+                  ),
+                  onSelected: locked
+                      ? null
+                      : (selected) => _togglePreset(preset, selected),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _buildCacheStatus(mc),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -364,6 +630,118 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
           ],
       ],
     );
+  }
+
+  Widget _buildCacheStatus(MeridianColors mc) {
+    final entries = _settings.routeRuleSets;
+    final totalBytes = _cacheFiles.fold<int>(
+      0,
+      (sum, file) => sum + file.sizeBytes,
+    );
+    final latest = _cacheFiles.isEmpty
+        ? null
+        : _cacheFiles
+            .map((file) => file.modifiedAt)
+            .reduce((a, b) => a.isAfter(b) ? a : b);
+    final detail = !_cacheLoaded
+        ? '正在读取 runtime 目录…'
+        : _cacheFiles.isEmpty
+            ? 'runtime 目录暂无 cache.db / .srs 缓存'
+            : '${_cacheFiles.length} 个文件 · ${_formatBytes(totalBytes)}'
+                '${latest == null ? '' : ' · 最近更新 ${_formatTime(latest)}'}';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: mc.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              MeridianPill(
+                icon: Icons.storage_rounded,
+                text: '规则集 ${entries.length} 个',
+                fg: mc.inkSecondary,
+                mono: false,
+              ),
+              OutlinedButton.icon(
+                onPressed: _refreshingCache ? null : _refreshRuleSetCache,
+                icon: _refreshingCache
+                    ? const SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(strokeWidth: 1.8),
+                      )
+                    : const Icon(Icons.refresh_rounded, size: 15),
+                label: Text(
+                  _refreshingCache ? '刷新中' : '手动刷新规则集缓存',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 30),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            detail,
+            style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
+          ),
+          if (_cacheFiles.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            for (final file in _cacheFiles.take(4))
+              Text(
+                '${file.name} · ${_formatBytes(file.sizeBytes)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _togglePreset(
+    SingBoxRuleSetPreset preset,
+    bool selected,
+  ) async {
+    final entries = List<RouteRuleSetEntry>.from(_settings.routeRuleSets);
+    final index = entries.indexWhere((entry) => entry.tag == preset.tag);
+    if (index >= 0) {
+      entries[index] = entries[index].copyWith(enabled: selected);
+    } else if (selected) {
+      entries.add(presetRuleSetEntry(preset));
+    }
+    await _persist(_settings.copyWith(routeRuleSets: entries));
+  }
+
+  static String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    const units = ['KB', 'MB', 'GB'];
+    var value = bytes / 1024.0;
+    var i = 0;
+    while (value >= 1024 && i < units.length - 1) {
+      value /= 1024;
+      i++;
+    }
+    return '${value.toStringAsFixed(1)} ${units[i]}';
+  }
+
+  static String _formatTime(DateTime time) {
+    final local = time.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
   }
 
   Future<void> _addRuleSet() async {
@@ -605,6 +983,18 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
       intervalCtrl.dispose();
     });
   }
+}
+
+class _RuleSetCacheFile {
+  const _RuleSetCacheFile({
+    required this.name,
+    required this.sizeBytes,
+    required this.modifiedAt,
+  });
+
+  final String name;
+  final int sizeBytes;
+  final DateTime modifiedAt;
 }
 
 // -----------------------------------------------------------------------------

@@ -24,6 +24,13 @@ import '../widgets/json_code_viewer.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/route_config_editor.dart';
 
+class _SaveProfileRequest {
+  const _SaveProfileRequest({required this.name, required this.activate});
+
+  final String name;
+  final bool activate;
+}
+
 class _TemplateSynthesisRequest {
   const _TemplateSynthesisRequest({
     required this.template,
@@ -93,6 +100,11 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
   int _timeoutSeconds = 30;
   int _selectedTab = 0;
 
+  /// 多设备预设与「推送前自动备份」开关。
+  List<OpenWrtDevicePreset> _presets = const [];
+  String _activePresetId = '';
+  bool _autoBackup = true;
+
   bool _loadingTemplates = true;
   bool _generating = false;
   bool _deploying = false;
@@ -152,6 +164,13 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     _pathController.text = settings.remoteConfigPath;
     _serviceController.text = settings.serviceName;
     _timeoutSeconds = settings.timeoutSeconds;
+    _presets = List<OpenWrtDevicePreset>.from(settings.presets);
+    _activePresetId = settings.activePresetId;
+    // 当前激活预设的 autoBackup 优先；没有预设时沿用默认 true。
+    final active = _presets
+        .where((preset) => preset.id == _activePresetId)
+        .toList(growable: false);
+    _autoBackup = active.isEmpty ? true : active.first.autoBackup;
     _loadingTemplates = false;
   }
 
@@ -848,14 +867,112 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     }
   }
 
-  OpenWrtDeploySettings? _readDeploySettings() {
+  /// 「保存为本地配置文件」：名称可改，并可选择是否立即设为当前配置。
+  Future<void> _saveAsLocalProfile() async {
+    final raw = _jsonController.text.trim();
+    if (raw.isEmpty) {
+      _showError('请先生成配置');
+      return;
+    }
+    final template = _selectedTemplate();
+    final nameCtrl = TextEditingController(
+      text: '模板配置 · ${template?.name ?? '未命名'}',
+    );
+    var activate = true;
+    final result = await showDialog<_SaveProfileRequest>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('保存为本地配置文件'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: '配置名称'),
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: activate,
+                  title: const Text(
+                    '保存后立即设为当前激活配置',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  onChanged: (value) =>
+                      setDialogState(() => activate = value ?? true),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(
+                _SaveProfileRequest(
+                  name: nameCtrl.text.trim().isEmpty
+                      ? '模板配置'
+                      : nameCtrl.text.trim(),
+                  activate: activate,
+                ),
+              ),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    // showDialog 返回时关闭动画仍在构建 TextField，立即 dispose 会触发
+    // 「TextEditingController was used after being disposed」。等退场结束再释放。
+    unawaited(
+      Future<void>.delayed(
+        const Duration(milliseconds: 300),
+        nameCtrl.dispose,
+      ),
+    );
+    if (result == null) return;
+
+    final previousActiveId = widget.controller.activeProfileId;
+    try {
+      await widget.controller.importLocalContent(
+        name: result.name,
+        content: raw,
+      );
+      if (!result.activate &&
+          previousActiveId.isNotEmpty &&
+          previousActiveId != widget.controller.activeProfileId) {
+        // importLocalContent 按设计会把新配置设为当前；用户取消勾选时
+        // 切回原配置，保持「只保存、不激活」的语义。
+        await widget.controller.selectProfile(previousActiveId);
+      }
+      _showInfo(
+        result.activate
+            ? '已保存「${result.name}」并设为当前配置'
+            : '已保存「${result.name}」，未切换当前配置',
+      );
+    } catch (e) {
+      _showError('保存为本地配置文件失败：$e');
+    }
+  }
+
+  OpenWrtDeploySettings? _readDeploySettings({
+    List<OpenWrtDevicePreset>? presets,
+    String? activePresetId,
+  }) {
     final port = int.tryParse(_portController.text.trim());
     if (port == null || port <= 0 || port > 65535) {
       _showError('SSH 端口必须是 1 到 65535 之间的数字');
       return null;
     }
-    // 本页只编辑单台路由器；多设备预设属于其他界面维护的数据，保存时原样保留。
-    final cached = widget.controller.templateConfig.cachedDeploySettings;
     return OpenWrtDeploySettings.fromJson(<String, dynamic>{
       'host': _hostController.text.trim(),
       'user': _userController.text.trim(),
@@ -864,9 +981,170 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       'remoteConfigPath': _pathController.text.trim(),
       'serviceName': _serviceController.text.trim(),
       'timeoutSeconds': _timeoutSeconds,
-      'presets': cached?.presets.map((preset) => preset.toJson()).toList(),
-      'activePresetId': cached?.activePresetId,
+      'presets': (presets ?? _presets).map((preset) => preset.toJson()).toList(),
+      'activePresetId': activePresetId ?? _activePresetId,
     });
+  }
+
+  Future<void> _persistDeploySettings(OpenWrtDeploySettings settings) async {
+    await _storage.saveDeploySettings(settings);
+    widget.controller.templateConfig.cachedDeploySettings = settings;
+  }
+
+  /// 把当前表单保存成一台设备预设；名称通过小对话框输入。
+  Future<void> _savePreset() async {
+    final activeMatches = _presets
+        .where((preset) => preset.id == _activePresetId)
+        .toList(growable: false);
+    final nameCtrl = TextEditingController(
+      text: activeMatches.isEmpty
+          ? '路由器 ${_presets.length + 1}'
+          : activeMatches.first.name,
+    );
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('保存为设备预设'),
+        content: SizedBox(
+          width: 360,
+          child: TextField(
+            controller: nameCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: '预设名称'),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(
+              nameCtrl.text.trim(),
+            ),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    unawaited(
+      Future<void>.delayed(
+        const Duration(milliseconds: 300),
+        nameCtrl.dispose,
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+
+    final port = int.tryParse(_portController.text.trim());
+    if (port == null || port <= 0 || port > 65535) {
+      _showError('SSH 端口必须是 1 到 65535 之间的数字');
+      return;
+    }
+    final id = _activePresetId.isNotEmpty
+        ? _activePresetId
+        : 'preset-${DateTime.now().millisecondsSinceEpoch}';
+    final preset = OpenWrtDevicePreset(
+      id: id,
+      name: name,
+      host: _hostController.text.trim(),
+      port: port,
+      user: _userController.text.trim(),
+      password: _passwordController.text,
+      remoteConfigPath: _pathController.text.trim(),
+      serviceName: _serviceController.text.trim(),
+      timeoutSeconds: _timeoutSeconds,
+      autoBackup: _autoBackup,
+    );
+    final nextPresets = <OpenWrtDevicePreset>[
+      for (final item in _presets)
+        if (item.id != id) item,
+      preset,
+    ];
+    final settings = _readDeploySettings(
+      presets: nextPresets,
+      activePresetId: id,
+    );
+    if (settings == null) return;
+    try {
+      await _persistDeploySettings(settings);
+      if (!mounted) return;
+      setState(() {
+        _presets = nextPresets;
+        _activePresetId = id;
+      });
+      _showInfo('预设「$name」已保存');
+    } catch (e) {
+      _showError('保存预设失败：$e');
+    }
+  }
+
+  /// 切换预设：把预设字段填回表单并持久化 activePresetId。
+  Future<void> _selectPreset(String id) async {
+    final matches =
+        _presets.where((preset) => preset.id == id).toList(growable: false);
+    if (matches.isEmpty) return;
+    final preset = matches.first;
+    setState(() {
+      _activePresetId = id;
+      _hostController.text = preset.host;
+      _userController.text = preset.user;
+      _passwordController.text = preset.password;
+      _portController.text = preset.port.toString();
+      _pathController.text = preset.remoteConfigPath;
+      _serviceController.text = preset.serviceName;
+      _timeoutSeconds = preset.timeoutSeconds;
+      _autoBackup = preset.autoBackup;
+    });
+    final settings = _readDeploySettings(activePresetId: id);
+    if (settings == null) return;
+    try {
+      await _persistDeploySettings(settings);
+    } catch (e) {
+      _showError('保存预设选择失败：$e');
+    }
+  }
+
+  Future<void> _deletePreset(String id) async {
+    final matches =
+        _presets.where((preset) => preset.id == id).toList(growable: false);
+    if (matches.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('删除预设「${matches.first.name}」？'),
+        content: const Text('只删除本机保存的设备信息，不影响路由器。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final nextPresets =
+        _presets.where((preset) => preset.id != id).toList(growable: false);
+    final nextActive = _activePresetId == id ? '' : _activePresetId;
+    final settings = _readDeploySettings(
+      presets: nextPresets,
+      activePresetId: nextActive,
+    );
+    if (settings == null) return;
+    try {
+      await _persistDeploySettings(settings);
+      if (!mounted) return;
+      setState(() {
+        _presets = nextPresets;
+        _activePresetId = nextActive;
+      });
+      _showInfo('预设已删除');
+    } catch (e) {
+      _showError('删除预设失败：$e');
+    }
   }
 
   Future<void> _saveDeploySettingsOnly() async {
@@ -988,6 +1266,63 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     );
   }
 
+  /// 推送并启动，成功后追加重启后的服务状态与最近 20 行路由器日志。
+  Future<void> _pushAndStartWithFeedback() async {
+    final configJson = _jsonController.text;
+    if (configJson.trim().isEmpty) {
+      _showError('请先在模板页生成配置 JSON');
+      return;
+    }
+    final deploySettings = _readDeploySettings();
+    if (deploySettings == null) return;
+    final sanitized = applyDeployClashApiOverride(
+      configJson,
+      secret: deploySettings.remoteClashApiSecret,
+      listen: kDeployClashApiListen,
+    );
+    setState(() => _deploying = true);
+    try {
+      await _persistDeploySettings(deploySettings);
+      final deployer = OpenWrtDeployer(settings: deploySettings);
+      final result = await deployer.deployAndStart(
+        sanitized,
+        autoBackup: _autoBackup,
+      );
+      OpenWrtServiceState? serviceState;
+      var logs = '';
+      var logNote = '';
+      if (result.success) {
+        serviceState = await deployer.serviceState();
+        final logResult = await deployer.recentLogs();
+        if (logResult.success) {
+          logs = _redactOutput(logResult.stdout).trim();
+          if (logs.isEmpty) logs = '（路由器暂无 sing-box 日志输出）';
+        } else {
+          logNote = '读取日志失败：${_redactOutput(logResult.stderr).trim()}';
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _outcome = _DeployOutcome(
+          label: '推送并启动',
+          success: result.success,
+          exitCode: result.exitCode,
+          stdout: _redactOutput(result.stdout),
+          stderr: [
+            _redactOutput(result.stderr),
+            if (logNote.isNotEmpty) logNote,
+          ].where((text) => text.trim().isNotEmpty).join('\n'),
+          serviceState: serviceState,
+          remoteLogs: logs,
+        );
+      });
+    } catch (error) {
+      _recordException('推送并启动', error);
+    } finally {
+      if (mounted) setState(() => _deploying = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedTemplate = _selectedTemplate();
@@ -1010,7 +1345,18 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
             subtitle: '选模板生成配置，再推送到 OpenWrt 设备',
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          child: _WorkflowSteps(
+            activeStep: switch (_selectedTab) {
+              1 => 2,
+              2 => 4,
+              _ => 1,
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 22),
           child: Align(
@@ -1065,6 +1411,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                 onImportFromUrl: _importTemplateFromUrl,
                 onPreviewTemplate: _previewTemplate,
                 onImportConfig: _importGeneratedConfig,
+                onSaveAsProfile: _saveAsLocalProfile,
                 onCopyJson: _copyJson,
                 onFormatJson: _formatJson,
                 onClearJson: _clearJson,
@@ -1084,16 +1431,20 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                   enabled: !_deploying,
                   deploying: _deploying,
                   outcome: _outcome,
+                  presets: _presets,
+                  activePresetId: _activePresetId,
+                  autoBackup: _autoBackup,
+                  onAutoBackupChanged: (value) =>
+                      setState(() => _autoBackup = value),
+                  onSelectPreset: _selectPreset,
+                  onSavePreset: _savePreset,
+                  onDeletePreset: _deletePreset,
                   onSaveSettings: _saveDeploySettingsOnly,
                   onTestConnection: () => _runDeploy(
-                    label: '测试连接',
-                    action: (deployer) => deployer.checkConnection(),
+                    label: '连通性测试',
+                    action: (deployer) => deployer.testConnection(),
                   ),
-                  onPushAndStart: () => _runWithConfig(
-                    label: '推送并启动',
-                    action: (deployer, config) =>
-                        deployer.deployAndStart(config),
-                  ),
+                  onPushAndStart: _pushAndStartWithFeedback,
                   onPushConfig: () => _runWithConfig(
                     label: '推送配置',
                     action: (deployer, config) => deployer.pushConfig(config),
@@ -1135,6 +1486,8 @@ class _DeployOutcome {
     this.exitCode,
     required this.stdout,
     required this.stderr,
+    this.serviceState,
+    this.remoteLogs = '',
   });
 
   final String label;
@@ -1142,6 +1495,8 @@ class _DeployOutcome {
   final int? exitCode;
   final String stdout;
   final String stderr;
+  final OpenWrtServiceState? serviceState;
+  final String remoteLogs;
 }
 
 /// 模板草稿的策略组 / 路由规则编辑。
@@ -1167,6 +1522,90 @@ class _RouteDraftTab extends StatelessWidget {
           ),
         ),
         Expanded(child: RouteConfigEditor(controller: controller)),
+      ],
+    );
+  }
+}
+
+/// 模板与部署的四步工作流指示器。
+///
+/// 步骤与页签不是一一对应：「预览 JSON」包含在「模板生成」页内，
+/// 所以这里用 activeStep 单独表达当前所处阶段，而不是直接复用页签索引。
+class _WorkflowSteps extends StatelessWidget {
+  const _WorkflowSteps({required this.activeStep});
+
+  final int activeStep;
+
+  static const List<({int step, String label})> _steps = [
+    (step: 1, label: '模板与变量'),
+    (step: 2, label: '路由草稿编辑'),
+    (step: 3, label: '预览 JSON'),
+    (step: 4, label: '本地保存 / OpenWrt 部署'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final entry in _steps)
+          Builder(
+            builder: (context) {
+              final active = entry.step == activeStep;
+              final done = entry.step < activeStep;
+              final color = active
+                  ? mc.accent
+                  : done
+                      ? mc.signalUp
+                      : mc.inkMuted;
+              return Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: active ? mc.accentSoft : mc.surfaceRecessed,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: active ? mc.accent : mc.border,
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 18,
+                      height: 18,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: active ? mc.accent : Colors.transparent,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: color, width: 1),
+                      ),
+                      child: Text(
+                        '${entry.step}',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: active ? Colors.white : color,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      entry.label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        color: active ? mc.inkPrimary : mc.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
       ],
     );
   }
@@ -1670,6 +2109,7 @@ class _TemplateTab extends StatelessWidget {
     required this.onImportFromUrl,
     required this.onPreviewTemplate,
     required this.onImportConfig,
+    required this.onSaveAsProfile,
     required this.onCopyJson,
     required this.onFormatJson,
     required this.onClearJson,
@@ -1702,6 +2142,7 @@ class _TemplateTab extends StatelessWidget {
   final VoidCallback onImportFromUrl;
   final VoidCallback onPreviewTemplate;
   final VoidCallback onImportConfig;
+  final VoidCallback onSaveAsProfile;
   final VoidCallback onCopyJson;
   final VoidCallback onFormatJson;
   final VoidCallback onClearJson;
@@ -1946,21 +2387,27 @@ class _TemplateTab extends StatelessWidget {
                       hasContent: hasJson,
                     ),
                   const SizedBox(height: 12),
-                  Row(
+                  Text(
+                    '「保存为本地配置文件」可直接写入「订阅与配置」，'
+                    '并按需决定是否立即激活；之后仍可继续编辑 JSON。',
+                    style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.end,
                     children: [
-                      Expanded(
-                        child: Text(
-                          '导入为当前配置后，会写入「订阅与配置」并自动设为当前配置；'
-                          '之后仍可继续编辑 JSON。',
-                          style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
                       _ConsoleButton(
                         label: '导入为当前配置',
                         icon: Icons.playlist_add_check_circle_outlined,
-                        filled: true,
                         onPressed: hasJson ? onImportConfig : null,
+                      ),
+                      _ConsoleButton(
+                        label: '保存为本地配置文件',
+                        icon: Icons.save_alt_rounded,
+                        filled: true,
+                        onPressed: hasJson ? onSaveAsProfile : null,
                       ),
                     ],
                   ),
@@ -2401,6 +2848,13 @@ class _DeployTab extends StatelessWidget {
     required this.enabled,
     required this.deploying,
     required this.outcome,
+    required this.presets,
+    required this.activePresetId,
+    required this.autoBackup,
+    required this.onAutoBackupChanged,
+    required this.onSelectPreset,
+    required this.onSavePreset,
+    required this.onDeletePreset,
     required this.onSaveSettings,
     required this.onTestConnection,
     required this.onPushAndStart,
@@ -2421,6 +2875,13 @@ class _DeployTab extends StatelessWidget {
   final bool enabled;
   final bool deploying;
   final _DeployOutcome? outcome;
+  final List<OpenWrtDevicePreset> presets;
+  final String activePresetId;
+  final bool autoBackup;
+  final ValueChanged<bool> onAutoBackupChanged;
+  final ValueChanged<String> onSelectPreset;
+  final VoidCallback onSavePreset;
+  final ValueChanged<String> onDeletePreset;
   final VoidCallback onSaveSettings;
   final VoidCallback onTestConnection;
   final VoidCallback onPushAndStart;
@@ -2438,6 +2899,77 @@ class _DeployTab extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       children: [
+        _PanelCard(
+          header: const _CardHeading(
+            title: '设备预设',
+            description: '保存多台 OpenWrt 路由器的连接信息；切换预设会填回下方表单。',
+          ),
+          children: [
+            const SizedBox(height: 10),
+            if (presets.isEmpty)
+              Text(
+                '尚无设备预设，填写下方连接信息后可保存为预设。',
+                style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final preset in presets)
+                    ChoiceChip(
+                      label: Text(
+                        preset.name,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      selected: preset.id == activePresetId,
+                      onSelected: enabled
+                          ? (_) => onSelectPreset(preset.id)
+                          : null,
+                    ),
+                ],
+              ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _ConsoleButton(
+                  label: '保存为预设',
+                  icon: Icons.bookmark_add_outlined,
+                  onPressed: enabled ? onSavePreset : null,
+                ),
+                if (activePresetId.isNotEmpty)
+                  _ConsoleButton(
+                    label: '删除当前预设',
+                    icon: Icons.bookmark_remove_outlined,
+                    tone: mc.danger,
+                    onPressed:
+                        enabled ? () => onDeletePreset(activePresetId) : null,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: autoBackup,
+              onChanged: enabled
+                  ? (value) => onAutoBackupChanged(value ?? true)
+                  : null,
+              title: const Text(
+                '推送前自动备份路由器原配置',
+                style: TextStyle(fontSize: 12.5),
+              ),
+              subtitle: Text(
+                '关闭后 deployAndStart 会跳过 cp 备份步骤',
+                style: TextStyle(fontSize: 11, color: mc.inkMuted),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         _PanelCard(
           header: const _CardHeading(
             title: '连接设置',
@@ -2513,7 +3045,7 @@ class _DeployTab extends StatelessWidget {
                   onPressed: enabled ? onSaveSettings : null,
                 ),
                 _ConsoleButton(
-                  label: '测试连接',
+                  label: '连通性测试',
                   icon: Icons.link_outlined,
                   onPressed: enabled ? onTestConnection : null,
                 ),
@@ -2723,11 +3255,59 @@ class _ResultPanel extends StatelessWidget {
                   title: '错误输出',
                   text: outcome.stderr.isEmpty ? '（空）' : outcome.stderr,
                 ),
+                if (outcome.serviceState != null) ...[
+                  const SizedBox(height: 10),
+                  Divider(height: 1, thickness: 1, color: mc.border),
+                  const SizedBox(height: 10),
+                  _ServiceStateLine(state: outcome.serviceState!),
+                ],
+                if (outcome.remoteLogs.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Divider(height: 1, thickness: 1, color: mc.border),
+                  const SizedBox(height: 10),
+                  _LogBlock(
+                    title: '路由器内核日志（最近 20 行）',
+                    text: outcome.remoteLogs,
+                  ),
+                ],
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ServiceStateLine extends StatelessWidget {
+  const _ServiceStateLine({required this.state});
+
+  final OpenWrtServiceState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final (label, color) = switch (state) {
+      OpenWrtServiceState.running => ('运行中', mc.signalUp),
+      OpenWrtServiceState.stopped => ('已停止', mc.danger),
+      OpenWrtServiceState.unknown => ('未知', mc.inkSecondary),
+    };
+    return Row(
+      children: [
+        Text(
+          '服务状态',
+          style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+        ),
+      ],
     );
   }
 }

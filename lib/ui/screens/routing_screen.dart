@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/config/dns_route_builder.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/models/dns_route_options.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/dns_rule_editor_dialog.dart';
@@ -89,7 +90,9 @@ class _RoutingScreenState extends State<RoutingScreen>
     );
     if (rule == null) return;
     final rules = List<DnsRule>.from(_settings.dnsRules)..add(rule);
-    await _persist(_settings.copyWith(dnsRules: rules));
+    await _persist(
+      _withPresetRuleSets(_settings.copyWith(dnsRules: rules), rule.ruleSets),
+    );
   }
 
   Future<void> _editDnsRule(DnsRule rule) async {
@@ -101,7 +104,12 @@ class _RoutingScreenState extends State<RoutingScreen>
     final rules = [
       for (final r in _settings.dnsRules) r.id == rule.id ? updated : r,
     ];
-    await _persist(_settings.copyWith(dnsRules: rules));
+    await _persist(
+      _withPresetRuleSets(
+        _settings.copyWith(dnsRules: rules),
+        updated.ruleSets,
+      ),
+    );
   }
 
   Future<void> _toggleDnsRule(DnsRule rule, bool enabled) async {
@@ -152,7 +160,9 @@ class _RoutingScreenState extends State<RoutingScreen>
     );
     if (rule == null) return;
     final rules = List<RouteRule>.from(_settings.routeRules)..add(rule);
-    await _persist(_settings.copyWith(routeRules: rules));
+    await _persist(
+      _withPresetRuleSets(_settings.copyWith(routeRules: rules), rule.ruleSets),
+    );
   }
 
   Future<void> _editRouteRule(RouteRule rule) async {
@@ -164,7 +174,12 @@ class _RoutingScreenState extends State<RoutingScreen>
     final rules = [
       for (final r in _settings.routeRules) r.id == rule.id ? updated : r,
     ];
-    await _persist(_settings.copyWith(routeRules: rules));
+    await _persist(
+      _withPresetRuleSets(
+        _settings.copyWith(routeRules: rules),
+        updated.ruleSets,
+      ),
+    );
   }
 
   Future<void> _toggleRouteRule(RouteRule rule, bool enabled) async {
@@ -486,6 +501,45 @@ class _RoutingScreenState extends State<RoutingScreen>
     return tags.toList(growable: false);
   }
 
+  /// 规则集候选：已配置且启用的 tag + 官方 `.srs` 预设。
+  ///
+  /// 预设即使尚未添加到 `settings.routeRuleSets` 也展示出来；保存规则时
+  /// 由 [_withPresetRuleSets] 自动补上定义，避免写出悬空的 rule_set 引用。
+  List<String> get _availableRuleSets {
+    final tags = <String>{
+      for (final entry in _settings.routeRuleSets)
+        if (entry.enabled && entry.tag.trim().isNotEmpty) entry.tag.trim(),
+      for (final preset in kSingBoxRuleSetPresets) preset.tag,
+    };
+    return tags.toList(growable: false);
+  }
+
+  /// 规则引用了预设 tag 但设置里还没有定义时，自动补一条 `.srs` 条目。
+  AppSettings _withPresetRuleSets(
+    AppSettings settings,
+    Iterable<String> referenced,
+  ) {
+    final existing = <String>{
+      for (final entry in settings.routeRuleSets) entry.tag.trim(),
+    };
+    final additions = <RouteRuleSetEntry>[];
+    for (final tag in referenced) {
+      final normalized = tag.trim();
+      if (normalized.isEmpty || existing.contains(normalized)) continue;
+      final preset = findRuleSetPreset(normalized);
+      if (preset == null) continue;
+      additions.add(presetRuleSetEntry(preset));
+      existing.add(normalized);
+    }
+    if (additions.isEmpty) return settings;
+    return settings.copyWith(
+      routeRuleSets: <RouteRuleSetEntry>[
+        ...settings.routeRuleSets,
+        ...additions,
+      ],
+    );
+  }
+
   /// 出站候选：逻辑出口 proxy / direct + 当前配置里真实的出站 tag。
   List<String> get _availableOutbounds {
     final tags = <String>{
@@ -515,6 +569,7 @@ class _RoutingScreenState extends State<RoutingScreen>
         initial: initial,
         availableServers: servers,
         availableInbounds: const ['mixed-in', 'tun-in'],
+        availableRuleSets: _availableRuleSets,
       ),
     );
   }
@@ -531,6 +586,7 @@ class _RoutingScreenState extends State<RoutingScreen>
         availableOutbounds: _availableOutbounds,
         availableDnsServers: _availableDnsServers,
         availableInbounds: const ['mixed-in', 'tun-in'],
+        availableRuleSets: _availableRuleSets,
       ),
     );
   }

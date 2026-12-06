@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/engine/core_download_service.dart';
+import '../../core/models/app_settings.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
@@ -23,8 +24,11 @@ class CoreDownloadScreen extends StatefulWidget {
 
 class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
   late TextEditingController _repoCtrl;
+  late TextEditingController _mirrorCtrl;
+  late bool _viaProxy;
 
   InstalledCore? _installed;
+  bool _hasBackup = false;
   Map<CoreChannel, CoreRelease?> _latest = const {};
   CoreUpdateStatus _updateStatus = CoreUpdateStatus.unknown;
   CoreReleaseSource? _source;
@@ -45,17 +49,22 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
   @override
   void initState() {
     super.initState();
+    final settings = widget.controller.settings;
     _repoCtrl = TextEditingController(
-      text: widget.controller.settings.coreRepo.trim().isEmpty
+      text: settings.coreRepo.trim().isEmpty
           ? CoreDownloadService.defaultRepo
-          : widget.controller.settings.coreRepo.trim(),
+          : settings.coreRepo.trim(),
     );
+    _mirrorCtrl =
+        TextEditingController(text: settings.coreDownloadMirrorPrefix);
+    _viaProxy = settings.coreDownloadViaProxy;
     _refreshInstalled();
   }
 
   @override
   void dispose() {
     _repoCtrl.dispose();
+    _mirrorCtrl.dispose();
     super.dispose();
   }
 
@@ -67,11 +76,45 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
   Future<void> _refreshInstalled() async {
     final dir = await widget.controller.resolveManagedCoreDir();
     final installed = await widget.controller.coreDownloader.inspect(dir);
+    final hasBackup = widget.controller.coreDownloader.hasBackup(dir);
     if (!mounted) return;
-    setState(() => _installed = installed);
+    setState(() {
+      _installed = installed;
+      _hasBackup = hasBackup;
+    });
     if (installed != null) {
       await _checkUpdate(silent: true);
     }
+  }
+
+  /// 每次下载前把当前设置同步给下载器，避免页面打开后改设置不生效。
+  void _applyDownloadOptions() {
+    final settings = widget.controller.settings;
+    final downloader = widget.controller.coreDownloader;
+    downloader.mirrorPrefix = settings.coreDownloadMirrorPrefix;
+    downloader.viaProxy = settings.coreDownloadViaProxy;
+    downloader.proxyPort = settings.mixedPort;
+  }
+
+  Future<void> _updateDownloadOptions({
+    bool? viaProxy,
+    String? mirrorPrefix,
+  }) async {
+    final settings = widget.controller.settings;
+    final updated = settings.copyWith(
+      coreDownloadViaProxy: viaProxy ?? settings.coreDownloadViaProxy,
+      coreDownloadMirrorPrefix:
+          mirrorPrefix ?? settings.coreDownloadMirrorPrefix,
+    );
+    await widget.controller.updateSettings(updated);
+    if (!mounted) return;
+    setState(() {
+      _viaProxy = updated.coreDownloadViaProxy;
+      if (mirrorPrefix != null && _mirrorCtrl.text != mirrorPrefix) {
+        _mirrorCtrl.text = mirrorPrefix;
+      }
+    });
+    _applyDownloadOptions();
   }
 
   /// 检查是否有新版本。
@@ -140,7 +183,8 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
       final dir = await widget.controller.resolveManagedCoreDir();
       final downloader = widget.controller.coreDownloader;
       downloader.repo = _repo;
-      await downloader.download(
+      _applyDownloadOptions();
+      final receipt = await downloader.downloadWithReceipt(
         release: release,
         managedDir: dir,
         onProgress: (p) {
@@ -148,7 +192,13 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
         },
       );
       if (!mounted) return;
-      setState(() => _notice = '已安装 ${release.tag}');
+      final verifyText = receipt.verified
+          ? 'SHA256 校验通过'
+          : '未取得官方校验值（已记录本地摘要）';
+      setState(
+        () => _notice = '已安装 ${release.tag}，$verifyText\n'
+            'SHA256: ${receipt.sha256}',
+      );
       await _refreshInstalled();
     } catch (e) {
       if (!mounted) return;
@@ -160,6 +210,46 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
           _progress = null;
         });
       }
+    }
+  }
+
+  Future<void> _rollback() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('回滚到上一版本'),
+        content: const Text(
+          '将把托管目录里的备份核心恢复为正式二进制。\n\n'
+          '回滚完成后需要重启隧道才会生效。',
+          style: TextStyle(fontSize: 13, height: 1.6),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('回滚'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final dir = await widget.controller.resolveManagedCoreDir();
+      final restored =
+          await widget.controller.coreDownloader.rollback(dir);
+      if (!mounted) return;
+      if (restored == null) {
+        setState(() => _error = '未找到可回滚的备份核心');
+        return;
+      }
+      setState(() => _notice = '已回滚到上一版本核心，重启隧道后生效');
+      await _refreshInstalled();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '回滚失败：$e');
     }
   }
 
@@ -176,6 +266,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    if (AppSettings.isMobileHost) return _buildMobileReadOnly(context);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(22),
@@ -223,6 +314,8 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
             latest: _latest[CoreChannel.release],
             downloader: widget.controller.coreDownloader,
             onOpenFolder: _installed == null ? null : _showPath,
+            hasBackup: _hasBackup,
+            onRollback: _hasBackup ? _rollback : null,
           ),
           const SizedBox(height: 14),
           for (final channel in CoreChannel.values) ...[
@@ -241,6 +334,20 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
             if (channel != CoreChannel.values.last) const SizedBox(height: 12),
           ],
           const SizedBox(height: 14),
+          _DownloadOptionsCard(
+            viaProxy: _viaProxy,
+            proxyPort: widget.controller.settings.mixedPort,
+            mirrorController: _mirrorCtrl,
+            onViaProxyChanged: _downloading
+                ? null
+                : (value) => _updateDownloadOptions(viaProxy: value),
+            onApplyMirror: _downloading
+                ? null
+                : () => _updateDownloadOptions(
+                      mirrorPrefix: _mirrorCtrl.text.trim(),
+                    ),
+          ),
+          const SizedBox(height: 14),
           _SourceCard(
             controller: _repoCtrl,
             onSave: _downloading ? null : _saveRepo,
@@ -248,6 +355,66 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
               _repoCtrl.text = CoreDownloadService.defaultRepo;
               _saveRepo();
             },
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 移动端只读内核信息：内核随安装包（gomobile）分发，无法在应用内替换。
+  Widget _buildMobileReadOnly(BuildContext context) {
+    final mc = context.mc;
+    final status = widget.controller.engineStatus;
+    final version =
+        status.coreVersion.isEmpty ? '随应用打包' : status.coreVersion;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const MeridianPageHeader(
+            title: '核心管理',
+            subtitle: '移动端内核随安装包分发，仅展示只读版本信息',
+          ),
+          const SizedBox(height: 14),
+          MeridianCard(
+            radius: 12,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                MeridianSectionHeader(
+                  icon: Icons.memory_rounded,
+                  iconColor: mc.accent,
+                  title: '内置 sing-box 内核',
+                ),
+                const SizedBox(height: 12),
+                _MobileInfoLine(label: '驱动', value: status.driverName),
+                const SizedBox(height: 6),
+                _MobileInfoLine(label: 'sing-box', value: version),
+                const SizedBox(height: 6),
+                FutureBuilder<String>(
+                  future: widget.controller.mobileEngine.getDeviceAbi(),
+                  builder: (context, snapshot) => _MobileInfoLine(
+                    label: 'ABI',
+                    value: snapshot.data?.isNotEmpty == true
+                        ? snapshot.data!
+                        : '由原生端提供',
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const _MobileInfoLine(
+                  label: '编译特性',
+                  value:
+                      'with_clash_api · with_gvisor · with_quic · with_utls · with_wireguard',
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '下载、替换与回滚按钮在移动端不可用。',
+                  style: TextStyle(fontSize: 11, color: mc.inkMuted),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -371,6 +538,8 @@ class _InstalledCard extends StatelessWidget {
     required this.latest,
     required this.downloader,
     required this.onOpenFolder,
+    this.hasBackup = false,
+    this.onRollback,
   });
 
   final InstalledCore? installed;
@@ -378,6 +547,8 @@ class _InstalledCard extends StatelessWidget {
   final CoreRelease? latest;
   final CoreDownloadService downloader;
   final VoidCallback? onOpenFolder;
+  final bool hasBackup;
+  final VoidCallback? onRollback;
 
   @override
   Widget build(BuildContext context) {
@@ -479,6 +650,24 @@ class _InstalledCard extends StatelessWidget {
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: mc.warning,
+                    ),
+                  ),
+                ],
+                if (hasBackup && onRollback != null) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: onRollback,
+                      icon: const Icon(Icons.restore_rounded, size: 16),
+                      label: const Text(
+                        '回滚到上一版本',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(0, 32),
+                      ),
                     ),
                   ),
                 ],
@@ -666,6 +855,130 @@ class _ChannelCard extends StatelessWidget {
     final local = d.toLocal();
     return '${local.year}-${local.month.toString().padLeft(2, '0')}-'
         '${local.day.toString().padLeft(2, '0')}';
+  }
+}
+
+class _MobileInfoLine extends StatelessWidget {
+  const _MobileInfoLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 72,
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: MeridianTheme.mono(size: 11.5, color: mc.inkPrimary),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 下载选项：走本机代理 + GitHub 镜像加速前缀。
+class _DownloadOptionsCard extends StatelessWidget {
+  const _DownloadOptionsCard({
+    required this.viaProxy,
+    required this.proxyPort,
+    required this.mirrorController,
+    required this.onViaProxyChanged,
+    required this.onApplyMirror,
+  });
+
+  final bool viaProxy;
+  final int proxyPort;
+  final TextEditingController mirrorController;
+  final ValueChanged<bool>? onViaProxyChanged;
+  final VoidCallback? onApplyMirror;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return MeridianCard(
+      radius: 12,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MeridianSectionHeader(
+            icon: Icons.download_for_offline_outlined,
+            iconColor: mc.accent,
+            title: '下载选项',
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '通过当前代理下载',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: mc.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '经本机 Mixed 入站 127.0.0.1:$proxyPort 访问 GitHub',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.5,
+                        color: mc.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch.adaptive(
+                value: viaProxy,
+                activeTrackColor: mc.accent,
+                onChanged: onViaProxyChanged,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: mirrorController,
+            style: MeridianTheme.mono(size: 12.5),
+            decoration: const InputDecoration(
+              labelText: '自定义 GitHub 镜像加速前缀（可选）',
+              hintText: 'https://ghproxy.net/',
+              isDense: true,
+            ),
+            onSubmitted: (_) => onApplyMirror?.call(),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton(
+              onPressed: onApplyMirror,
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 32),
+              ),
+              child: const Text('应用镜像前缀'),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
