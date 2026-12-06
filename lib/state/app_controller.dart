@@ -741,15 +741,20 @@ class AppController extends ChangeNotifier {
     );
 
     _syncSubstoreSettings();
-    // 「开机自动启动」不再依赖 substoreEnabled：那个字段现在是运行时状态
-    // （服务是否在跑），应用刚起来时必然是 false。
-    if (_settings.substoreAutoStart) {
+    // Sub-Store 默认懒加载：应用启动不拉起服务，只有用户显式开启「应用启动
+    // 时自动启动」才在初始化末尾异步启动；其余情况由 SubStoreScreen 的
+    // 「启动服务」按钮按需拉起，避免常驻 Node 进程占用端口与内存。
+    // 移动端没有 Sub-Store 运行时，不尝试启动。
+    if (_settings.substoreAutoStart && !AppSettings.isMobileHost) {
       unawaited(_startSubstoreFromAutoStart());
     }
 
     _initialized = true;
     _sampleAppMemory();
     notifyListeners();
+
+    // 启动后的静默订阅刷新：不阻塞 UI 首帧，也不弹错误横幅。
+    unawaited(refreshDueSubscriptionsSilently());
   }
 
   /// 凭据为空或仍是旧常量时生成新值并落盘。
@@ -2406,6 +2411,89 @@ class AppController extends ChangeNotifier {
       await reloadTunnelIfRunning();
     }
     notifyListeners();
+  }
+
+  /// 更新单个远程订阅的自动更新策略（开关 / 间隔 / 启动时静默刷新）。
+  ///
+  /// 只改这一个配置并落盘；不触发内核重载——策略本身不影响运行配置。
+  Future<void> updateProfileAutoUpdate(
+    String profileId, {
+    bool? autoUpdateEnabled,
+    int? autoUpdateHours,
+    bool? updateOnStartup,
+  }) async {
+    final idx = _profiles.indexWhere((p) => p.id == profileId);
+    if (idx < 0) return;
+    final target = _profiles[idx];
+    if (target.kind != ProfileKind.subscription) return;
+    final updated = target.copyWith(
+      autoUpdateEnabled: autoUpdateEnabled,
+      autoUpdateHours: autoUpdateHours,
+      updateOnStartup: updateOnStartup,
+    );
+    if (updated.autoUpdateEnabled == target.autoUpdateEnabled &&
+        updated.autoUpdateHours == target.autoUpdateHours &&
+        updated.updateOnStartup == target.updateOnStartup) {
+      return;
+    }
+    await _replaceProfile(updated, silent: true);
+    notifyListeners();
+  }
+
+  /// 启动时静默刷新到期的远程订阅。
+  ///
+  /// 规则：`updateOnStartup == true` 的订阅每次启动都刷新；其余订阅仅在
+  /// 开启自动更新且距上次刷新已达到 [ProfileEntry.autoUpdateHours] 时刷新。
+  /// 全程不弹错误横幅、不切换活动配置、不触发内核重载——离线或订阅失效
+  /// 时只是这条订阅本轮没更新，不能影响应用启动与单元测试。
+  Future<void> refreshDueSubscriptionsSilently() async {
+    if (_profiles.isEmpty) return;
+    final now = DateTime.now();
+    final due = _profiles.where((profile) {
+      if (profile.kind != ProfileKind.subscription) return false;
+      if (profile.subscriptionUrl.trim().isEmpty) return false;
+      if (profile.updateOnStartup) return true;
+      if (!profile.autoUpdateEnabled) return false;
+      return now.difference(profile.updatedAt).inHours >=
+          profile.autoUpdateHours;
+    }).toList(growable: false);
+    if (due.isEmpty) return;
+
+    var refreshed = 0;
+    var activeRefreshed = false;
+    for (final target in due) {
+      try {
+        final result = await _fetcher.fetchFromUrl(target.subscriptionUrl);
+        final keepSelected = result.payload.nodes.any(
+          (node) => node.tag == target.selectedOutboundTag,
+        );
+        final updated = target.copyWith(
+          updatedAt: DateTime.now(),
+          nodes: result.payload.nodes,
+          rawSingBoxJson: result.payload.rawSingBoxJson,
+          selectedOutboundTag: keepSelected
+              ? target.selectedOutboundTag
+              : (result.payload.nodes.isNotEmpty
+                    ? result.payload.nodes.first.tag
+                    : 'direct'),
+          quota: result.quota ?? target.quota,
+        );
+        await _replaceProfile(updated, silent: true);
+        refreshed++;
+        if (target.id == _activeProfileId) activeRefreshed = true;
+      } catch (_) {
+        // 离线 / 订阅端错误一律静默：启动期不打扰用户。
+      }
+    }
+    if (refreshed > 0) {
+      // 活动配置的 raw JSON 可能带新的 DNS / 路由，必须重新对齐设置，
+      // 否则界面里的规则 tag 会指向旧订阅里的出站。
+      if (activeRefreshed) {
+        await _syncDnsRouteFromActiveProfile();
+      }
+      _pushAppLog('info', '已静默刷新 $refreshed 个到期订阅');
+      notifyListeners();
+    }
   }
 
   Future<void> saveCustomRawJson(String profileId, String rawJson) async {

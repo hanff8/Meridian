@@ -19,6 +19,34 @@ class FetchedSubscriptionResult {
   final int? updateIntervalHours;
 }
 
+/// 配额的可读派生值。
+///
+/// 放在解析层而不是 UI 层：剩余流量与到期状态的判定口径（7 天内即将到期）
+/// 需要和「订阅头解析」一起被测试，页面只负责呈现。
+extension SubscriptionQuotaInsights on SubscriptionQuota {
+  /// 剩余可用字节数；已超额时归零而不是返回负数。
+  int get remainingBytes {
+    final remaining = totalBytes - usedBytes;
+    return remaining < 0 ? 0 : remaining;
+  }
+
+  bool get hasTotal => totalBytes > 0;
+
+  /// 已过期（到期时间早于或等于当前时刻）。
+  bool get isExpired {
+    final expire = expireDate;
+    if (expire == null) return false;
+    return !expire.isAfter(DateTime.now());
+  }
+
+  /// 7 天内到期（不含已过期）。
+  bool get isExpiringSoon {
+    final expire = expireDate;
+    if (expire == null || isExpired) return false;
+    return expire.difference(DateTime.now()) <= const Duration(days: 7);
+  }
+}
+
 class SubscriptionFetcher {
   SubscriptionFetcher({http.Client? httpClient})
       : _client = httpClient ?? http.Client();

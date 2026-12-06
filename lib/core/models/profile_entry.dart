@@ -65,10 +65,11 @@ class SubscriptionQuota {
     int? total;
     int? expire;
     for (final part in headerValue.split(';')) {
-      final kv = part.trim().split('=');
-      if (kv.length != 2) continue;
-      final key = kv[0].trim().toLowerCase();
-      final val = int.tryParse(kv[1].trim());
+      final trimmed = part.trim();
+      final separator = trimmed.indexOf('=');
+      if (separator <= 0) continue;
+      final key = trimmed.substring(0, separator).trim().toLowerCase();
+      final val = _parseHeaderNumber(trimmed.substring(separator + 1));
       if (val == null) continue;
       switch (key) {
         case 'upload':
@@ -88,6 +89,24 @@ class SubscriptionQuota {
       totalBytes: total ?? 0,
       expireEpochSec: expire,
     );
+  }
+
+  /// 订阅头里的数值理论上都是整数，但部分机场会输出小数 / 科学计数法
+  /// （例如 `total=1.5e11`）并夹带空格或引号。按 int → double 顺序兜底，
+  /// 避免整条配额因一个字段格式不规范而丢失。
+  static int? _parseHeaderNumber(String raw) {
+    final cleaned = raw
+        .trim()
+        .replaceAll('"', '')
+        .replaceAll("'", '')
+        .replaceAll(',', '')
+        .trim();
+    if (cleaned.isEmpty) return null;
+    final asInt = int.tryParse(cleaned);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(cleaned);
+    if (asDouble == null || !asDouble.isFinite) return null;
+    return asDouble.round();
   }
 }
 

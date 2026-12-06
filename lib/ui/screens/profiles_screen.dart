@@ -1,18 +1,59 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/config/config_synthesizer.dart';
+import '../../core/models/app_settings.dart';
 import '../../core/models/profile_entry.dart';
 import '../../core/models/telemetry_snapshot.dart';
+import '../../core/parser/subscription_fetcher.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/json_code_viewer.dart';
 import '../widgets/meridian_components.dart';
 
+/// 剪贴板内容类型：决定「从剪贴板识别并填充」落到哪个导入入口。
+enum _ClipboardImportKind { none, subscriptionUrl, shareUri }
+
+const _shareUriPrefixes = <String>[
+  'vless://',
+  'vmess://',
+  'trojan://',
+  'ss://',
+  'hy2://',
+  'hysteria2://',
+  'tuic://',
+];
+
+_ClipboardImportKind _classifyClipboardText(String? text) {
+  final trimmed = text?.trim() ?? '';
+  if (trimmed.isEmpty) return _ClipboardImportKind.none;
+  final lower = trimmed.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://')) {
+    return _ClipboardImportKind.subscriptionUrl;
+  }
+  for (final prefix in _shareUriPrefixes) {
+    if (lower.startsWith(prefix)) return _ClipboardImportKind.shareUri;
+  }
+  return _ClipboardImportKind.none;
+}
+
 class ProfilesScreen extends StatefulWidget {
-  const ProfilesScreen({super.key, required this.controller});
+  const ProfilesScreen({
+    super.key,
+    required this.controller,
+    this.onScanQrRequested,
+  });
 
   final AppController controller;
+
+  /// 移动端「扫描二维码导入」的外挂入口。
+  ///
+  /// 当前版本不引入原生相机插件，默认弹出剪贴板识别引导；宿主以后接入
+  /// 扫码能力时可通过该回调替换，不需要改这个页面。
+  final VoidCallback? onScanQrRequested;
 
   @override
   State<ProfilesScreen> createState() => _ProfilesScreenState();
@@ -43,17 +84,53 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
     }
   }
 
-  Future<void> _showAddSubscriptionDialog() async {
-    final urlCtrl = TextEditingController();
+  Future<String?> _readClipboardText() async {
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = clip?.text?.trim();
+      return (text == null || text.isEmpty) ? null : text;
+    } catch (_) {
+      // 部分桌面/测试环境没有剪贴板通道：静默跳过，不影响手动输入。
+      return null;
+    }
+  }
+
+  /// 原始配置视图：原生 JSON 直接展示；纯分享链接订阅则给出节点摘要，
+  /// 避免「原始配置」页签在链接型订阅上是空白。
+  String _profileRawJson(ProfileEntry entry) {
+    if (entry.hasRawJson) return entry.rawSingBoxJson!;
+    return const JsonEncoder.withIndent('  ').convert({
+      'profile': {
+        'id': entry.id,
+        'name': entry.name,
+        'kind': entry.kind.id,
+        'subscriptionUrl': entry.subscriptionUrl,
+        'updatedAt': entry.updatedAt.toIso8601String(),
+      },
+      'nodes': entry.nodes.map((node) => node.toJson()).toList(),
+    });
+  }
+
+  Future<void> _showAddSubscriptionDialog({String? prefillUrl}) async {
+    final urlCtrl = TextEditingController(text: prefillUrl ?? '');
     final nameCtrl = TextEditingController();
     var submitting = false;
     String? errText;
 
+    final clipboardText = prefillUrl == null ? await _readClipboardText() : null;
+    final clipboardKind = _classifyClipboardText(clipboardText);
+    var clipboardHandled = false;
+
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final mc = ctx.mc;
+          final showClipboardHint =
+              !clipboardHandled &&
+              clipboardText != null &&
+              clipboardKind != _ClipboardImportKind.none;
           return AlertDialog(
             title: const Text('添加远程订阅', style: TextStyle(fontSize: 16)),
             content: SizedBox(
@@ -66,6 +143,25 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                     '支持 sing-box 原生 JSON 订阅、Base64 订阅及多协议节点列表 (VLESS / VMess / Trojan / SS / Hysteria2 / TUIC)',
                     style: TextStyle(fontSize: 12, color: mc.inkSecondary),
                   ),
+                  if (showClipboardHint) ...[
+                    const SizedBox(height: 12),
+                    _ClipboardHintBanner(
+                      kind: clipboardKind,
+                      preview: clipboardText,
+                      onTap: () {
+                        if (clipboardKind ==
+                            _ClipboardImportKind.subscriptionUrl) {
+                          urlCtrl.text = clipboardText;
+                          setModalState(() => clipboardHandled = true);
+                        } else {
+                          // 分享链接不是 HTTP 订阅：转到「导入链接 / JSON」，
+                          // 在那里可以直接解析成节点。
+                          Navigator.of(ctx).pop();
+                          _showImportContentDialog(initialContent: clipboardText);
+                        }
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   TextField(
                     controller: nameCtrl,
@@ -77,7 +173,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: urlCtrl,
-                    autofocus: true,
+                    autofocus: prefillUrl == null,
                     decoration: InputDecoration(
                       labelText: '订阅 URL',
                       hintText: 'https://example.com/api/v1/client/subscribe?token=...',
@@ -85,14 +181,33 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                         tooltip: '粘贴剪贴板',
                         icon: const Icon(Icons.content_paste_rounded, size: 17),
                         onPressed: () async {
-                          final clip = await Clipboard.getData('text/plain');
-                          if (clip?.text != null) {
-                            urlCtrl.text = clip!.text!.trim();
+                          final text = await _readClipboardText();
+                          if (text != null) {
+                            urlCtrl.text = text;
                           }
                         },
                       ),
                     ),
                   ),
+                  if (AppSettings.isMobileHost) ...[
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          final external = widget.onScanQrRequested;
+                          if (external != null) {
+                            external();
+                          } else {
+                            _showQrImportGuide();
+                          }
+                        },
+                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+                        label: const Text('扫描二维码导入'),
+                      ),
+                    ),
+                  ],
                   if (errText != null) ...[
                     const SizedBox(height: 10),
                     Text(
@@ -153,9 +268,71 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
     );
   }
 
-  Future<void> _showImportContentDialog() async {
+  /// 移动端扫码导入引导。
+  ///
+  /// 项目约束不允许引入相机插件，因此这里只负责把「扫出来的链接」通过
+  /// 剪贴板接回现有导入流程；宿主接入原生扫码后可直接替换回调。
+  Future<void> _showQrImportGuide() async {
+    final clipboardText = await _readClipboardText();
+    final kind = _classifyClipboardText(clipboardText);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final mc = ctx.mc;
+        return AlertDialog(
+          title: const Text('扫描二维码导入', style: TextStyle(fontSize: 16)),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '当前版本不内置相机扫码插件。请用系统相机扫码得到订阅链接或分享链接，'
+                  '复制后回到这里即可一键识别。',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.5,
+                    color: mc.inkSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (kind != _ClipboardImportKind.none)
+                  _ClipboardHintBanner(
+                    kind: kind,
+                    preview: clipboardText!,
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      if (kind == _ClipboardImportKind.subscriptionUrl) {
+                        _showAddSubscriptionDialog(prefillUrl: clipboardText);
+                      } else {
+                        _showImportContentDialog(initialContent: clipboardText);
+                      }
+                    },
+                  )
+                else
+                  Text(
+                    '剪贴板中暂未识别到 http(s) 订阅链接或分享链接。',
+                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _showImportContentDialog({String? initialContent}) async {
     final nameCtrl = TextEditingController();
-    final contentCtrl = TextEditingController();
+    final contentCtrl = TextEditingController(text: initialContent ?? '');
     String? errText;
 
     await showDialog<void>(
@@ -243,12 +420,141 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
     );
   }
 
+  Future<void> _showAutoUpdateDialog(ProfileEntry entry) async {
+    var enabled = entry.autoUpdateEnabled;
+    var hours = const [12, 24, 72].contains(entry.autoUpdateHours)
+        ? entry.autoUpdateHours
+        : 24;
+    var onStartup = entry.updateOnStartup;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final mc = ctx.mc;
+          return AlertDialog(
+            title: Text(
+              '自动更新 · ${entry.name}',
+              style: const TextStyle(fontSize: 16),
+            ),
+            content: SizedBox(
+              width: 430,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '到期后应用会静默刷新订阅节点与流量配额，不打断当前连接。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: mc.inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('自动更新', style: TextStyle(fontSize: 13)),
+                    subtitle: Text(
+                      '按固定间隔检查远程订阅',
+                      style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                    ),
+                    value: enabled,
+                    onChanged: (value) => setModalState(() => enabled = value),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '更新间隔',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: mc.inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final option in const [12, 24, 72])
+                        ChoiceChip(
+                          label: Text(
+                            '$option 小时',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          selected: hours == option,
+                          selectedColor: mc.accentSoft,
+                          side: BorderSide(
+                            color: hours == option
+                                ? mc.accent.withValues(alpha: 0.45)
+                                : mc.border,
+                          ),
+                          onSelected: enabled
+                              ? (_) => setModalState(() => hours = option)
+                              : null,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text(
+                      '应用启动时静默刷新',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                    subtitle: Text(
+                      '每次启动后台拉取一次，失败不提示',
+                      style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                    ),
+                    value: onStartup,
+                    onChanged: (value) =>
+                        setModalState(() => onStartup = value),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  await widget.controller.updateProfileAutoUpdate(
+                    entry.id,
+                    autoUpdateEnabled: enabled,
+                    autoUpdateHours: hours,
+                    updateOnStartup: onStartup,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: const Text('保存'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showConfigInspector({ProfileEntry? editableEntry}) async {
-    final initialJson = editableEntry?.hasRawJson == true
-        ? editableEntry!.rawSingBoxJson!
+    // 原始视图：原生 JSON 原样展示；链接型订阅退化为节点摘要。
+    final rawJson = editableEntry != null
+        ? _profileRawJson(editableEntry)
         : widget.controller.buildActiveConfigJson();
-    final editorCtrl = JsonSyntaxEditingController(text: initialJson);
+    // 运行时视图：必须走唯一合成入口，包含客户端注入的 Clash API / DNS /
+    // 路由覆写，才是内核真正会加载的内容。
+    final compiledJson = editableEntry != null
+        ? ConfigSynthesizer.synthesize(
+            profile: editableEntry,
+            settings: widget.controller.effectiveSettings,
+          )
+        : rawJson;
+    final editorCtrl = JsonSyntaxEditingController(text: rawJson);
     // 只读检视默认进入折叠预览；可编辑的原生 JSON 默认仍是编辑模式。
+    var showCompiled = false;
     var foldPreview = editableEntry == null;
     String? checkStatus;
     bool checkOk = true;
@@ -272,7 +578,11 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                   tooltip: '复制完整 JSON',
                   icon: const Icon(Icons.copy_rounded, size: 17),
                   onPressed: () {
-                    Clipboard.setData(ClipboardData(text: editorCtrl.text));
+                    Clipboard.setData(
+                      ClipboardData(
+                        text: showCompiled ? compiledJson : editorCtrl.text,
+                      ),
+                    );
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('已复制 JSON 到剪贴板')),
                     );
@@ -292,22 +602,64 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                       runSpacing: 6,
                       children: [
                         _InspectorModeButton(
-                          label: '折叠预览',
-                          icon: Icons.unfold_more_rounded,
-                          selected: foldPreview,
-                          onTap: () => setModalState(() => foldPreview = true),
+                          label: '原始订阅配置',
+                          icon: Icons.description_outlined,
+                          selected: !showCompiled,
+                          onTap: () =>
+                              setModalState(() => showCompiled = false),
                         ),
                         _InspectorModeButton(
-                          label: '编辑模式',
-                          icon: Icons.edit_note_rounded,
-                          selected: !foldPreview,
-                          onTap: () => setModalState(() => foldPreview = false),
+                          label: '运行时最终生效配置',
+                          icon: Icons.bolt_rounded,
+                          selected: showCompiled,
+                          onTap: () => setModalState(() {
+                            showCompiled = true;
+                            checkStatus = null;
+                          }),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    if (!showCompiled)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          _InspectorModeButton(
+                            label: '折叠预览',
+                            icon: Icons.unfold_more_rounded,
+                            selected: foldPreview,
+                            onTap: () =>
+                                setModalState(() => foldPreview = true),
+                          ),
+                          _InspectorModeButton(
+                            label: '编辑模式',
+                            icon: Icons.edit_note_rounded,
+                            selected: !foldPreview,
+                            onTap: () =>
+                                setModalState(() => foldPreview = false),
+                          ),
+                        ],
+                      ),
                     const SizedBox(height: 10),
                   ],
-                  if (foldPreview)
+                  if (showCompiled)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '由当前设置合成，已注入 Clash API、DNS 与路由覆写；只读。',
+                          style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                        ),
+                        const SizedBox(height: 6),
+                        JsonCodeViewer(
+                          json: compiledJson,
+                          maxHeight: 420,
+                          showCopy: true,
+                        ),
+                      ],
+                    )
+                  else if (foldPreview)
                     JsonCodeViewer(
                       json: editorCtrl.text,
                       maxHeight: 420,
@@ -340,7 +692,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                 onPressed: () async {
                   try {
                     final msg = await widget.controller.validateConfigJson(
-                      editorCtrl.text,
+                      showCompiled ? compiledJson : editorCtrl.text,
                     );
                     setModalState(() {
                       checkOk = true;
@@ -356,7 +708,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                 icon: const Icon(Icons.verified_outlined, size: 16),
                 label: const Text('核心语法校验'),
               ),
-              if (editableEntry != null)
+              if (editableEntry != null && !showCompiled)
                 FilledButton(
                   onPressed: () async {
                     try {
@@ -436,6 +788,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                   onRefresh: () => _refreshOne(entry),
                   onInspect: () =>
                       _showConfigInspector(editableEntry: entry),
+                  onAutoUpdate: () => _showAutoUpdateDialog(entry),
                   onDelete: () => ctrl.deleteProfile(entry.id),
                 );
               },
@@ -546,6 +899,7 @@ class _ProfileCard extends StatelessWidget {
     required this.onActivate,
     required this.onRefresh,
     required this.onInspect,
+    required this.onAutoUpdate,
     required this.onDelete,
   });
 
@@ -557,6 +911,7 @@ class _ProfileCard extends StatelessWidget {
   final VoidCallback onActivate;
   final VoidCallback onRefresh;
   final VoidCallback onInspect;
+  final VoidCallback onAutoUpdate;
   final VoidCallback onDelete;
 
   @override
@@ -630,6 +985,9 @@ class _ProfileCard extends StatelessWidget {
                 '更新时间: $updatedLabel',
                 style: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
               ),
+              if (entry.kind == ProfileKind.subscription &&
+                  entry.subscriptionUrl.isNotEmpty)
+                _AutoUpdateChip(entry: entry, onTap: onAutoUpdate),
               if (entry.subscriptionUrl.isNotEmpty)
                 Text(
                   entry.subscriptionUrl,
@@ -639,42 +997,41 @@ class _ProfileCard extends StatelessWidget {
                 ),
             ],
           ),
-          if (quota != null && quota.totalBytes > 0) ...[
+          if (quota != null && (quota.hasTotal || quota.expireDate != null)) ...[
             const SizedBox(height: 10),
-            _QuotaBar(quota: quota),
-            const SizedBox(height: 7),
-            Row(
+            if (quota.hasTotal) ...[
+              _QuotaBar(quota: quota),
+              const SizedBox(height: 7),
+            ],
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Flexible(
-                  child: Text(
-                    '已用 ${formatBytes(quota.usedBytes)} / 总计 ${formatBytes(quota.totalBytes)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                if (quota.hasTotal)
+                  Text(
+                    '已用 ${formatBytes(quota.usedBytes)} / 总计 '
+                    '${formatBytes(quota.totalBytes)} · 剩余 '
+                    '${formatBytes(quota.remainingBytes)}',
                     style: MeridianTheme.mono(
                       size: 11.5,
                       color: mc.inkSecondary,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                MeridianPill(
-                  text: '${(quota.usageRatio * 100).toStringAsFixed(0)}%',
-                  fg: quota.usageRatio > 0.85 ? mc.warning : mc.accent,
-                  bg: quota.usageRatio > 0.85 ? mc.warningSoft : mc.accentSoft,
-                  borderColor: (quota.usageRatio > 0.85
-                          ? mc.warning
-                          : mc.accent)
-                      .withValues(alpha: 0.3),
-                ),
-                const Spacer(),
-                if (quota.expireDate != null) ...[
-                  Icon(Icons.event_rounded, size: 13, color: mc.inkMuted),
-                  const SizedBox(width: 4),
-                  Text(
-                    '到期 ${DateFormat('yyyy-MM-dd').format(quota.expireDate!)}',
-                    style: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
+                if (quota.hasTotal)
+                  MeridianPill(
+                    text: '${(quota.usageRatio * 100).toStringAsFixed(0)}%',
+                    fg: quota.usageRatio > 0.85 ? mc.warning : mc.accent,
+                    bg: quota.usageRatio > 0.85
+                        ? mc.warningSoft
+                        : mc.accentSoft,
+                    borderColor: (quota.usageRatio > 0.85
+                            ? mc.warning
+                            : mc.accent)
+                        .withValues(alpha: 0.3),
                   ),
-                ],
+                if (quota.expireDate != null)
+                  _QuotaExpiryLabel(quota: quota),
               ],
             ),
           ],
@@ -749,6 +1106,187 @@ class _QuotaBar extends StatelessWidget {
         backgroundColor: mc.surfaceRecessed,
         valueColor: AlwaysStoppedAnimation<Color>(
           over ? mc.warning : mc.accent,
+        ),
+      ),
+    );
+  }
+}
+
+/// 到期状态标签：7 天内即将到期用警示色，已过期用危险色。
+class _QuotaExpiryLabel extends StatelessWidget {
+  const _QuotaExpiryLabel({required this.quota});
+
+  final SubscriptionQuota quota;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final expired = quota.isExpired;
+    final soon = quota.isExpiringSoon;
+    final color = expired
+        ? mc.danger
+        : soon
+        ? mc.warning
+        : mc.inkMuted;
+    final label = expired
+        ? '已过期'
+        : soon
+        ? '即将到期'
+        : '到期';
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          expired ? Icons.event_busy_rounded : Icons.event_rounded,
+          size: 13,
+          color: color,
+        ),
+        const SizedBox(width: 4),
+        Text(
+          '$label ${DateFormat('yyyy-MM-dd').format(quota.expireDate!)}',
+          style: MeridianTheme.mono(
+            size: 11.5,
+            color: color,
+            weight: (expired || soon) ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 卡片上的自动更新摘要：点击打开策略配置。
+class _AutoUpdateChip extends StatefulWidget {
+  const _AutoUpdateChip({required this.entry, required this.onTap});
+
+  final ProfileEntry entry;
+  final VoidCallback onTap;
+
+  @override
+  State<_AutoUpdateChip> createState() => _AutoUpdateChipState();
+}
+
+class _AutoUpdateChipState extends State<_AutoUpdateChip> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final enabled = widget.entry.autoUpdateEnabled;
+    final startup = widget.entry.updateOnStartup;
+    final label = startup
+        ? '启动时刷新'
+        : enabled
+        ? '每 ${widget.entry.autoUpdateHours} 小时'
+        : '自动更新关闭';
+    final tint = (enabled || startup) ? mc.accent : mc.inkMuted;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: _hovered ? mc.surfaceHover : mc.surfaceRecessed,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: _hovered ? mc.borderStrong : mc.borderSubtle,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.update_rounded, size: 13, color: tint),
+              const SizedBox(width: 4),
+              Text(
+                '自动更新 · $label',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: tint,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 剪贴板识别提示条：一键把检测到的订阅 URL / 分享链接带入导入流程。
+class _ClipboardHintBanner extends StatelessWidget {
+  const _ClipboardHintBanner({
+    required this.kind,
+    required this.preview,
+    required this.onTap,
+  });
+
+  final _ClipboardImportKind kind;
+  final String preview;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final isShare = kind == _ClipboardImportKind.shareUri;
+    final compactPreview = preview.replaceAll('\n', ' ').trim();
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: mc.accentSoft,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: mc.accent.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                isShare
+                    ? Icons.link_rounded
+                    : Icons.content_paste_go_rounded,
+                size: 18,
+                color: mc.accent,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isShare
+                          ? '从剪贴板识别到分享链接 · 一键导入'
+                          : '从剪贴板识别并填充',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: mc.accent,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      compactPreview,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MeridianTheme.mono(
+                        size: 11,
+                        color: mc.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.arrow_forward_rounded, size: 16, color: mc.accent),
+            ],
+          ),
         ),
       ),
     );

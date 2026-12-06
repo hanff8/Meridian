@@ -28,6 +28,34 @@ class SubStoreScreen extends StatefulWidget {
 
 enum _SubStoreMenuAction { restart, stop, settings, viewLogs }
 
+/// 官方 WebView2 Runtime 下载页。
+const webView2DownloadUrl =
+    'https://developer.microsoft.com/microsoft-edge/webview2/';
+
+/// 判断 webview_windows 的异常是否因为系统缺少 WebView2 Runtime。
+///
+/// 插件在 Runtime 缺失时抛出的错误码/文案随版本变化（`WebView2 runtime not
+/// found`、`0x80070002` 等），因此按关键字识别；普通渲染错误仍走重试路径。
+bool isWebView2RuntimeMissingError(Object error) {
+  final buffer = StringBuffer('$error');
+  if (error is PlatformException) {
+    buffer
+      ..write(' ')
+      ..write(error.code)
+      ..write(' ')
+      ..write(error.message ?? '');
+  }
+  final text = buffer.toString().toLowerCase();
+  final mentionsWebView2 = text.contains('webview2') || text.contains('webview 2');
+  if (!mentionsWebView2) return false;
+  return text.contains('not installed') ||
+      text.contains('not found') ||
+      text.contains('missing') ||
+      text.contains('unavailable') ||
+      text.contains('runtime is not') ||
+      text.contains('0x8007');
+}
+
 class _SubStoreScreenState extends State<SubStoreScreen> {
   SubStoreService get _service => widget.controller.substore;
 
@@ -43,6 +71,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
   WebviewController? _webview;
   bool _webviewInitialized = false;
   bool _webviewEnvironmentReady = false;
+  bool _webviewMissingRuntime = false;
   String? _webviewError;
   String? _loadedUrl;
 
@@ -113,6 +142,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
         _webview = null;
         setState(() {
           _webviewInitialized = false;
+          _webviewMissingRuntime = false;
           _loadedUrl = null;
         });
         try {
@@ -123,7 +153,10 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
   }
 
   Future<void> _createWebview(String url) async {
-    setState(() => _webviewError = null);
+    setState(() {
+      _webviewError = null;
+      _webviewMissingRuntime = false;
+    });
     try {
       if (!Platform.isWindows) {
         if (!mounted) return;
@@ -133,10 +166,33 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
       if (!_webviewEnvironmentReady) {
         try {
           await WebviewController.initializeEnvironment();
-        } on PlatformException catch (_) {
-          // 环境已初始化时会抛异常，忽略即可。
-        } catch (_) {}
+        } on PlatformException catch (e) {
+          // 环境已初始化时会抛异常，忽略即可；但 WebView2 Runtime 缺失必须
+          // 走降级引导，不能吞掉。
+          if (isWebView2RuntimeMissingError(e)) {
+            if (!mounted) return;
+            setState(() => _webviewMissingRuntime = true);
+            return;
+          }
+        } catch (e) {
+          if (isWebView2RuntimeMissingError(e)) {
+            if (!mounted) return;
+            setState(() => _webviewMissingRuntime = true);
+            return;
+          }
+        }
         _webviewEnvironmentReady = true;
+      }
+      // getWebViewVersion 在 Runtime 未安装时返回 null；插件通道不可用时
+      // 抛异常，同样视为不可用并给出降级引导。
+      String? runtimeVersion;
+      try {
+        runtimeVersion = await WebviewController.getWebViewVersion();
+      } catch (_) {}
+      if (runtimeVersion == null) {
+        if (!mounted) return;
+        setState(() => _webviewMissingRuntime = true);
+        return;
       }
       final wv = WebviewController();
       await wv.initialize();
@@ -153,6 +209,10 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
       });
     } catch (e) {
       if (!mounted) return;
+      if (isWebView2RuntimeMissingError(e)) {
+        setState(() => _webviewMissingRuntime = true);
+        return;
+      }
       setState(() => _webviewError = '初始化内嵌浏览器失败：$e');
     }
   }
@@ -218,6 +278,189 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
     if (!ready) return;
     await widget.controller.startSubstore();
   });
+
+  /// 把 Sub-Store 产出的订阅链接一键导入「订阅与配置」。
+  ///
+  /// 优先读取剪贴板里的 http(s) 链接并预填，用户确认名称后直接调用
+  /// [AppController.importSubscriptionUrl]；导入会落盘并通知监听者，
+  /// 侧边栏的配置计数徽章随 `profiles.length` 立即刷新。
+  Future<void> _showImportToMeridianDialog() async {
+    String? clipboardText;
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      clipboardText = clip?.text?.trim();
+    } catch (_) {}
+    String? clipboardUrl;
+    if (clipboardText != null &&
+        (clipboardText.startsWith('http://') ||
+            clipboardText.startsWith('https://'))) {
+      clipboardUrl = clipboardText;
+    }
+
+    final urlCtrl = TextEditingController(text: clipboardUrl ?? '');
+    final nameCtrl = TextEditingController();
+    var submitting = false;
+    String? errText;
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final mc = ctx.mc;
+          return AlertDialog(
+            title: const Text(
+              '导入当前订阅链接到 Meridian',
+              style: TextStyle(fontSize: 16),
+            ),
+            content: SizedBox(
+              width: 460,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '把 Sub-Store 生成的订阅输出链接粘贴到这里，导入后会出现在'
+                    '「订阅与配置」，并立即成为活动配置。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: mc.inkSecondary,
+                    ),
+                  ),
+                  if (clipboardUrl != null) ...[
+                    const SizedBox(height: 10),
+                    MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: () {
+                          urlCtrl.text = clipboardUrl!;
+                          setModalState(() {});
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: mc.accentSoft,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                              color: mc.accent.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.content_paste_go_rounded,
+                                size: 17,
+                                color: mc.accent,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '使用剪贴板中的订阅链接',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: mc.accent,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '配置名称 (可选)',
+                      hintText: '例如：Sub-Store 自动合并',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: urlCtrl,
+                    autofocus: clipboardUrl == null,
+                    decoration: const InputDecoration(
+                      labelText: 'Sub-Store 订阅链接',
+                      hintText: 'http://127.0.0.1:3001/download/...',
+                    ),
+                  ),
+                  if (errText != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      errText!,
+                      style: TextStyle(fontSize: 12, color: mc.danger),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('取消'),
+              ),
+              FilledButton.icon(
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        final url = urlCtrl.text.trim();
+                        if (!url.startsWith('http://') &&
+                            !url.startsWith('https://')) {
+                          setModalState(() => errText = '请输入 http(s) 订阅链接');
+                          return;
+                        }
+                        setModalState(() {
+                          submitting = true;
+                          errText = null;
+                        });
+                        try {
+                          final entry = await widget.controller
+                              .importSubscriptionUrl(
+                                url: url,
+                                customName: nameCtrl.text,
+                              );
+                          if (!ctx.mounted) return;
+                          Navigator.of(ctx).pop();
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                '已导入「${entry.name}」· 当前共 '
+                                '${widget.controller.profiles.length} 个配置',
+                              ),
+                            ),
+                          );
+                        } catch (e) {
+                          setModalState(() {
+                            submitting = false;
+                            errText = '$e'.replaceFirst('Exception: ', '');
+                          });
+                        }
+                      },
+                icon: submitting
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.playlist_add_rounded, size: 17),
+                label: const Text('导入到订阅与配置'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 
   Future<void> _openInBrowser() async {
     final url = _service.frontendUrl;
@@ -335,6 +578,11 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
           selectedIndex: _activeTab,
           showLogAlertDot: hasIssue,
           onSelect: _switchTab,
+        ),
+        _CompactIconAction(
+          icon: Icons.playlist_add_rounded,
+          tooltip: '导入当前订阅链接到 Meridian',
+          onPressed: _showImportToMeridianDialog,
         ),
         if (running) ...[
           if (_activeTab == 0)
@@ -544,7 +792,22 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
 
   Widget _buildWebviewPanel(MeridianColors mc) {
     Widget child;
-    if (_webviewError != null) {
+    if (_webviewMissingRuntime) {
+      child = WebView2FallbackCard(
+        workspaceUrl: _service.frontendUrl,
+        onOpenInBrowser: _openInBrowser,
+        onRetry: () {
+          setState(() {
+            _webviewMissingRuntime = false;
+            _webviewError = null;
+            _webview = null;
+            _webviewInitialized = false;
+            _loadedUrl = null;
+          });
+          _syncWebview();
+        },
+      );
+    } else if (_webviewError != null) {
       child = MeridianEmptyState(
         icon: Icons.error_outline_rounded,
         tone: mc.danger,
@@ -963,6 +1226,104 @@ class _TabPillState extends State<_TabPill> {
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// WebView2 Runtime 缺失时的降级引导卡片。
+///
+/// 公开类型便于在 widget 测试里直接渲染，验证下载指引、复制按钮与
+/// 「使用系统默认浏览器打开工作台」入口。
+class WebView2FallbackCard extends StatelessWidget {
+  const WebView2FallbackCard({
+    super.key,
+    required this.workspaceUrl,
+    this.onOpenInBrowser,
+    this.onRetry,
+  });
+
+  final String workspaceUrl;
+  final VoidCallback? onOpenInBrowser;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return MeridianCard(
+      radius: 12,
+      padding: EdgeInsets.zero,
+      child: MeridianEmptyState(
+        icon: Icons.web_asset_off_rounded,
+        tone: mc.warning,
+        title: '缺少 Microsoft Edge WebView2 Runtime',
+        subtitle:
+            '内嵌工作台依赖 Microsoft Edge WebView2 Runtime。系统未安装或初始化'
+            '失败时，内嵌面板无法显示。\n当前本地工作台地址：$workspaceUrl',
+        action: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+              decoration: BoxDecoration(
+                color: mc.surfaceRecessed,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: mc.borderSubtle),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: SelectableText(
+                      webView2DownloadUrl,
+                      maxLines: 1,
+                      style: MeridianTheme.mono(
+                        size: 11.5,
+                        color: mc.inkSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: '复制 WebView2 下载地址',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 15,
+                    color: mc.accent,
+                    onPressed: () {
+                      Clipboard.setData(
+                        const ClipboardData(text: webView2DownloadUrl),
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('已复制 WebView2 官方下载地址')),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_rounded),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                _ToolButton(
+                  label: '使用系统默认浏览器打开工作台',
+                  icon: Icons.open_in_new_rounded,
+                  filled: true,
+                  onPressed: onOpenInBrowser,
+                ),
+                if (onRetry != null)
+                  _ToolButton(
+                    label: '重新检测',
+                    icon: Icons.refresh_rounded,
+                    onPressed: onRetry,
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );
