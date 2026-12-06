@@ -1,7 +1,7 @@
-#define MyAppName "Merdian"
+#define MyAppName "Meridian"
 #define MyAppVersion "1.0.0"
-#define MyAppPublisher "Merdian"
-#define MyAppExeName "Merdian.exe"
+#define MyAppPublisher "Meridian"
+#define MyAppExeName "Meridian.exe"
 #ifndef SourceDir
   #define SourceDir "..\..\build\windows\x64\runner\Release"
 #endif
@@ -15,7 +15,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\..\build\windows\installer
-OutputBaseFilename=Merdian-setup
+OutputBaseFilename=Meridian-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -36,4 +36,4 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch Merdian"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch Meridian"; Flags: nowait postinstall skipifsilent

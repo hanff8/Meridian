@@ -106,7 +106,7 @@ class BoxVpnService : VpnService() {
             ACTION_START -> {
                 val cfg = intent.getStringExtra(EXTRA_CONFIG) ?: return START_NOT_STICKY
                 val workDir = intent.getStringExtra(EXTRA_WORKDIR) ?: filesDir.absolutePath
-                startForeground(NOTIFICATION_ID, buildNotification("Merdian 隧道运行中"))
+                startForeground(NOTIFICATION_ID, buildNotification("Meridian 隧道运行中"))
                 startTunnelInternal(cfg, workDir)
                 return START_STICKY
             }
@@ -121,7 +121,7 @@ class BoxVpnService : VpnService() {
 
             // Exclude our own app from VPN capture so sing-box outbound sockets bypass TUN loop
             val builder = Builder()
-                .setSession("Merdian")
+                .setSession("Meridian")
                 .setMtu(9000)
                 .addAddress("172.19.0.1", 30)
                 .addAddress("fdfe:dcba:9876::1", 126)
@@ -233,7 +233,7 @@ class BoxVpnService : VpnService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Merdian VPN 服务",
+                "Meridian VPN 服务",
                 NotificationManager.IMPORTANCE_LOW
             )
             manager.createNotificationChannel(channel)
@@ -254,7 +254,7 @@ class BoxVpnService : VpnService() {
         }
 
         return builder
-            .setContentTitle("Merdian")
+            .setContentTitle("Meridian")
             .setContentText(contentText)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentIntent(pendingIntent)

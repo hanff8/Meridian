@@ -10,7 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"dev.merdian.singbox/core/bridge"
+	"dev.meridian.singbox/core/bridge"
 )
 
 func main() {

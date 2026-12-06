@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*"
-           Name="Merdian"
+           Name="Meridian"
            Language="1033"
            Version="1.0.0"
-           Manufacturer="Merdian"
+           Manufacturer="Meridian"
            UpgradeCode="B5F6C0DE-9E6F-4B2A-8F77-6A0E4C7D2B11">
     <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Merdian is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Meridian is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
-    <Feature Id="ProductFeature" Title="Merdian" Level="1">
+    <Feature Id="ProductFeature" Title="Meridian" Level="1">
       <ComponentGroupRef Id="ProductComponents" />
       <ComponentRef Id="ApplicationShortcut" />
       <ComponentRef Id="DesktopShortcut" />
@@ -18,32 +18,32 @@
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="INSTALLFOLDER" Name="Merdian" />
+        <Directory Id="INSTALLFOLDER" Name="Meridian" />
       </Directory>
       <Directory Id="ProgramMenuFolder">
-        <Directory Id="ApplicationProgramsFolder" Name="Merdian" />
+        <Directory Id="ApplicationProgramsFolder" Name="Meridian" />
       </Directory>
       <Directory Id="DesktopFolder" />
     </Directory>
 
     <DirectoryRef Id="ApplicationProgramsFolder">
       <Component Id="ApplicationShortcut" Guid="C1E4A7D2-3B8E-4D6A-9C11-1F2E5B7A9D33">
-        <Shortcut Id="StartMenuMerdian"
-                  Name="Merdian"
-                  Target="[INSTALLFOLDER]Merdian.exe"
+        <Shortcut Id="StartMenuMeridian"
+                  Name="Meridian"
+                  Target="[INSTALLFOLDER]Meridian.exe"
                   WorkingDirectory="INSTALLFOLDER" />
         <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
-        <RegistryValue Root="HKCU" Key="Software\Merdian" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\Meridian" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
 
     <DirectoryRef Id="DesktopFolder">
       <Component Id="DesktopShortcut" Guid="D2F5B8E3-4C9F-4E7B-8D22-2A3F6C8BAE44">
-        <Shortcut Id="DesktopMerdian"
-                  Name="Merdian"
-                  Target="[INSTALLFOLDER]Merdian.exe"
+        <Shortcut Id="DesktopMeridian"
+                  Name="Meridian"
+                  Target="[INSTALLFOLDER]Meridian.exe"
                   WorkingDirectory="INSTALLFOLDER" />
-        <RegistryValue Root="HKCU" Key="Software\Merdian" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\Meridian" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
   </Product>

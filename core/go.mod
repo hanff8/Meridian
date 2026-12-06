@@ -1,4 +1,4 @@
-module dev.merdian.singbox/core
+module dev.meridian.singbox/core
 
 go 1.27.3
 

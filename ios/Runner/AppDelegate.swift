@@ -127,14 +127,14 @@ import UIKit
       let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol)
         ?? NETunnelProviderProtocol()
       proto.providerBundleIdentifier = self.tunnelBundleId
-      proto.serverAddress = "Merdian sing-box"
+      proto.serverAddress = "Meridian sing-box"
       proto.providerConfiguration = [
         "config": config,
         "workDir": workDir
       ]
 
       manager.protocolConfiguration = proto
-      manager.localizedDescription = "Merdian"
+      manager.localizedDescription = "Meridian"
       manager.isEnabled = true
 
       manager.saveToPreferences { saveError in
