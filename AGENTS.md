@@ -268,10 +268,13 @@ native/                                各平台生成的核心动态库与 macO
 
 - `AppController` 是全局状态的单一事实源：设置、订阅、活动配置、内核状态、流量/连接/日志、`StorageService` 实例都在这里。
 - **页面不要直接 `StorageService()`**。必须用 `controller.storage`，否则会丢掉测试注入的 `overrideBaseDir`，读写宿主机真实用户目录。`TemplateDeployScreen` 已按这个方式实现。
-- 持久化文件位于应用数据目录（macOS `~/Library/Application Support/dev.meridian.singbox`、Windows `%APPDATA%\dev.meridian.singbox`、Linux `$XDG_DATA_HOME/dev.meridian.singbox`、移动端由原生 `getDataDir` 提供）：`settings.json`、`profiles.json`、`active_profile.txt`、`templates.json`、`template_variables.json`、`deploy_settings.json`，运行目录为 `<base>/runtime`。
+- 持久化文件位于应用数据目录（macOS `~/Library/Application Support/dev.meridian.singbox`、Windows `%APPDATA%\dev.meridian.singbox`、Linux `$XDG_DATA_HOME/dev.meridian.singbox`、移动端由原生 `getDataDir` 提供）：`settings.json`、`profiles.json`、`active_profile.txt`、`templates.json`、`template_variables.json`、`deploy_settings.json`、`system_proxy_journal.json`，运行目录为 `<base>/runtime`。
 - 写 JSON 用「临时文件 + rename」的原子写法（`*.tmp`），新增持久化文件时沿用。
 - 落盘失败不再向上抛：`StorageService` 的目录创建与所有 `save*` 只记录 `lastWriteError`（受管环境/杀软会拦截未签名程序写 `%APPDATA%`）。`main` 用 try/catch 兜住 `initialize`，异常时仍 `runApp` 并在主界面顶部显示可关闭的启动告警条，避免白屏。
 - 会缓存表单或预览的 `StatefulWidget`（路由、模板部署、设置等）要在 `initState` 里 `controller.addListener(...)`、`dispose` 里移除，保证跨页面修改后立即同步。
+- **系统代理接管必须先落盘再改系统**：`AppController._takeOverSystemProxy` 先 `captureSnapshot` 并把 `SystemProxyJournal(dirty: true, snapshot)` 原子写入 `system_proxy_journal.json`，确认 `storage.lastWriteError == null` 后才 `enable`；落盘失败直接拒绝接管。`_restoreSystemProxy` 恢复快照原值（不是只关代理），并在 `stopTunnel` 的 `finally` 里执行。启动时 `_recoverDanglingSystemProxy` 只在系统当前状态仍与快照一致时才自动恢复，用户手工改过就保留其设置。不要改回「只写 ProxyEnable=0 / mode=none」的旧实现——那会丢掉用户原有的代理服务器与绕过列表。
+- **退出路径要覆盖信号**：`AppController.shutdown()` 是统一清理入口，窗口关闭（`AppLifecycleListener.onExitRequested`）与 POSIX `SIGTERM`/`SIGINT`（`ProcessSignalGuard`）都调用它；Windows 无法拦截进程终止，靠启动时的 journal 兜底。
+- **控制面看门狗**：`CoreWatchdog` 在隧道连接期间每 5 秒探测 Clash API，连续 3 次 `unreachable` 就停核并恢复系统代理；`401/403` 视为存活（由遥测轮询单独提示）。看门狗随 `_startTelemetryPolling` 启动、随停核/热重载/切换 TUN 停止。
 
 ### 4.4 引擎抽象与选择
 
@@ -287,6 +290,7 @@ native/                                各平台生成的核心动态库与 macO
 
 - 判断移动端用 `AppSettings.isMobileHost` / `effectiveMobilePlatform`，不要散落 `Platform.isAndroid || Platform.isIOS`。测试通过 `AppSettings.debugPlatformOverride` 注入平台，**必须在 `tearDown` 中复位为 `null`**。
 - macOS TUN 需要真实 `euid 0`：通过一次性管理员授权安装 setuid-root 助手，之后普通用户启动。不要改回 `osascript` 直接运行核心——它只是认证用户，进程仍是 uid 501，创建 utun 会失败。
+- TUN 助手加固（`lib/core/tun/macos_tun_helper.dart` + `core/cmd/tunhelper/main.go`）：安装/启动前校验目标是 **常规文件**（拒绝符号链接）、`uid 0`、`gid 0`、带 setuid 位；特权进程使用独立工作目录 `<base>/runtime/tun-helper`（拒绝符号链接、`chmod 700`），配置 `chmod 600`；Go 侧 `validatePrivilegedEnv` 再校验 `euid 0`、绝对路径、非符号链接；启动时传 `-parent-pid`，GUI 消失后助手自行退出，避免 root 孤儿进程一直持有 utun 与控制端口。
 - Linux TUN 需要 root；Android/iOS 走系统 VPN 授权。
 - Sub-Store 的 WebView 仅 Windows 支持，其他平台显示「当前平台不支持内嵌 WebView（仅 Windows）」，不要新增跨平台 WebView 依赖。
 - 系统代理实现按平台分派：macOS `networksetup`、Windows `reg`、Linux `gsettings`。
@@ -404,6 +408,9 @@ bash scripts/push_and_package.sh --dry-run        # 只打印步骤，不推送�
 | Sub-Store 页空白 | 非 Windows 不支持内嵌 WebView；Windows 上检查 Node、`tool/substore/substore.js` 与端口占用 |
 | Golden 中文变方块 | 测试字体限制，不是应用问题；基准图由 `ui_snapshot_test` 注册系统字体生成 |
 | 测试挂起 | `testWidgets` 中 await 真实 IO / FFI；改用 `runAsync` / `setUpAll`，并检查 `overrideBaseDir` |
+| 崩溃/强杀后整机断网，系统代理指向 `127.0.0.1:<旧端口>` | 上次接管系统代理后没走 `stopTunnel`。启动时 `_recoverDanglingSystemProxy` 会读 `system_proxy_journal.json`：系统状态仍与快照一致才自动恢复，否则保留用户修改。若 journal 损坏则视为未接管（不乱恢复）。 |
+| 界面显示「已连接」但实际无法上网 | 控制面可能已失联。`CoreWatchdog` 连续 3 次（约 15 秒）探测不到 Clash API 会停核、恢复系统代理并报错；若仍显示已连接，检查 Clash API 端口与 secret 是否被外部实例占用。 |
+| macOS 开启 TUN 报「TUN 助手校验失败：不是 setuid-root 常规文件」 | 安装路径被替换成符号链接/非 setuid 文件，或权限被改。删除 `<appSupport>/bin/meridian-tun-helper` 后重新开启 TUN，让 `ensureInstalled` 重新授权安装。 |
 | 启动白屏（窗口纯白、无任何界面） | 数据目录写入被系统策略/杀软拦截时，`AppController.initialize` 里的 `saveSettings` 抛 `PathAccessException`，异常发生在 `runApp` 之前 → 只有窗口没有界面。现在 `main` 用 try/catch 兜底照常进入 UI，`StorageService` 写入失败只记录 `lastWriteError` 并在顶部显示可关闭告警条；根因仍需在安全软件/受管策略里放行 Meridian 对 `%APPDATA%\dev.meridian.singbox` 的写入 |
 
 ---
