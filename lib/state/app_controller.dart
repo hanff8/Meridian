@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -32,7 +31,10 @@ import '../core/substore/substore_service.dart';
 import '../core/system_proxy/system_proxy_manager.dart';
 import '../core/system_proxy/system_proxy_snapshot.dart';
 import '../core/tun/macos_tun_helper.dart';
+import 'core_log_notifier.dart';
+import 'node_latency_notifier.dart';
 import 'template_config_store.dart';
+import 'telemetry_notifier.dart';
 
 class AppController extends ChangeNotifier {
   AppController({
@@ -43,9 +45,7 @@ class AppController extends ChangeNotifier {
   }) : _storage = storage ?? StorageService(),
        _systemProxy = systemProxy ?? SystemProxyManager(),
        _fetcher = subscriptionFetcher ?? SubscriptionFetcher(),
-       _outboundIpDetector = outboundIpDetector {
-    _seedZeroTraffic();
-  }
+       _outboundIpDetector = outboundIpDetector;
 
   /// 视觉回归测试注入固定应用内存，避免 `ProcessInfo.currentRss` 抖动导致
   /// golden 不稳定。非空时 [appMemoryBytes] 直接返回该值。
@@ -334,58 +334,35 @@ class AppController extends ChangeNotifier {
   List<ProxyGroup>? _configGroupsCache;
   String _configGroupsCacheKey = '';
 
-  final Map<String, int> _delaysMs = {};
-  final Set<String> _testingTags = {};
-  bool _isBatchTesting = false;
-  bool get isBatchTesting => _isBatchTesting;
+  // ---------------------------------------------------------------------------
+  // 高频状态子 Notifier
+  //
+  // 流量、连接、日志、节点延迟的刷新频率远高于生命周期与设置。它们各自
+  // 独立通知，页面只监听自己用到的子块；AppController 本身不再因轮询或
+  // 日志追加而通知，避免整棵界面树重建。
+  // ---------------------------------------------------------------------------
 
-  static const int maxTrafficSamples = 60;
-  final List<TrafficSample> _trafficHistory = [];
-  List<TrafficSample> get trafficHistory => List.unmodifiable(_trafficHistory);
+  final TelemetryNotifier _telemetry = TelemetryNotifier();
+  final CoreLogNotifier _coreLogs = CoreLogNotifier();
+  final NodeLatencyNotifier _nodeLatency = NodeLatencyNotifier();
 
-  int _currentUpBps = 0;
-  int get currentUpBps => _currentUpBps;
+  TelemetryNotifier get telemetry => _telemetry;
+  CoreLogNotifier get coreLogs => _coreLogs;
+  NodeLatencyNotifier get nodeLatency => _nodeLatency;
 
-  int _currentDownBps = 0;
-  int get currentDownBps => _currentDownBps;
+  bool get isBatchTesting => _nodeLatency.isBatchTesting;
 
-  int _peakDownBps = 0;
-  int get peakDownBps => _peakDownBps;
-
-  int _peakUpBps = 0;
-  int get peakUpBps => _peakUpBps;
-
-  int _sessionUploadBytes = 0;
-  int get sessionUploadBytes => _sessionUploadBytes;
-
-  int _sessionDownloadBytes = 0;
-  int get sessionDownloadBytes => _sessionDownloadBytes;
-
-  /// 本次代理会话累计消耗流量（下行 + 上行）。
-  int get totalSessionTrafficBytes =>
-      _sessionDownloadBytes + _sessionUploadBytes;
-
-  /// 本次会话累计请求数。启动代理时清零，之后由两条通道去重累加：
-  /// 1. `/connections` 轮询里出现的新连接 id；
-  /// 2. 内核日志里入站新建连接事件的行首上下文 id（补上轮询间隙内
-  ///    建立又关闭的超短连接）。
-  int _totalRequests = 0;
-  int get totalRequests => _totalRequests;
-
-  /// 本次会话累计 DNS 查询数。同一查询可能返回 A/AAAA 多条记录，
-  /// 日志行首带上下文 id 时按 id 去重，保证一次查询只计一次。
-  int _totalDnsQueries = 0;
-  int get totalDnsQueries => _totalDnsQueries;
-
-  static const int _maxTrackedTelemetryIds = 10000;
-  final LinkedHashSet<String> _seenConnectionIds = LinkedHashSet<String>();
-  final LinkedHashSet<String> _seenDnsContexts = LinkedHashSet<String>();
-
-  /// Clash API `/connections` 返回的内核内存（0 时回退引擎状态里的采样值）。
-  int _coreMemoryBytes = 0;
-
-  /// `ProcessInfo.currentRss` 采样到的应用内存。
-  int _appMemoryBytes = 0;
+  // 门面 getter：既有页面与测试继续按 AppController 读取，不必改写。
+  List<TrafficSample> get trafficHistory => _telemetry.trafficHistory;
+  int get currentUpBps => _telemetry.currentUpBps;
+  int get currentDownBps => _telemetry.currentDownBps;
+  int get peakDownBps => _telemetry.peakDownBps;
+  int get peakUpBps => _telemetry.peakUpBps;
+  int get sessionUploadBytes => _telemetry.sessionUploadBytes;
+  int get sessionDownloadBytes => _telemetry.sessionDownloadBytes;
+  int get totalSessionTrafficBytes => _telemetry.totalSessionTrafficBytes;
+  int get totalRequests => _telemetry.totalRequests;
+  int get totalDnsQueries => _telemetry.totalDnsQueries;
 
   OutboundIpInfo? _outboundIpInfo;
   OutboundIpInfo? get outboundIpInfo => _outboundIpInfo;
@@ -409,7 +386,8 @@ class AppController extends ChangeNotifier {
   /// `memory` 字段，缺失时回退引擎状态里的采样值。
   int get coreMemoryBytes {
     if (!isConnected) return 0;
-    return _coreMemoryBytes > 0 ? _coreMemoryBytes : _engineStatus.memoryBytes;
+    final raw = _telemetry.coreMemoryBytes;
+    return raw > 0 ? raw : _engineStatus.memoryBytes;
   }
 
   /// 当前应用占用内存。
@@ -421,67 +399,37 @@ class AppController extends ChangeNotifier {
     final override = debugAppMemoryBytesOverride;
     if (override != null) return override;
     if (!_initialized) return 0;
-    return _appMemoryBytes;
+    return _telemetry.appMemoryBytes;
   }
 
   /// 当前活跃连接数；未连接时归零。
-  int get activeConnectionsCount => isConnected ? _connections.length : 0;
+  int get activeConnectionsCount =>
+      isConnected ? _telemetry.activeConnectionsCount : 0;
 
-  List<ActiveConnection> _connections = const [];
-  List<ActiveConnection> get connections => List.unmodifiable(_connections);
+  List<ActiveConnection> get connections => _telemetry.connections;
 
-  final List<CoreLogEntry> _logs = [];
-  List<CoreLogEntry> get logs => List.unmodifiable(_logs);
+  List<CoreLogEntry> get logs => _coreLogs.logs;
 
   /// 每条连接上一次采样的累计字节数与采样时刻，用于差分出实时速度。
   final Map<String, ({int up, int down, DateTime at})> _connSpeedBaseline = {};
   int _localLogSeq = 100000;
   DateTime _lastTrafficWsTick = DateTime.fromMillisecondsSinceEpoch(0);
 
-  void _seedZeroTraffic() {
-    _trafficHistory.clear();
-    final now = DateTime.now();
-    for (var i = maxTrafficSamples - 1; i >= 0; i--) {
-      _trafficHistory.add(
-        TrafficSample(
-          timestamp: now.subtract(Duration(seconds: i)),
-          uplinkBps: 0,
-          downlinkBps: 0,
-        ),
-      );
-    }
-  }
-
   /// 开始一次新的代理会话：清零本会话的统计与历史波形。
   ///
   /// 请求数 / DNS 查询数按需求「每次启动代理时清零」；峰值与波形一起
   /// 复位，避免上一会话的曲线和峰值混进新会话。
   void _beginSessionTelemetry() {
-    _totalRequests = 0;
-    _totalDnsQueries = 0;
-    _seenConnectionIds.clear();
-    _seenDnsContexts.clear();
-    _peakDownBps = 0;
-    _peakUpBps = 0;
-    _currentUpBps = 0;
-    _currentDownBps = 0;
-    _sessionUploadBytes = 0;
-    _sessionDownloadBytes = 0;
-    _coreMemoryBytes = 0;
     _outboundIpInfo = null;
     _outboundIpError = null;
-    _seedZeroTraffic();
+    _telemetry.beginSession();
   }
 
   /// 断开连接：清掉只对运行中内核有意义的状态与峰值。
   void _endSessionTelemetry() {
-    _peakDownBps = 0;
-    _peakUpBps = 0;
-    _currentUpBps = 0;
-    _currentDownBps = 0;
-    _coreMemoryBytes = 0;
     _outboundIpInfo = null;
     _outboundIpError = null;
+    _telemetry.endSession();
   }
 
   /// 采样应用自身内存。
@@ -503,22 +451,10 @@ class AppController extends ChangeNotifier {
         !_tunHelperActive &&
         _activeEngine is FfiSingBoxEngine;
     final coreBytes = coreMemoryBytes;
-    if (embeddedCore && coreBytes > 0 && rss - coreBytes > 0) {
-      _appMemoryBytes = rss - coreBytes;
-    } else {
-      _appMemoryBytes = rss;
-    }
-  }
-
-  /// 记录一个请求去重键；新键才累加，集合按容量上限滚动淘汰。
-  void _noteRequest(String key) {
-    final trimmed = key.trim();
-    if (trimmed.isEmpty) return;
-    if (!_seenConnectionIds.add(trimmed)) return;
-    _totalRequests++;
-    while (_seenConnectionIds.length > _maxTrackedTelemetryIds) {
-      _seenConnectionIds.remove(_seenConnectionIds.first);
-    }
+    final value = (embeddedCore && coreBytes > 0 && rss - coreBytes > 0)
+        ? rss - coreBytes
+        : rss;
+    _telemetry.setAppMemoryBytes(value);
   }
 
   static final RegExp _logContextIdPattern = RegExp(r'^\s*\[([^\]\s]+)');
@@ -553,9 +489,9 @@ class AppController extends ChangeNotifier {
         (lower.contains('connection from') || lower.contains('connection to'));
     if (isInboundRequest) {
       if (contextId != null && contextId.isNotEmpty) {
-        _noteRequest(contextId);
+        _telemetry.noteRequest(contextId.trim());
       } else if (lower.contains('connection from')) {
-        _totalRequests++;
+        _telemetry.incrementRequest();
       }
     }
 
@@ -568,14 +504,9 @@ class AppController extends ChangeNotifier {
     }
     if (isDnsLog) {
       if (contextId != null && contextId.isNotEmpty) {
-        if (_seenDnsContexts.add(contextId)) {
-          _totalDnsQueries++;
-          while (_seenDnsContexts.length > _maxTrackedTelemetryIds) {
-            _seenDnsContexts.remove(_seenDnsContexts.first);
-          }
-        }
+        _telemetry.noteDnsContext(contextId);
       } else {
-        _totalDnsQueries++;
+        _telemetry.incrementDnsQuery();
       }
     }
   }
@@ -723,7 +654,7 @@ class AppController extends ChangeNotifier {
     for (final profile in _profiles) {
       for (final node in profile.nodes) {
         if (node.latencyMs != null && node.latencyMs! > 0) {
-          _delaysMs[node.tag] = node.latencyMs!;
+          _nodeLatency.seedDelay(node.tag, node.latencyMs!);
         }
       }
     }
@@ -1034,9 +965,9 @@ class AppController extends ChangeNotifier {
 
   List<ProxyNode> get activeNodes => activeProfile?.nodes ?? const [];
 
-  int? latencyForTag(String tag) => _delaysMs[tag];
+  int? latencyForTag(String tag) => _nodeLatency.latencyForTag(tag);
 
-  bool isTestingTag(String tag) => _testingTags.contains(tag);
+  bool isTestingTag(String tag) => _nodeLatency.isTestingTag(tag);
 
   ProxyNode? findNodeByTag(String tag) {
     for (final node in activeNodes) {
@@ -1357,7 +1288,6 @@ class AppController extends ChangeNotifier {
         _pushAppLog('warn', '恢复系统代理失败: $e');
       }
       _endSessionTelemetry();
-      _connections = const [];
       _runtimeGroups = const [];
       _clearPortFallback();
       _lifecycleState = TunnelLifecycleState.disconnected;
@@ -1462,36 +1392,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _recordTrafficSample(int upBps, int downBps) {
-    // 空闲隧道每 1.2 秒都会采到同一个 0/0，值没变时不必通知界面：波形与
-    // 读数完全没有变化，重建整页纯属浪费。样本仍然追加，保证下一次真正
-    // 有流量时时间轴是连续的。
-    final unchanged =
-        upBps == _currentUpBps &&
-        downBps == _currentDownBps &&
-        upBps <= _peakUpBps &&
-        downBps <= _peakDownBps;
-    _currentUpBps = upBps;
-    _currentDownBps = downBps;
-    if (downBps > _peakDownBps) {
-      _peakDownBps = downBps;
-    }
-    if (upBps > _peakUpBps) {
-      _peakUpBps = upBps;
-    }
-    _trafficHistory.add(
-      TrafficSample(
-        timestamp: DateTime.now(),
-        uplinkBps: upBps,
-        downlinkBps: downBps,
-      ),
-    );
-    if (_trafficHistory.length > maxTrafficSamples) {
-      _trafficHistory.removeRange(
-        0,
-        _trafficHistory.length - maxTrafficSamples,
-      );
-    }
-    if (!unchanged) notifyListeners();
+    _telemetry.recordTrafficSample(upBps, downBps);
   }
 
   /// 遥测轮询代号。每次启动/停止自增；回调闭包持有启动时的代号，代号不
@@ -1540,14 +1441,9 @@ class AppController extends ChangeNotifier {
             notifyListeners();
             return;
           }
-          _sessionUploadBytes = connSnap.uploadTotalBytes;
-          _sessionDownloadBytes = connSnap.downloadTotalBytes;
-          _coreMemoryBytes = connSnap.memoryBytes > 0
-              ? connSnap.memoryBytes
-              : _engineStatus.memoryBytes;
-          _connections = _withConnectionSpeeds(connSnap.connections);
+          final connections = _withConnectionSpeeds(connSnap.connections);
           for (final connection in connSnap.connections) {
-            _noteRequest(connection.id);
+            _telemetry.noteRequest(connection.id.trim());
           }
           _sampleAppMemory();
 
@@ -1555,8 +1451,19 @@ class AppController extends ChangeNotifier {
               const Duration(seconds: 2)) {
             _recordTrafficSample(0, 0);
           }
+
+          // 轮询只通知遥测子 Notifier。AppController 的监听者（生命周期、
+          // 设置、侧边栏徽章等）与这次刷新无关，不再整页重建。
+          _telemetry.applyPollingSnapshot(
+            connections: connections,
+            sessionUploadBytes: connSnap.uploadTotalBytes,
+            sessionDownloadBytes: connSnap.downloadTotalBytes,
+            coreMemoryBytes: connSnap.memoryBytes > 0
+                ? connSnap.memoryBytes
+                : _engineStatus.memoryBytes,
+            appMemoryBytes: _telemetry.appMemoryBytes,
+          );
         }
-        notifyListeners();
       } finally {
         _polling = false;
       }
@@ -1607,7 +1514,7 @@ class AppController extends ChangeNotifier {
   void _appendLog(CoreLogEntry entry) {
     final clean = sanitizeLogText(entry.message);
     if (clean.isEmpty) return;
-    _logs.add(
+    _coreLogs.add(
       CoreLogEntry(
         sequence: entry.sequence,
         timestamp: entry.timestamp,
@@ -1616,9 +1523,6 @@ class AppController extends ChangeNotifier {
         source: entry.source,
       ),
     );
-    if (_logs.length > 600) {
-      _logs.removeRange(0, _logs.length - 600);
-    }
     ingestTelemetryLog(clean);
   }
 
@@ -1636,8 +1540,7 @@ class AppController extends ChangeNotifier {
   }
 
   void clearLogs() {
-    _logs.clear();
-    notifyListeners();
+    _coreLogs.clear();
   }
 
   // ---------------------------------------------------------------------------
@@ -1650,7 +1553,7 @@ class AppController extends ChangeNotifier {
     try {
       final snap = await api.fetchProxies();
       _runtimeGroups = snap.groups;
-      _delaysMs.addAll(snap.delaysMs);
+      _nodeLatency.mergeDelays(snap.delaysMs, notify: false);
     } catch (_) {}
   }
 
@@ -1684,9 +1587,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<int?> testNodeDelay(String tag) async {
-    if (_testingTags.contains(tag)) return _delaysMs[tag];
-    _testingTags.add(tag);
-    notifyListeners();
+    if (_nodeLatency.isTestingTag(tag)) return _nodeLatency.latencyForTag(tag);
+    _nodeLatency.beginTest(tag);
 
     int? measuredMs;
     try {
@@ -1714,22 +1616,20 @@ class AppController extends ChangeNotifier {
       }
 
       if (measuredMs != null && measuredMs > 0) {
-        _delaysMs[tag] = measuredMs;
+        _nodeLatency.setDelay(tag, measuredMs, notify: false);
         await _persistNodeLatency(tag, measuredMs);
       } else {
-        _delaysMs.remove(tag);
+        _nodeLatency.clearDelay(tag, notify: false);
       }
       return measuredMs;
     } finally {
-      _testingTags.remove(tag);
-      notifyListeners();
+      _nodeLatency.endTest(tag);
     }
   }
 
   Future<void> testAllNodesDelay([List<String>? targetTags]) async {
-    if (_isBatchTesting) return;
-    _isBatchTesting = true;
-    notifyListeners();
+    if (_nodeLatency.isBatchTesting) return;
+    _nodeLatency.setBatchTesting(true);
 
     try {
       final tags = targetTags ?? activeNodes.map((n) => n.tag).toList();
@@ -1747,11 +1647,11 @@ class AppController extends ChangeNotifier {
         for (final tag in tags) {
           final measured = results[tag];
           if (measured != null) {
-            _delaysMs[tag] = measured;
+            _nodeLatency.setDelay(tag, measured, notify: false);
             await _persistNodeLatency(tag, measured);
           } else {
             // 未返回（失败/超时/被跳过）→ 清除旧值，避免残留"假在线"延迟
-            _delaysMs.remove(tag);
+            _nodeLatency.clearDelay(tag, notify: false);
           }
         }
         await _refreshProxiesFromApi();
@@ -1764,8 +1664,7 @@ class AppController extends ChangeNotifier {
         }
       }
     } finally {
-      _isBatchTesting = false;
-      notifyListeners();
+      _nodeLatency.setBatchTesting(false);
     }
   }
 
@@ -2298,14 +2197,14 @@ class AppController extends ChangeNotifier {
 
   Future<void> closeConnection(String id) async {
     await _clashApi?.closeConnection(id);
-    _connections = _connections.where((c) => c.id != id).toList();
-    notifyListeners();
+    _telemetry.replaceConnections(
+      _telemetry.connections.where((c) => c.id != id).toList(),
+    );
   }
 
   Future<void> closeAllConnections() async {
     await _clashApi?.closeAllConnections();
-    _connections = const [];
-    notifyListeners();
+    _telemetry.replaceConnections(const []);
   }
 
   /// 测试钩子：直接注入一次流量采样，验证「值未变不通知」。
@@ -2326,6 +2225,10 @@ class AppController extends ChangeNotifier {
   @visibleForTesting
   int get debugTelemetryGeneration => _telemetryGeneration;
 
+  /// 测试钩子：走统一日志入口追加一行，验证日志不触发 AppController 通知。
+  @visibleForTesting
+  void debugAppendLog(String message) => _pushAppLog('info', message);
+
   @override
   void dispose() {
     _stopTelemetryPolling();
@@ -2338,6 +2241,9 @@ class AppController extends ChangeNotifier {
     }
     unawaited(_substore.dispose());
     templateConfig.dispose();
+    _telemetry.dispose();
+    _coreLogs.dispose();
+    _nodeLatency.dispose();
     super.dispose();
   }
 }
