@@ -8,6 +8,7 @@ import '../../core/models/dns_connection_record.dart';
 import '../../core/models/dns_query_result.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
 
 // 行内栅格常量：表头与数据行共用，保证各列纵向对齐轴一致。
@@ -204,7 +205,7 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
                             sortAsc: _sortAsc,
                             onSort: _toggleSort,
                             onTap: (record) =>
-                                _showDnsDetail(context, record),
+                                _showDnsDetail(context, ctrl, record),
                           ),
                   ),
                 ),
@@ -935,7 +936,11 @@ String _formatDateTime(DateTime time) {
       '${two(time.hour)}:${two(time.minute)}:${two(time.second)}';
 }
 
-void _showDnsDetail(BuildContext context, DnsConnectionRecord record) {
+void _showDnsDetail(
+  BuildContext context,
+  AppController controller,
+  DnsConnectionRecord record,
+) {
   final mc = context.mc;
   final messenger = ScaffoldMessenger.of(context);
   final fields = <(String, String)>[
@@ -1001,6 +1006,22 @@ void _showDnsDetail(BuildContext context, DnsConnectionRecord record) {
           ),
         ),
         actions: [
+          if (record.domain.trim().isNotEmpty)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                showDynamicRuleDialog(
+                  context,
+                  controller: controller,
+                  destination: record.domain.trim(),
+                );
+              },
+              icon: Icon(Icons.rule_folder_outlined, size: 15, color: mc.accent),
+              label: Text(
+                '添加分流规则',
+                style: TextStyle(color: mc.accent, fontWeight: FontWeight.w600),
+              ),
+            ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: Text(

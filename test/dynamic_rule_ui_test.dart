@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meridian/core/config/dynamic_rule_parser.dart';
+import 'package:meridian/core/engine/ffi_engine.dart';
 import 'package:meridian/core/models/app_settings.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/models/telemetry_snapshot.dart';
@@ -255,6 +256,10 @@ void main() {
     });
 
     testWidgets('提交后规则写入设置并关闭对话框', (tester) async {
+      // 有本地 boxcore.dll 时 updateSettings 会通过 FFI Isolate.run 探测核心版本，
+      // testWidgets fake-async 不推进 Isolate；测试期模拟无库以聚焦对话框交互。
+      FfiSingBoxEngine.debugSimulateMissingLibrary = true;
+      addTearDown(() => FfiSingBoxEngine.debugSimulateMissingLibrary = false);
       final controller = AppController(storage: _NoIoStorage());
       addTearDown(controller.dispose);
       final before = controller.settings.routeRules.length;

@@ -695,6 +695,9 @@ void main() {
         'header_key',
         'auth token',
         'in-tag',
+        'all',
+        'Default',
+        '默认',
         '机场1',
         'my var',
         'sub/hk',
@@ -733,7 +736,7 @@ void main() {
 ''';
     expect(
       SubscribeTemplateSynthesizer.extractPlaceholders(draftWithComment),
-      ['机场A', 'my_var', 'dns_host'],
+      ['机场A', 'my_var', 'all', 'dns_host'],
     );
   });
 
