@@ -885,10 +885,14 @@ class _TrafficHeroCard extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              MeridianPill(
-                icon: Icons.schedule_rounded,
-                text: _uptime(),
-                fg: connected ? mc.inkSecondary : mc.inkMuted,
+              // 运行时长按轮询节奏刷新；只重绘这枚胶囊，不牵动整张 hero 卡。
+              ListenableBuilder(
+                listenable: controller.telemetry,
+                builder: (context, _) => MeridianPill(
+                  icon: Icons.schedule_rounded,
+                  text: _uptime(),
+                  fg: connected ? mc.inkSecondary : mc.inkMuted,
+                ),
               ),
             ],
           ),
