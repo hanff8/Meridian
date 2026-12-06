@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,9 +18,38 @@ import '../../core/models/proxy_node.dart';
 import '../../core/models/template_variable.dart';
 import '../../core/storage/storage_service.dart';
 import '../../state/app_controller.dart';
+import '../../state/template_config_store.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/json_code_viewer.dart';
 import '../widgets/meridian_components.dart';
+
+class _TemplateSynthesisRequest {
+  const _TemplateSynthesisRequest({
+    required this.template,
+    required this.profile,
+    required this.settings,
+    required this.groups,
+    required this.customTextVariables,
+  });
+
+  final SubscribeTemplate template;
+  final ProfileEntry profile;
+  final AppSettings settings;
+  final Map<String, List<ProxyNode>> groups;
+  final Map<String, String> customTextVariables;
+}
+
+TemplateSynthesizeResult _runTemplateSynthesis(
+  _TemplateSynthesisRequest request,
+) {
+  return const SubscribeTemplateSynthesizer().synthesize(
+    template: request.template,
+    profile: request.profile,
+    settings: request.settings,
+    groups: request.groups,
+    customTextVariables: request.customTextVariables,
+  );
+}
 
 /// 订阅模板生成与 OpenWrt 部署界面。
 ///
@@ -66,14 +96,71 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
   bool _generating = false;
   bool _deploying = false;
   bool _foldPreview = false;
+  bool _deployTabMounted = false;
   bool _copied = false;
   Timer? _copyResetTimer;
   _DeployOutcome? _outcome;
+  int _generationToken = 0;
+
+  String? _cachedPlaceholderSource;
+  List<String> _cachedPlaceholders = const [];
+
+  /// 节点数或模板体积超过阈值时改走后台 Isolate，避免阻塞切页与动画帧。
+  static const int _isolateNodeThreshold = 60;
+  static const int _isolateTemplateBytesThreshold = 32768;
 
   @override
   void initState() {
     super.initState();
-    _loadInitialData();
+    if (widget.controller.templateConfig.hasCachedResources) {
+      _hydrateFromStoreCache();
+    } else {
+      _loadInitialData();
+    }
+  }
+
+  void _applyLoadedResources({
+    required List<SubscribeTemplate> templates,
+    required OpenWrtDeploySettings settings,
+    required List<TemplateVariable> variables,
+  }) {
+    _templates = templates;
+    _variables = variables;
+    final draft = widget.controller.templateConfig;
+    final draftTemplateId = draft.selectedTemplateId;
+    final hasDraft = draft.hasConfig;
+    _selectedTemplateId = hasDraft &&
+            templates.any((template) => template.id == draftTemplateId)
+        ? draftTemplateId
+        : (templates.isNotEmpty ? templates.first.id : null);
+    // 进入页面即渲染一次预览，用户不用先点「生成配置」；
+    // 但已有草稿（可能已在路由页编辑过）时不覆盖，并恢复上次的生成摘要。
+    if (hasDraft) {
+      _nodeCount = draft.nodeCount;
+      _groupTags = draft.groupTags;
+      _warnings = draft.warnings;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _generateConfig(silent: true);
+      });
+    }
+    _hostController.text = settings.host;
+    _userController.text = settings.user;
+    _passwordController.text = settings.password;
+    _portController.text = settings.port.toString();
+    _pathController.text = settings.remoteConfigPath;
+    _serviceController.text = settings.serviceName;
+    _timeoutSeconds = settings.timeoutSeconds;
+    _loadingTemplates = false;
+  }
+
+  void _hydrateFromStoreCache() {
+    final draft = widget.controller.templateConfig;
+    _applyLoadedResources(
+      templates: draft.cachedTemplates!,
+      settings: draft.cachedDeploySettings!,
+      variables: draft.cachedVariables!,
+    );
   }
 
   @override
@@ -90,38 +177,26 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
 
   Future<void> _loadInitialData() async {
     try {
-      final templates = await _storage.loadTemplates();
-      final settings = await _storage.loadDeploySettings();
-      final variables = await _storage.loadTemplateVariables();
+      final results = await Future.wait<Object>([
+        _storage.loadTemplates(),
+        _storage.loadDeploySettings(),
+        _storage.loadTemplateVariables(),
+      ]);
       if (!mounted) return;
-      _templates = templates;
-      _variables = variables;
+      final templates = results[0] as List<SubscribeTemplate>;
+      final settings = results[1] as OpenWrtDeploySettings;
+      final variables = results[2] as List<TemplateVariable>;
       final draft = widget.controller.templateConfig;
-      final draftTemplateId = draft.selectedTemplateId;
-      final hasDraft = draft.hasConfig;
-      _selectedTemplateId = hasDraft &&
-              templates.any((template) => template.id == draftTemplateId)
-          ? draftTemplateId
-          : (templates.isNotEmpty ? templates.first.id : null);
-      // 进入页面即渲染一次预览，用户不用先点「生成配置」；
-      // 但已有草稿（可能已在路由页编辑过）时不覆盖，并恢复上次的生成摘要。
-      if (hasDraft) {
-        _nodeCount = draft.nodeCount;
-        _groupTags = draft.groupTags;
-        _warnings = draft.warnings;
-      } else {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _generateConfig(silent: true);
-        });
-      }
-      _hostController.text = settings.host;
-      _userController.text = settings.user;
-      _passwordController.text = settings.password;
-      _portController.text = settings.port.toString();
-      _pathController.text = settings.remoteConfigPath;
-      _serviceController.text = settings.serviceName;
-      _timeoutSeconds = settings.timeoutSeconds;
-      setState(() => _loadingTemplates = false);
+      draft.cachedTemplates = templates;
+      draft.cachedDeploySettings = settings;
+      draft.cachedVariables = variables;
+      setState(() {
+        _applyLoadedResources(
+          templates: templates,
+          settings: settings,
+          variables: variables,
+        );
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingTemplates = false);
@@ -152,21 +227,39 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     return groups;
   }
 
-  /// 当前模板检测到的占位符（不含 `{all}` 等内置别名）。
+  /// 当前模板检测到的占位符（不含 `{all}` 等内置别名），按模板内容缓存。
   List<String> _detectedPlaceholders(SubscribeTemplate? template) {
-    if (template == null) return const [];
-    return SubscribeTemplateSynthesizer.extractPlaceholders(template.configJson);
+    if (template == null) {
+      _cachedPlaceholderSource = null;
+      _cachedPlaceholders = const [];
+      return const [];
+    }
+    final source = template.configJson;
+    if (_cachedPlaceholderSource == source) {
+      return _cachedPlaceholders;
+    }
+    final detected = SubscribeTemplateSynthesizer.extractPlaceholders(source);
+    _cachedPlaceholderSource = source;
+    _cachedPlaceholders = detected;
+    return detected;
   }
 
   /// 显式变量 + 自动检测出的占位符（默认绑定当前活动订阅）。
   ///
   /// 检测到的占位符即使没有保存过变量也会出现在列表里，保证
   /// 「TUN 完整模板」这类含 `{机场1}` 的模板开箱即可解析。
-  List<TemplateVariable> _effectiveVariables({SubscribeTemplate? template}) {
+  List<TemplateVariable> _effectiveVariables({
+    SubscribeTemplate? template,
+    List<String>? detectedPlaceholders,
+  }) {
     final result = <TemplateVariable>[..._variables];
-    for (final key in _detectedPlaceholders(template ?? _selectedTemplate())) {
-      if (result.any((variable) => variable.key == key)) continue;
-      result.add(TemplateVariable(key: key));
+    final seen = <String>{for (final variable in _variables) variable.key};
+    final placeholders =
+        detectedPlaceholders ?? _detectedPlaceholders(template ?? _selectedTemplate());
+    for (final key in placeholders) {
+      if (seen.add(key)) {
+        result.add(TemplateVariable(key: key));
+      }
     }
     return result;
   }
@@ -210,6 +303,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
   }
 
   Future<void> _commitVariables() async {
+    widget.controller.templateConfig.cachedVariables = _variables;
     try {
       await _storage.saveTemplateVariables(_variables);
     } catch (e) {
@@ -407,9 +501,11 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       _showError('请先在「订阅」页选择配置文件');
       return;
     }
+    final token = ++_generationToken;
     setState(() => _generating = true);
     try {
       final groups = _buildGroups(profile);
+      final explicitKeys = <String>{for (final v in _variables) v.key};
       final textVariables = <String, String>{};
       for (final variable in _effectiveVariables(template: template)) {
         if (variable.kind == TemplateVariableKind.text) {
@@ -417,24 +513,38 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
             textVariables[variable.key] = variable.textValue;
           }
         } else {
-          // 节点组变量按绑定目标注入 groups，供 {变量名} 展开。
-          groups[variable.key] = _nodesForVariable(variable, profile);
+          final hasPrefixGroup =
+              !explicitKeys.contains(variable.key) &&
+              (groups[variable.key]?.isNotEmpty ?? false);
+          if (!hasPrefixGroup) {
+            // 节点组变量按绑定目标注入 groups，供 {变量名} 展开。
+            groups[variable.key] = _nodesForVariable(variable, profile);
+          }
         }
       }
-      final result = SubscribeTemplateSynthesizer().synthesize(
+      final request = _TemplateSynthesisRequest(
         template: template,
         profile: profile,
         settings: widget.controller.settings,
         groups: groups,
         customTextVariables: textVariables,
       );
+      final totalNodes =
+          profile.nodes.length +
+          groups.values.fold<int>(0, (sum, list) => sum + list.length);
+      final offload =
+          totalNodes >= _isolateNodeThreshold ||
+          template.configJson.length >= _isolateTemplateBytesThreshold;
+      final result = offload
+          ? await compute(_runTemplateSynthesis, request)
+          : _runTemplateSynthesis(request);
+      if (!mounted || token != _generationToken) return;
       _jsonController.text = result.configJson;
       final draft = widget.controller.templateConfig;
       draft.selectedTemplateId = template.id;
       draft.nodeCount = result.nodeCount;
       draft.groupTags = List<String>.from(result.groupTags);
       draft.warnings = List<String>.from(result.warnings);
-      if (!mounted) return;
       setState(() {
         _nodeCount = result.nodeCount;
         _groupTags = List<String>.from(result.groupTags);
@@ -443,9 +553,13 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       });
       if (!silent) _showInfo('配置已生成');
     } catch (e) {
-      _showError('生成配置失败：$e');
+      if (mounted && token == _generationToken) {
+        _showError('生成配置失败：$e');
+      }
     } finally {
-      if (mounted) setState(() => _generating = false);
+      if (mounted && token == _generationToken) {
+        setState(() => _generating = false);
+      }
     }
   }
 
@@ -491,8 +605,10 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       return;
     }
     String formatted;
+    var isValidJson = false;
     try {
       formatted = const JsonEncoder.withIndent('  ').convert(jsonDecode(raw));
+      isValidJson = true;
     } catch (_) {
       formatted = raw;
     }
@@ -504,6 +620,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       context: context,
       builder: (context) => _PreviewDialog(
         configText: formatted,
+        isPreformatted: isValidJson,
         target: target,
         remoteConfigPath: _pathController.text.trim(),
         serviceName: _serviceController.text.trim(),
@@ -585,11 +702,17 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
         template,
       ];
       await _storage.saveTemplates(updated);
+      widget.controller.templateConfig.cachedTemplates = updated;
       if (!mounted) return;
       setState(() {
         _templates = updated;
         _selectedTemplateId = template.id;
       });
+      if (widget.controller.activeProfile != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _generateConfig(silent: true);
+        });
+      }
       _showInfo('模板已导入并设为当前模板');
     } on FormatException catch (e) {
       _showError('模板 JSON 格式错误：$e');
@@ -660,11 +783,17 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
         template,
       ];
       await _storage.saveTemplates(updated);
+      widget.controller.templateConfig.cachedTemplates = updated;
       if (!mounted) return;
       setState(() {
         _templates = updated;
         _selectedTemplateId = template.id;
       });
+      if (widget.controller.activeProfile != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _generateConfig(silent: true);
+        });
+      }
       _showInfo('远程模板已导入并设为当前模板');
     } on TemplateFetchException catch (e) {
       _showError(e.isNetwork ? '网络错误：${e.message}' : '模板格式错误：${e.message}');
@@ -731,6 +860,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     if (settings == null) return;
     try {
       await _storage.saveDeploySettings(settings);
+      widget.controller.templateConfig.cachedDeploySettings = settings;
       _showInfo('部署设置已仅保存在本机');
     } catch (e) {
       _showError('保存部署设置失败：$e');
@@ -802,6 +932,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     setState(() => _deploying = true);
     try {
       await _storage.saveDeploySettings(settings);
+      widget.controller.templateConfig.cachedDeploySettings = settings;
       final deployer = OpenWrtDeployer(settings: settings, runner: null);
       final result = await action(deployer);
       if (!mounted) return;
@@ -845,6 +976,16 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final selectedTemplate = _selectedTemplate();
+    final detectedPlaceholders = _detectedPlaceholders(selectedTemplate);
+    final effectiveVariables = _effectiveVariables(
+      template: selectedTemplate,
+      detectedPlaceholders: detectedPlaceholders,
+    );
+    final explicitVariableKeys = <String>{
+      for (final variable in _variables) variable.key,
+    };
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -863,7 +1004,10 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
             child: _TabStrip(
               labels: const <String>['模板生成', 'OpenWrt 部署'],
               selectedIndex: _selectedTab,
-              onSelect: (index) => setState(() => _selectedTab = index),
+              onSelect: (index) => setState(() {
+                _selectedTab = index;
+                if (index == 1) _deployTabMounted = true;
+              }),
             ),
           ),
         ),
@@ -878,16 +1022,14 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                 copied: _copied,
                 templates: _templates,
                 selectedTemplateId: _selectedTemplateId,
-                selectedTemplate: _selectedTemplate(),
+                selectedTemplate: selectedTemplate,
                 nodeCount: _nodeCount,
                 groupTags: _groupTags,
                 warnings: _warnings,
                 jsonController: _jsonController,
-                detectedPlaceholders:
-                    _detectedPlaceholders(_selectedTemplate()),
-                variables: _effectiveVariables(),
-                explicitVariableKeys:
-                    _variables.map((variable) => variable.key).toSet(),
+                detectedPlaceholders: detectedPlaceholders,
+                variables: effectiveVariables,
+                explicitVariableKeys: explicitVariableKeys,
                 profiles: widget.controller.profiles,
                 foldPreview: _foldPreview,
                 onFoldPreviewChanged: (value) =>
@@ -913,50 +1055,53 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                 onFormatJson: _formatJson,
                 onClearJson: _clearJson,
               ),
-              _DeployTab(
-                hostController: _hostController,
-                portController: _portController,
-                userController: _userController,
-                passwordController: _passwordController,
-                pathController: _pathController,
-                serviceController: _serviceController,
-                enabled: !_deploying,
-                deploying: _deploying,
-                outcome: _outcome,
-                onSaveSettings: _saveDeploySettingsOnly,
-                onTestConnection: () => _runDeploy(
-                  label: '测试连接',
-                  action: (deployer) => deployer.checkConnection(),
-                ),
-                onPushAndStart: () => _runWithConfig(
-                  label: '推送并启动',
-                  action: (deployer, config) =>
-                      deployer.deployAndStart(config),
-                ),
-                onPushConfig: () => _runWithConfig(
-                  label: '推送配置',
-                  action: (deployer, config) => deployer.pushConfig(config),
-                ),
-                onPreview: _previewConfig,
-                onStart: () => _runDeploy(
-                  label: '启动服务',
-                  action: (deployer) => deployer.controlService('start'),
-                ),
-                onStop: () => _runDeploy(
-                  label: '停止服务',
-                  confirm: true,
-                  action: (deployer) => deployer.controlService('stop'),
-                ),
-                onRestart: () => _runDeploy(
-                  label: '重启服务',
-                  confirm: true,
-                  action: (deployer) => deployer.controlService('restart'),
-                ),
-                onStatus: () => _runDeploy(
-                  label: '查询状态',
-                  action: (deployer) => deployer.serviceStatus(),
-                ),
-              ),
+              if (_deployTabMounted)
+                _DeployTab(
+                  hostController: _hostController,
+                  portController: _portController,
+                  userController: _userController,
+                  passwordController: _passwordController,
+                  pathController: _pathController,
+                  serviceController: _serviceController,
+                  enabled: !_deploying,
+                  deploying: _deploying,
+                  outcome: _outcome,
+                  onSaveSettings: _saveDeploySettingsOnly,
+                  onTestConnection: () => _runDeploy(
+                    label: '测试连接',
+                    action: (deployer) => deployer.checkConnection(),
+                  ),
+                  onPushAndStart: () => _runWithConfig(
+                    label: '推送并启动',
+                    action: (deployer, config) =>
+                        deployer.deployAndStart(config),
+                  ),
+                  onPushConfig: () => _runWithConfig(
+                    label: '推送配置',
+                    action: (deployer, config) => deployer.pushConfig(config),
+                  ),
+                  onPreview: _previewConfig,
+                  onStart: () => _runDeploy(
+                    label: '启动服务',
+                    action: (deployer) => deployer.controlService('start'),
+                  ),
+                  onStop: () => _runDeploy(
+                    label: '停止服务',
+                    confirm: true,
+                    action: (deployer) => deployer.controlService('stop'),
+                  ),
+                  onRestart: () => _runDeploy(
+                    label: '重启服务',
+                    confirm: true,
+                    action: (deployer) => deployer.controlService('restart'),
+                  ),
+                  onStatus: () => _runDeploy(
+                    label: '查询状态',
+                    action: (deployer) => deployer.serviceStatus(),
+                  ),
+                )
+              else
+                const SizedBox.shrink(),
             ],
           ),
         ),
@@ -1519,7 +1664,7 @@ class _TemplateTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final groupLabel = groupTags.isEmpty ? '无' : groupTags.join('、');
-    final hasJson = jsonController.text.trim().isNotEmpty;
+    final hasJson = TemplateConfigStore.hasNonWhitespace(jsonController.text);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
@@ -2069,6 +2214,15 @@ class _VariableTextInputState extends State<_VariableTextInput> {
   );
 
   @override
+  void didUpdateWidget(covariant _VariableTextInput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.variable.textValue != widget.variable.textValue &&
+        _controller.text != widget.variable.textValue) {
+      _controller.text = widget.variable.textValue;
+    }
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();
@@ -2128,22 +2282,24 @@ class _CodeEditor extends StatelessWidget {
       child: Stack(
         children: [
           Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-              child: TextField(
-                controller: controller,
-                minLines: null,
-                maxLines: null,
-                expands: true,
-                keyboardType: TextInputType.multiline,
-                style: MeridianTheme.mono(size: 12.5, height: 1.5),
-                cursorColor: mc.accent,
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                  filled: false,
+            child: RepaintBoundary(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+                child: TextField(
+                  controller: controller,
+                  minLines: null,
+                  maxLines: null,
+                  expands: true,
+                  keyboardType: TextInputType.multiline,
+                  style: MeridianTheme.mono(size: 12.5, height: 1.5),
+                  cursorColor: mc.accent,
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
+                    filled: false,
+                  ),
                 ),
               ),
             ),
@@ -2581,15 +2737,19 @@ class _TemplatePreviewDialog extends StatelessWidget {
 
   bool get _isDynamic => template.configJson.contains(_groupedMarker);
 
-  String get _formattedTemplate {
+  ({String text, bool isValidJson}) _formatTemplate() {
     final raw = _isDynamic
         ? BuiltinTemplate.buildTemplatePreviewJson(settings: settings)
         : template.configJson.trim();
-    if (raw.isEmpty) return '（模板内容为空）';
+    if (raw.isEmpty) return (text: '（模板内容为空）', isValidJson: false);
+    if (_isDynamic) return (text: raw, isValidJson: true);
     try {
-      return const JsonEncoder.withIndent('  ').convert(jsonDecode(raw));
+      return (
+        text: const JsonEncoder.withIndent('  ').convert(jsonDecode(raw)),
+        isValidJson: true,
+      );
     } catch (_) {
-      return raw;
+      return (text: raw, isValidJson: false);
     }
   }
 
@@ -2606,7 +2766,8 @@ class _TemplatePreviewDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final metaStyle = TextStyle(fontSize: 11.5, color: mc.inkSecondary);
-    final copyText = _formattedTemplate;
+    final formatted = _formatTemplate();
+    final copyText = formatted.text;
     final byteLength = utf8.encode(copyText).length;
 
     return AlertDialog(
@@ -2667,9 +2828,10 @@ class _TemplatePreviewDialog extends StatelessWidget {
               const SizedBox(height: 12),
             ],
             JsonCodeViewer(
-              json: _formattedTemplate,
+              json: copyText,
               maxHeight: 340,
               showCopy: true,
+              isPreformatted: formatted.isValidJson,
             ),
           ],
         ),
@@ -2698,6 +2860,7 @@ class _PreviewDialog extends StatelessWidget {
     required this.remoteConfigPath,
     required this.serviceName,
     required this.byteLength,
+    this.isPreformatted = false,
   });
 
   final String configText;
@@ -2705,6 +2868,7 @@ class _PreviewDialog extends StatelessWidget {
   final String remoteConfigPath;
   final String serviceName;
   final int byteLength;
+  final bool isPreformatted;
 
   @override
   Widget build(BuildContext context) {
@@ -2747,6 +2911,7 @@ class _PreviewDialog extends StatelessWidget {
               json: configText,
               maxHeight: 380,
               showCopy: true,
+              isPreformatted: isPreformatted,
             ),
           ],
         ),

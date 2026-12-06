@@ -41,72 +41,146 @@ class _JsonPalette {
       plain: mc.inkPrimary,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is _JsonPalette &&
+            key == other.key &&
+            string == other.string &&
+            placeholder == other.placeholder &&
+            number == other.number &&
+            literal == other.literal &&
+            punctuation == other.punctuation &&
+            plain == other.plain;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        key,
+        string,
+        placeholder,
+        number,
+        literal,
+        punctuation,
+        plain,
+      );
 }
 
-final RegExp _placeholderRegex = RegExp(r'\{[^{}]*\}');
+/// 预计算的 7 种语法样式，避免为每个 token 反复调用 `base.copyWith(...)`。
+class _JsonStyles {
+  _JsonStyles(TextStyle base, _JsonPalette palette)
+      : plain = base.copyWith(color: palette.plain),
+        key = base.copyWith(color: palette.key),
+        string = base.copyWith(color: palette.string),
+        placeholder = base.copyWith(
+          color: palette.placeholder,
+          fontWeight: FontWeight.w700,
+        ),
+        number = base.copyWith(color: palette.number),
+        literal = base.copyWith(color: palette.literal),
+        punctuation = base.copyWith(color: palette.punctuation);
+
+  final TextStyle plain;
+  final TextStyle key;
+  final TextStyle string;
+  final TextStyle placeholder;
+  final TextStyle number;
+  final TextStyle literal;
+  final TextStyle punctuation;
+}
+
+final RegExp _placeholderRegex = RegExp(r'\{[^{}\r\n]+\}');
 final RegExp _numberRegex = RegExp(r'-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?');
+
+const int _chQuote = 34; // "
+const int _chBackslash = 92; // \
+const int _chSpace = 32; // ' '
+const int _chColon = 58; // :
+const int _chComma = 44; // ,
+const int _chMinus = 45; // -
+const int _chLBrace = 123; // {
+const int _chRBrace = 125; // }
+const int _chLBracket = 91; // [
+const int _chRBracket = 93; // ]
+
+bool _isPunctuationCode(int code) {
+  return code == _chLBrace ||
+      code == _chRBrace ||
+      code == _chLBracket ||
+      code == _chRBracket ||
+      code == _chComma ||
+      code == _chColon;
+}
+
+bool _isDigitCode(int code) => code >= 48 && code <= 57;
+
+bool _isWordCode(int code) {
+  return _isDigitCode(code) ||
+      (code >= 65 && code <= 90) ||
+      (code >= 97 && code <= 122) ||
+      code == 95; // _
+}
 
 /// 把一行文本切成带颜色的 [TextSpan]。
 List<TextSpan> _spansForLine(
   String line,
-  _JsonPalette palette,
-  TextStyle base,
+  _JsonStyles styles,
 ) {
   final spans = <TextSpan>[];
-  final buffer = StringBuffer();
+  final length = line.length;
+  var plainStart = -1;
 
-  void flush() {
-    if (buffer.isEmpty) return;
+  void flushPlain(int end) {
+    if (plainStart < 0) return;
     spans.add(TextSpan(
-      text: buffer.toString(),
-      style: base.copyWith(color: palette.plain),
+      text: line.substring(plainStart, end),
+      style: styles.plain,
     ));
-    buffer.clear();
+    plainStart = -1;
   }
 
   void addString(String token) {
+    if (!token.contains('{')) {
+      spans.add(TextSpan(text: token, style: styles.string));
+      return;
+    }
     var cursor = 0;
     for (final match in _placeholderRegex.allMatches(token)) {
       if (match.start > cursor) {
         spans.add(TextSpan(
           text: token.substring(cursor, match.start),
-          style: base.copyWith(color: palette.string),
+          style: styles.string,
         ));
       }
       spans.add(TextSpan(
         text: match.group(0),
-        style: base.copyWith(
-          color: palette.placeholder,
-          fontWeight: FontWeight.w700,
-        ),
+        style: styles.placeholder,
       ));
       cursor = match.end;
     }
     if (cursor < token.length) {
       spans.add(TextSpan(
         text: token.substring(cursor),
-        style: base.copyWith(color: palette.string),
+        style: styles.string,
       ));
     }
   }
 
   var index = 0;
-  while (index < line.length) {
-    final ch = line[index];
-    if (ch == '"') {
-      flush();
+  while (index < length) {
+    final code = line.codeUnitAt(index);
+    if (code == _chQuote) {
+      flushPlain(index);
       final end = _stringEnd(line, index);
       final token = line.substring(index, end);
       var probe = end;
-      while (probe < line.length && line[probe] == ' ') {
+      while (probe < length && line.codeUnitAt(probe) == _chSpace) {
         probe++;
       }
-      final isKey = probe < line.length && line[probe] == ':';
+      final isKey = probe < length && line.codeUnitAt(probe) == _chColon;
       if (isKey) {
-        spans.add(TextSpan(
-          text: token,
-          style: base.copyWith(color: palette.key),
-        ));
+        spans.add(TextSpan(text: token, style: styles.key));
       } else {
         addString(token);
       }
@@ -114,60 +188,64 @@ List<TextSpan> _spansForLine(
       continue;
     }
 
-    if ('{}[],:'.contains(ch)) {
-      flush();
-      spans.add(TextSpan(
-        text: ch,
-        style: base.copyWith(color: palette.punctuation),
-      ));
+    if (_isPunctuationCode(code)) {
+      flushPlain(index);
+      final start = index;
       index++;
+      while (index < length && _isPunctuationCode(line.codeUnitAt(index))) {
+        index++;
+      }
+      spans.add(TextSpan(
+        text: line.substring(start, index),
+        style: styles.punctuation,
+      ));
       continue;
     }
 
-    if (ch == '-' || _isDigit(ch)) {
+    if (code == _chMinus || _isDigitCode(code)) {
       final match = _numberRegex.matchAsPrefix(line, index);
       if (match != null) {
-        flush();
+        flushPlain(index);
         spans.add(TextSpan(
           text: match.group(0),
-          style: base.copyWith(color: palette.number),
+          style: styles.number,
         ));
         index = match.end;
         continue;
       }
     }
 
-    final literal = _literalAt(line, index);
-    if (literal != null) {
-      flush();
-      spans.add(TextSpan(
-        text: literal,
-        style: base.copyWith(color: palette.literal),
-      ));
-      index += literal.length;
-      continue;
+    if (code == 116 || code == 102 || code == 110) {
+      // 't' / 'f' / 'n'
+      final literal = _literalAt(line, index);
+      if (literal != null) {
+        flushPlain(index);
+        spans.add(TextSpan(text: literal, style: styles.literal));
+        index += literal.length;
+        continue;
+      }
     }
 
-    buffer.write(ch);
+    if (plainStart < 0) plainStart = index;
     index++;
   }
-  flush();
+  flushPlain(length);
   return spans;
 }
 
 int _stringEnd(String line, int start) {
   var escaped = false;
   for (var i = start + 1; i < line.length; i++) {
-    final ch = line[i];
+    final code = line.codeUnitAt(i);
     if (escaped) {
       escaped = false;
       continue;
     }
-    if (ch == r'\') {
+    if (code == _chBackslash) {
       escaped = true;
       continue;
     }
-    if (ch == '"') return i + 1;
+    if (code == _chQuote) return i + 1;
   }
   return line.length;
 }
@@ -176,28 +254,35 @@ String? _literalAt(String line, int index) {
   for (final literal in const ['true', 'false', 'null']) {
     if (!line.startsWith(literal, index)) continue;
     final end = index + literal.length;
-    if (end < line.length && _isWordChar(line[end])) continue;
+    if (end < line.length && _isWordCode(line.codeUnitAt(end))) continue;
     return literal;
   }
   return null;
-}
-
-bool _isDigit(String ch) => ch.codeUnitAt(0) >= 48 && ch.codeUnitAt(0) <= 57;
-
-bool _isWordChar(String ch) {
-  final code = ch.codeUnitAt(0);
-  return _isDigit(ch) ||
-      (code >= 65 && code <= 90) ||
-      (code >= 97 && code <= 122) ||
-      ch == '_';
 }
 
 /// 编辑态 JSON 语法高亮控制器。
 ///
 /// 它是 [TextEditingController] 的完全兼容子类，可直接交给 `TextField`，
 /// 也兼容依赖 `TextEditingController` 的既有组件（如路由编辑器）。
+///
+/// 内部按 `(text, style, palette)` 缓存 [TextSpan]，避免页面切换动画、
+/// 悬停或焦点变化时重复分词与重新排版；超长文本（默认 > 40KB）自动退回
+/// 单段纯文本渲染，防止上万行节点配置拖慢 `TextField` 的 `ParagraphBuilder`。
 class JsonSyntaxEditingController extends TextEditingController {
-  JsonSyntaxEditingController({super.text});
+  JsonSyntaxEditingController({
+    super.text,
+    this.maxHighlightLength = defaultMaxHighlightLength,
+  });
+
+  /// 编辑态开启逐 token 语法高亮的字符上限。
+  static const int defaultMaxHighlightLength = 40000;
+
+  final int maxHighlightLength;
+
+  String? _cachedText;
+  TextStyle? _cachedStyle;
+  _JsonPalette? _cachedPalette;
+  TextSpan? _cachedSpan;
 
   @override
   TextSpan buildTextSpan({
@@ -206,14 +291,54 @@ class JsonSyntaxEditingController extends TextEditingController {
     required bool withComposing,
   }) {
     final base = style ?? const TextStyle();
-    final palette = _JsonPalette.of(context);
-    final lines = text.split('\n');
-    final children = <TextSpan>[];
-    for (var i = 0; i < lines.length; i++) {
-      if (i > 0) children.add(TextSpan(text: '\n', style: base));
-      children.addAll(_spansForLine(lines[i], palette, base));
+    final hasActiveComposing = withComposing &&
+        value.isComposingRangeValid &&
+        !value.composing.isCollapsed;
+    if (hasActiveComposing) {
+      return super.buildTextSpan(
+        context: context,
+        style: base,
+        withComposing: true,
+      );
     }
-    return TextSpan(style: base, children: children);
+
+    final currentText = text;
+    final palette = _JsonPalette.of(context);
+    if (_cachedSpan != null &&
+        _cachedText == currentText &&
+        _cachedStyle == base &&
+        _cachedPalette == palette) {
+      return _cachedSpan!;
+    }
+
+    final TextSpan built;
+    if (currentText.isEmpty || currentText.length > maxHighlightLength) {
+      built = TextSpan(text: currentText, style: base);
+    } else {
+      final styles = _JsonStyles(base, palette);
+      final children = <TextSpan>[];
+      var start = 0;
+      final len = currentText.length;
+      while (start <= len) {
+        final newline = currentText.indexOf('\n', start);
+        final end = newline < 0 ? len : newline;
+        if (start > 0) children.add(TextSpan(text: '\n', style: base));
+        if (end > start) {
+          children.addAll(
+            _spansForLine(currentText.substring(start, end), styles),
+          );
+        }
+        if (newline < 0) break;
+        start = newline + 1;
+      }
+      built = TextSpan(style: base, children: children);
+    }
+
+    _cachedText = currentText;
+    _cachedStyle = base;
+    _cachedPalette = palette;
+    _cachedSpan = built;
+    return built;
   }
 }
 
@@ -243,17 +368,32 @@ class _DisplayLine {
   final _FoldRange? fold;
 }
 
+class _VisibleRow {
+  const _VisibleRow({
+    required this.line,
+    required this.displayText,
+    required this.collapsed,
+  });
+
+  final _DisplayLine line;
+  final String displayText;
+  final bool collapsed;
+}
+
 class _OpenBracket {
-  const _OpenBracket(this.line, this.char);
+  _OpenBracket(this.line, this.isObject, this.indent);
   final int line;
-  final String char;
+  final bool isObject;
+  final int indent;
+  int childCount = 0;
 }
 
 /// 只读 JSON 查看器：行号、语法高亮、代码折叠。
 ///
 /// - 空文本或非法 JSON 会优雅回退（不抛异常），非法 JSON 按纯文本展示；
 /// - 折叠箭头在行号右侧，折叠后显示 `{ … N 行 }` / `[ … N 项 ]` 摘要；
-/// - 顶部工具条提供「全部展开」「全部折叠」（可选复制）。
+/// - 顶部工具条提供「全部展开」「全部折叠」（可选复制）；
+/// - 超过 24 行时以 `ListView.builder` 虚拟化按需渲染可见行，并按行缓存高亮结果。
 class JsonCodeViewer extends StatefulWidget {
   const JsonCodeViewer({
     super.key,
@@ -261,6 +401,7 @@ class JsonCodeViewer extends StatefulWidget {
     this.maxHeight = 380,
     this.showToolbar = true,
     this.showCopy = false,
+    this.isPreformatted = false,
   });
 
   final String json;
@@ -271,15 +412,29 @@ class JsonCodeViewer extends StatefulWidget {
   final bool showToolbar;
   final bool showCopy;
 
+  /// 为 true 时跳过重复 `jsonDecode` / `JsonEncoder` 格式化（调用方已确保是
+  /// 2 空格缩进的合法 JSON）。
+  final bool isPreformatted;
+
   @override
   State<JsonCodeViewer> createState() => _JsonCodeViewerState();
 }
 
 class _JsonCodeViewerState extends State<JsonCodeViewer> {
+  static const int _compactRowThreshold = 40;
+
   final Set<int> _collapsed = <int>{};
   String _formatted = '';
   bool _isJson = false;
+  bool _hasFolds = false;
+  double _gutterWidth = 19.0;
   List<_DisplayLine> _lines = const [];
+  List<_VisibleRow> _visibleRows = const [];
+
+  _JsonPalette? _cachedPalette;
+  TextStyle? _cachedBaseStyle;
+  _JsonStyles? _cachedStyles;
+  final Map<String, List<TextSpan>> _spanCache = <String, List<TextSpan>>{};
 
   @override
   void initState() {
@@ -290,41 +445,54 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
   @override
   void didUpdateWidget(covariant JsonCodeViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.json != widget.json) {
+    if (oldWidget.json != widget.json ||
+        oldWidget.isPreformatted != widget.isPreformatted) {
       _collapsed.clear();
       _rebuild();
     }
   }
 
   void _rebuild() {
+    _spanCache.clear();
     final raw = widget.json.trim();
     if (raw.isEmpty) {
       _formatted = '';
       _isJson = false;
+      _hasFolds = false;
+      _gutterWidth = 19.0;
       _lines = const [];
+      _visibleRows = const [];
       return;
     }
     var formatted = widget.json;
     var valid = false;
-    try {
-      formatted = const JsonEncoder.withIndent('  ').convert(jsonDecode(raw));
+    if (widget.isPreformatted) {
       valid = true;
-    } catch (_) {
-      // 非合法 JSON：保留原文，按纯文本展示。
+    } else {
+      try {
+        formatted = const JsonEncoder.withIndent('  ').convert(jsonDecode(raw));
+        valid = true;
+      } catch (_) {
+        // 非合法 JSON：保留原文，按纯文本展示。
+      }
     }
     _formatted = formatted;
     _isJson = valid;
 
     final rawLines = formatted.split('\n');
+    _gutterWidth = 12.0 + '${rawLines.length}'.length * 7.0;
     if (!valid) {
+      _hasFolds = false;
       _lines = [
         for (var i = 0; i < rawLines.length; i++)
           _DisplayLine(lineNumber: i + 1, text: rawLines[i]),
       ];
+      _rebuildVisibleRows();
       return;
     }
 
     final folds = _computeFolds(rawLines);
+    _hasFolds = folds.isNotEmpty;
     final foldByStart = <int, _FoldRange>{
       for (final fold in folds) fold.startLine: fold,
     };
@@ -336,70 +504,90 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
           fold: foldByStart[i],
         ),
     ];
+    _rebuildVisibleRows();
   }
 
+  void _rebuildVisibleRows() {
+    final rows = <_VisibleRow>[];
+    var index = 0;
+    while (index < _lines.length) {
+      final line = _lines[index];
+      final fold = line.fold;
+      if (fold != null && _collapsed.contains(index)) {
+        rows.add(_VisibleRow(
+          line: line,
+          displayText: _summaryFor(line, fold),
+          collapsed: true,
+        ));
+        index = fold.endLine + 1;
+      } else {
+        rows.add(_VisibleRow(
+          line: line,
+          displayText: line.text,
+          collapsed: false,
+        ));
+        index++;
+      }
+    }
+    _visibleRows = rows;
+  }
+
+  /// 单趟 O(N) 计算所有多行对象/数组折叠区间及其直接子项数。
   static List<_FoldRange> _computeFolds(List<String> lines) {
     final folds = <_FoldRange>[];
     final stack = <_OpenBracket>[];
     for (var lineIndex = 0; lineIndex < lines.length; lineIndex++) {
       final line = lines[lineIndex];
+      final length = line.length;
+      var indent = 0;
+      while (indent < length && line.codeUnitAt(indent) == _chSpace) {
+        indent++;
+      }
+
+      if (indent < length && stack.isNotEmpty) {
+        final top = stack.last;
+        final first = line.codeUnitAt(indent);
+        if (indent == top.indent + 2 &&
+            first != _chRBrace &&
+            first != _chRBracket) {
+          top.childCount++;
+        }
+      }
+
       var inString = false;
       var escaped = false;
-      for (var i = 0; i < line.length; i++) {
-        final ch = line[i];
+      for (var i = indent; i < length; i++) {
+        final code = line.codeUnitAt(i);
         if (inString) {
           if (escaped) {
             escaped = false;
-          } else if (ch == r'\') {
+          } else if (code == _chBackslash) {
             escaped = true;
-          } else if (ch == '"') {
+          } else if (code == _chQuote) {
             inString = false;
           }
           continue;
         }
-        if (ch == '"') {
+        if (code == _chQuote) {
           inString = true;
           continue;
         }
-        if (ch == '{' || ch == '[') {
-          stack.add(_OpenBracket(lineIndex, ch));
-        } else if (ch == '}' || ch == ']') {
+        if (code == _chLBrace || code == _chLBracket) {
+          stack.add(_OpenBracket(lineIndex, code == _chLBrace, indent));
+        } else if (code == _chRBrace || code == _chRBracket) {
           if (stack.isEmpty) continue;
           final open = stack.removeLast();
           if (open.line == lineIndex) continue;
           folds.add(_FoldRange(
             startLine: open.line,
             endLine: lineIndex,
-            isObject: open.char == '{',
-            itemCount: _countDirectChildren(lines, open.line, lineIndex),
+            isObject: open.isObject,
+            itemCount: open.childCount,
           ));
         }
       }
     }
     return folds;
-  }
-
-  static int _countDirectChildren(List<String> lines, int start, int end) {
-    final childIndent = _indentOf(lines[start]) + 2;
-    var count = 0;
-    for (var i = start + 1; i < end; i++) {
-      final line = lines[i];
-      if (line.trim().isEmpty) continue;
-      if (_indentOf(line) != childIndent) continue;
-      final trimmed = line.trimLeft();
-      if (trimmed.startsWith('}') || trimmed.startsWith(']')) continue;
-      count++;
-    }
-    return count;
-  }
-
-  static int _indentOf(String line) {
-    var count = 0;
-    for (var i = 0; i < line.length; i++) {
-      if (line[i] != ' ') break;
-      count++;
-    }
-    return count;
   }
 
   String _summaryFor(_DisplayLine line, _FoldRange fold) {
@@ -417,16 +605,28 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
   void _toggle(int startLine) {
     setState(() {
       if (!_collapsed.remove(startLine)) _collapsed.add(startLine);
+      _rebuildVisibleRows();
     });
   }
 
-  void _expandAll() => setState(_collapsed.clear);
+  void _expandAll() {
+    if (_collapsed.isEmpty) return;
+    setState(() {
+      _collapsed.clear();
+      _rebuildVisibleRows();
+    });
+  }
 
   void _collapseAll() {
     setState(() {
       _collapsed
         ..clear()
-        ..addAll(_lines.where((line) => line.fold != null).map((line) => line.lineNumber - 1));
+        ..addAll(
+          _lines
+              .where((line) => line.fold != null)
+              .map((line) => line.lineNumber - 1),
+        );
+      _rebuildVisibleRows();
     });
   }
 
@@ -439,10 +639,38 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
     );
   }
 
+  _JsonStyles _ensureStyles(_JsonPalette palette, TextStyle base) {
+    if (_cachedStyles == null ||
+        _cachedPalette != palette ||
+        _cachedBaseStyle != base) {
+      _cachedPalette = palette;
+      _cachedBaseStyle = base;
+      _cachedStyles = _JsonStyles(base, palette);
+      _spanCache.clear();
+    }
+    return _cachedStyles!;
+  }
+
+  List<TextSpan> _cachedSpansFor(String text, _JsonStyles styles) {
+    return _spanCache.putIfAbsent(text, () => _spansForLine(text, styles));
+  }
+
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
     final base = MeridianTheme.mono(size: 12, color: mc.inkPrimary, height: 1.5);
+    final palette = _JsonPalette.of(context);
+    final styles = _ensureStyles(palette, base);
+    final lineNumberStyle = MeridianTheme.mono(
+      size: 11,
+      color: mc.inkMuted.withValues(alpha: 0.8),
+      height: 1.5,
+    );
+    final foldArrowStyle = TextStyle(
+      fontSize: 11,
+      height: 1.6,
+      color: mc.inkSecondary,
+    );
 
     return Container(
       decoration: BoxDecoration(
@@ -472,23 +700,98 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
                   style: TextStyle(fontSize: 11.5, color: mc.warning),
                 ),
               ),
-            ConstrainedBox(
-              constraints: widget.maxHeight == null
-                  ? const BoxConstraints()
-                  : BoxConstraints(maxHeight: widget.maxHeight!),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
-                child: SelectionArea(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: _buildRows(base),
-                  ),
-                ),
-              ),
+            _buildCodeBody(
+              base: base,
+              styles: styles,
+              lineNumberStyle: lineNumberStyle,
+              foldArrowStyle: foldArrowStyle,
             ),
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildCodeBody({
+    required TextStyle base,
+    required _JsonStyles styles,
+    required TextStyle lineNumberStyle,
+    required TextStyle foldArrowStyle,
+  }) {
+    Widget buildCompactColumn() {
+      return RepaintBoundary(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
+          child: SelectionArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final row in _visibleRows)
+                  _buildRow(
+                    row,
+                    base: base,
+                    styles: styles,
+                    lineNumberStyle: lineNumberStyle,
+                    foldArrowStyle: foldArrowStyle,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget buildVirtualizedList({
+      required bool shrinkWrap,
+      ScrollPhysics? physics,
+    }) {
+      return RepaintBoundary(
+        child: SelectionArea(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
+            shrinkWrap: shrinkWrap,
+            physics: physics,
+            itemCount: _visibleRows.length,
+            itemBuilder: (context, index) => _buildRow(
+              _visibleRows[index],
+              base: base,
+              styles: styles,
+              lineNumberStyle: lineNumberStyle,
+              foldArrowStyle: foldArrowStyle,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final maxHeight = widget.maxHeight;
+    if (maxHeight != null) {
+      if (_visibleRows.length <= _compactRowThreshold) {
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: buildCompactColumn(),
+        );
+      }
+      return SizedBox(
+        height: maxHeight,
+        child: buildVirtualizedList(shrinkWrap: false),
+      );
+    }
+
+    if (_visibleRows.length <= _compactRowThreshold) {
+      return buildCompactColumn();
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.hasBoundedHeight) {
+          return buildVirtualizedList(shrinkWrap: false);
+        }
+        return buildVirtualizedList(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+        );
+      },
     );
   }
 
@@ -517,12 +820,12 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
           _ViewerToolButton(
             icon: Icons.unfold_more_rounded,
             tooltip: '全部展开',
-            onPressed: _lines.any((line) => line.fold != null) ? _expandAll : null,
+            onPressed: _hasFolds ? _expandAll : null,
           ),
           _ViewerToolButton(
             icon: Icons.unfold_less_rounded,
             tooltip: '全部折叠',
-            onPressed: _lines.any((line) => line.fold != null) ? _collapseAll : null,
+            onPressed: _hasFolds ? _collapseAll : null,
           ),
           if (widget.showCopy)
             _ViewerToolButton(
@@ -535,47 +838,27 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
     );
   }
 
-  List<Widget> _buildRows(TextStyle base) {
-    final rows = <Widget>[];
-    var index = 0;
-    while (index < _lines.length) {
-      final line = _lines[index];
-      final fold = line.fold;
-      if (fold != null && _collapsed.contains(index)) {
-        rows.add(_buildRow(line, _summaryFor(line, fold), base, collapsed: true));
-        index = fold.endLine + 1;
-      } else {
-        rows.add(_buildRow(line, line.text, base, collapsed: false));
-        index++;
-      }
-    }
-    return rows;
-  }
-
   Widget _buildRow(
-    _DisplayLine line,
-    String displayText,
-    TextStyle base, {
-    required bool collapsed,
+    _VisibleRow row, {
+    required TextStyle base,
+    required _JsonStyles styles,
+    required TextStyle lineNumberStyle,
+    required TextStyle foldArrowStyle,
   }) {
-    final mc = context.mc;
-    final palette = _JsonPalette.of(context);
+    final line = row.line;
     final fold = line.fold;
-    final gutterWidth = 12.0 + '${_lines.length}'.length * 7.0;
+    final collapsed = row.collapsed;
+    final displayText = row.displayText;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          width: gutterWidth,
+          width: _gutterWidth,
           child: Text(
             '${line.lineNumber}',
             textAlign: TextAlign.right,
-            style: MeridianTheme.mono(
-              size: 11,
-              color: mc.inkMuted.withValues(alpha: 0.8),
-              height: 1.5,
-            ),
+            style: lineNumberStyle,
           ),
         ),
         SizedBox(
@@ -584,18 +867,16 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
               ? const SizedBox.shrink()
               : Semantics(
                   button: true,
-                  label: collapsed ? '展开第 ${line.lineNumber} 行' : '折叠第 ${line.lineNumber} 行',
+                  label: collapsed
+                      ? '展开第 ${line.lineNumber} 行'
+                      : '折叠第 ${line.lineNumber} 行',
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => _toggle(line.lineNumber - 1),
                     child: Text(
                       collapsed ? '▸' : '▾',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.6,
-                        color: mc.inkSecondary,
-                      ),
+                      style: foldArrowStyle,
                     ),
                   ),
                 ),
@@ -611,7 +892,7 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
               TextSpan(
                 children: displayText.isEmpty
                     ? <TextSpan>[TextSpan(text: ' ', style: base)]
-                    : _spansForLine(displayText, palette, base),
+                    : _cachedSpansFor(displayText, styles),
               ),
               style: base,
             ),
@@ -646,7 +927,9 @@ class _ViewerToolButton extends StatelessWidget {
           child: Icon(
             icon,
             size: 15,
-            color: onPressed == null ? mc.inkMuted.withValues(alpha: 0.5) : mc.inkSecondary,
+            color: onPressed == null
+                ? mc.inkMuted.withValues(alpha: 0.5)
+                : mc.inkSecondary,
           ),
         ),
       ),

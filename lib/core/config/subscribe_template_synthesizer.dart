@@ -170,9 +170,10 @@ class SubscribeTemplateSynthesizer {
 
     // 全部节点（含未被模板引用的分组）都要追加，保持 profile -> groups 顺序。
     final allNodes = <ProxyNode>[];
+    final seenNodes = Set<ProxyNode>.identity();
     void addNodes(Iterable<ProxyNode> nodes) {
       for (final node in nodes) {
-        if (!allNodes.any((existing) => identical(existing, node))) {
+        if (seenNodes.add(node)) {
           allNodes.add(node);
         }
       }
@@ -354,29 +355,96 @@ class SubscribeTemplateSynthesizer {
 
   /// 扫描模板 JSON 中的 `{变量名}` / `{变量名|前缀}` 占位符。
   ///
+  /// 优先把模板解析为 JSON AST，遍历所有字符串值（以及字符串键）提取
+  /// `{...}`，彻底避免把 JSON 结构花括号误判为变量，同时正确处理 JSON
+  /// 转义（如 `\u007b`、`\"`）与嵌入在 URL / 文本中的多个占位符；
+  /// 若模板暂不是合法 JSON（如含注释的草稿），则回退到正则扫描。
+  ///
   /// 按出现顺序去重返回变量名（不含花括号），排除内置的
   /// `all` / `default` / `默认`——它们由 `{all}` 语义统一处理，
   /// 不需要用户再绑定。分组增强模板只存一个标记，返回空列表。
   static List<String> extractPlaceholders(String templateJson) {
-    final result = <String>[];
-    for (final match in _placeholderPattern.allMatches(templateJson)) {
-      final inner = (match.group(1) ?? '').trim();
-      if (inner.isEmpty) continue;
-      final label = inner.split('|').first.trim();
-      if (label.isEmpty) continue;
-      if (_reservedPlaceholderLabels.contains(label) ||
-          _reservedPlaceholderLabels.contains(label.toLowerCase())) {
-        continue;
-      }
-      if (!result.contains(label)) result.add(label);
+    if (templateJson.isEmpty || templateJson.contains(_groupedMarker)) {
+      return const <String>[];
     }
-    return result;
+    final cached = _placeholderCache[templateJson];
+    if (cached != null) return cached;
+
+    final result = <String>[];
+    final seen = <String>{};
+
+    void recordLabel(String rawInner) {
+      final inner = rawInner.trim();
+      if (inner.isEmpty) return;
+      final label = inner.split('|').first.trim();
+      if (label.isEmpty) return;
+      if (_isReservedPlaceholder(label)) return;
+      if (seen.add(label)) result.add(label);
+    }
+
+    void scanString(String text) {
+      if (!text.contains('{')) return;
+      for (final match in _stringPlaceholderPattern.allMatches(text)) {
+        final inner = match.group(1);
+        if (inner != null) recordLabel(inner);
+      }
+    }
+
+    void walk(Object? node) {
+      if (node is String) {
+        scanString(node);
+        return;
+      }
+      if (node is Map) {
+        for (final entry in node.entries) {
+          if (entry.key is String) scanString(entry.key as String);
+          walk(entry.value);
+        }
+        return;
+      }
+      if (node is List) {
+        for (final item in node) {
+          walk(item);
+        }
+      }
+    }
+
+    var parsedJson = false;
+    try {
+      final decoded = jsonDecode(templateJson);
+      parsedJson = true;
+      walk(decoded);
+    } on FormatException {
+      // 非合法 JSON（例如带注释或正在编辑的草稿）：回退到原文本正则扫描。
+    }
+
+    if (!parsedJson) {
+      for (final match in _rawPlaceholderPattern.allMatches(templateJson)) {
+        final inner = match.group(1);
+        if (inner != null) recordLabel(inner);
+      }
+    }
+
+    final frozen = List<String>.unmodifiable(result);
+    if (_placeholderCache.length >= _maxPlaceholderCacheEntries) {
+      _placeholderCache.remove(_placeholderCache.keys.first);
+    }
+    _placeholderCache[templateJson] = frozen;
+    return frozen;
   }
 
-  // 只匹配「花括号里是占位符名」的片段：首个字符不能是引号/花括号/空白，
-  // 这样 JSON 结构里的 `{"tag": "x"}` 不会被误当成占位符。
-  static final RegExp _placeholderPattern =
-      RegExp(r'\{\s*([^"{}|\s][^{}|]*?)\s*(?:\|[^{}]*)?\}');
+  static const int _maxPlaceholderCacheEntries = 32;
+  static final Map<String, List<String>> _placeholderCache =
+      <String, List<String>>{};
+
+  /// 已解码 JSON 字符串值内的 `{...}` 占位符匹配。
+  /// 不跨行且不含嵌套花括号，兼容嵌入文本、空格、符号、引号、数字与 `|前缀`。
+  static final RegExp _stringPlaceholderPattern = RegExp(r'\{([^{}\r\n]+)\}');
+
+  /// 非合法 JSON 时的原文本回退正则：首个字符不能是引号/花括号/空白，
+  /// 避免把 `{"tag": "x"}` 等 JSON 对象结构误判为占位符。
+  static final RegExp _rawPlaceholderPattern =
+      RegExp(r'\{\s*([^"{}|\s\r\n][^{}|\r\n]*?)\s*(?:\|[^{}\r\n]*)?\}');
 
   static const Set<String> _reservedPlaceholderLabels = {
     'all',
@@ -384,16 +452,61 @@ class SubscribeTemplateSynthesizer {
     '默认',
   };
 
-  /// 递归替换模板 JSON 字符串值里的文本型变量占位符。
+  static bool _isReservedPlaceholder(String label) {
+    return _reservedPlaceholderLabels.contains(label) ||
+        _reservedPlaceholderLabels.contains(label.toLowerCase());
+  }
+
+  /// 递归替换模板 JSON 字符串值（及字符串键）里的文本型变量占位符。
   static void _applyTextVariables(Object? node, Map<String, String> variables) {
+    final normalized = <String, String>{};
+    for (final entry in variables.entries) {
+      final key = entry.key.trim();
+      final value = entry.value;
+      if (key.isEmpty || value.isEmpty) continue;
+      // 内置占位符不能当文本变量覆盖，避免破坏 {all} 的节点展开。
+      if (_isReservedPlaceholder(key)) continue;
+      normalized[key] = value;
+    }
+    if (normalized.isEmpty) return;
+    _applyNormalizedTextVariables(node, normalized);
+  }
+
+  static void _applyNormalizedTextVariables(
+    Object? node,
+    Map<String, String> variables,
+  ) {
     if (node is Map) {
-      for (final key in node.keys.toList()) {
-        final value = node[key];
-        if (value is String) {
-          final replaced = _replaceTextVariables(value, variables);
-          if (replaced != value) node[key] = replaced;
+      final entries = node.entries.toList(growable: false);
+      var keyChanged = false;
+      final nextEntries = <MapEntry<Object?, Object?>>[];
+      for (final entry in entries) {
+        var nextKey = entry.key;
+        if (nextKey is String) {
+          final replacedKey = _replaceTextVariables(nextKey, variables);
+          if (replacedKey != nextKey) {
+            nextKey = replacedKey;
+            keyChanged = true;
+          }
+        }
+        var nextValue = entry.value;
+        if (nextValue is String) {
+          nextValue = _replaceTextVariables(nextValue, variables);
         } else {
-          _applyTextVariables(value, variables);
+          _applyNormalizedTextVariables(nextValue, variables);
+        }
+        nextEntries.add(MapEntry<Object?, Object?>(nextKey, nextValue));
+      }
+      if (keyChanged) {
+        node.clear();
+        for (final entry in nextEntries) {
+          node[entry.key] = entry.value;
+        }
+      } else {
+        for (var i = 0; i < entries.length; i++) {
+          if (!identical(nextEntries[i].value, entries[i].value)) {
+            node[entries[i].key] = nextEntries[i].value;
+          }
         }
       }
       return;
@@ -405,7 +518,7 @@ class SubscribeTemplateSynthesizer {
           final replaced = _replaceTextVariables(value, variables);
           if (replaced != value) node[i] = replaced;
         } else {
-          _applyTextVariables(value, variables);
+          _applyNormalizedTextVariables(value, variables);
         }
       }
     }
@@ -415,19 +528,17 @@ class SubscribeTemplateSynthesizer {
     String source,
     Map<String, String> variables,
   ) {
-    var result = source;
-    for (final entry in variables.entries) {
-      final key = entry.key.trim();
-      final value = entry.value;
-      if (key.isEmpty || value.isEmpty) continue;
-      // 内置占位符不能当文本变量覆盖，避免破坏 {all} 的节点展开。
-      if (_reservedPlaceholderLabels.contains(key) ||
-          _reservedPlaceholderLabels.contains(key.toLowerCase())) {
-        continue;
+    if (!source.contains('{')) return source;
+    return source.replaceAllMapped(_stringPlaceholderPattern, (match) {
+      final inner = (match.group(1) ?? '').trim();
+      if (inner.isEmpty) return match.group(0)!;
+      final label = inner.split('|').first.trim();
+      if (label.isEmpty || _isReservedPlaceholder(label)) {
+        return match.group(0)!;
       }
-      result = result.replaceAll('{$key}', value);
-    }
-    return result;
+      final replacement = variables[label];
+      return replacement ?? match.group(0)!;
+    });
   }
 
   static Map<String, dynamic> _decodeTemplate(String source) {
@@ -626,7 +737,9 @@ class SubscribeTemplateSynthesizer {
       return null;
     }
     final inner = trimmed.substring(1, trimmed.length - 1);
-    if (inner.trim().isEmpty) return null;
+    if (inner.trim().isEmpty || inner.contains('{') || inner.contains('}')) {
+      return null;
+    }
     final parts = inner.split('|');
     final label = parts.first.trim();
     if (label.isEmpty) return null;
@@ -649,7 +762,8 @@ class SubscribeTemplateSynthesizer {
         return _ResolvedGroup(entry.key, entry.value);
       }
     }
-    if (_defaultAliases(profile).contains(label)) {
+    if (_defaultAliases(profile).contains(label) ||
+        _isReservedPlaceholder(label)) {
       if (groups.containsKey('all')) {
         return _ResolvedGroup('all', groups['all'] ?? const <ProxyNode>[]);
       }
@@ -993,8 +1107,16 @@ class SubscribeTemplateSynthesizer {
   }
 
   static Object? _deepCopy(Object? value) {
-    if (value == null) return null;
-    return jsonDecode(jsonEncode(value));
+    if (value is Map) {
+      return <String, dynamic>{
+        for (final entry in value.entries)
+          entry.key.toString(): _deepCopy(entry.value),
+      };
+    }
+    if (value is List) {
+      return <dynamic>[for (final item in value) _deepCopy(item)];
+    }
+    return value;
   }
 
   static List<Map<String, dynamic>> _asMapList(Object? value) {

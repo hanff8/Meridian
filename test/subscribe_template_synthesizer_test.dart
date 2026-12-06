@@ -572,4 +572,172 @@ void main() {
     }
     expect(SubscribeTemplateCatalog.byId('does-not-exist'), isNull);
   });
+
+  test('extractPlaceholders 全量扫描嵌套 JSON 节点、嵌入文本与特殊字符且不误判 JSON 花括号', () {
+    final json = _template({
+      'dns': {
+        'servers': [
+          {
+            'type': 'https',
+            'tag': 'doh',
+            'server': 'https://{doh.host}:{doh_port}/dns-query',
+            'headers': {
+              '{header_key}': 'Bearer {auth token}',
+            },
+          },
+        ],
+      },
+      'inbounds': [
+        {'type': 'mixed', 'tag': 'prefix-{in-tag}-suffix'},
+      ],
+      'outbounds': [
+        {
+          'type': 'selector',
+          'tag': 'proxy',
+          'outbounds': [
+            '{all}',
+            '{ALL}',
+            '{Default}',
+            '{默认}',
+            '{all|❤️ }',
+            '{机场1|❤️ }',
+            '{my var}',
+            '{sub/hk}',
+            '{🚀 节点}',
+            '{123}',
+            '{sub_1}',
+            '{"quoted"}',
+            '{}',
+            '{   }',
+            '{|prefix}',
+          ],
+        },
+      ],
+      'route': {
+        'rules': [
+          {
+            'domain': ['{a}/{b}', '{host:port}'],
+            'outbound': 'proxy',
+          },
+        ],
+      },
+      'experimental': {
+        'cache_file': {'path': '{cache_dir}/cache.db'},
+      },
+      'ntp': {'enabled': true, 'server': '{ntp_server}'},
+    });
+
+    final keys = SubscribeTemplateSynthesizer.extractPlaceholders(json);
+
+    expect(
+      keys,
+      [
+        'doh.host',
+        'doh_port',
+        'header_key',
+        'auth token',
+        'in-tag',
+        '机场1',
+        'my var',
+        'sub/hk',
+        '🚀 节点',
+        '123',
+        'sub_1',
+        '"quoted"',
+        'a',
+        'b',
+        'host:port',
+        'cache_dir',
+        'ntp_server',
+      ],
+    );
+    // 同一模板文本再次扫描命中缓存，返回同一只读列表实例。
+    final again = SubscribeTemplateSynthesizer.extractPlaceholders(json);
+    expect(identical(keys, again), isTrue);
+  });
+
+  test('extractPlaceholders 支持 JSON Unicode 转义与非法 JSON 回退扫描', () {
+    const unicodeTemplate =
+        r'{"dns":{"server":"\u007buni_dns\u007d","tag":"{\u673a\u573a1}"}}';
+    expect(
+      SubscribeTemplateSynthesizer.extractPlaceholders(unicodeTemplate),
+      ['uni_dns', '机场1'],
+    );
+
+    const draftWithComment = '''
+{
+  // 非严格 JSON 草稿，回退正则扫描仍应跳过 JSON 对象花括号
+  "outbounds": [
+    {"type": "selector", "tag": "proxy", "outbounds": ["{机场A|⚡ }", "{my_var}", "{all}"]}
+  ],
+  "dns": {"server": "https://{dns_host}/dns-query"}
+}
+''';
+    expect(
+      SubscribeTemplateSynthesizer.extractPlaceholders(draftWithComment),
+      ['机场A', 'my_var', 'dns_host'],
+    );
+  });
+
+  test('文本变量支持嵌入文本、内部空白、|后缀、JSON 键名且避免二次替换', () {
+    final template = SubscribeTemplate(
+      id: 't',
+      name: 't',
+      description: '',
+      configJson: _template({
+        'dns': {
+          'servers': [
+            {
+              'type': 'https',
+              'tag': 'doh',
+              'server': '{ doh_host }',
+              'path': '/{doh_path|default}',
+              'headers': {'{hdr_key}': 'v={a}/{b}'},
+            },
+          ],
+          'final': 'doh',
+        },
+        'outbounds': [
+          {
+            'type': 'selector',
+            'tag': 'proxy',
+            'outbounds': ['{ALL}', '{机场1|❤️ }'],
+          },
+          {'type': 'direct', 'tag': 'direct'},
+        ],
+        'ntp': {'enabled': true, 'server': '{ntp_host}'},
+      }),
+    );
+
+    final result = synthesizer.synthesize(
+      template: template,
+      profile: _profile([_node('hk-01')]),
+      settings: settings,
+      groups: {
+        '机场1': [_node('sg-01')],
+      },
+      customTextVariables: {
+        'doh_host': 'dns.example.com',
+        'doh_path': 'custom-query',
+        'hdr_key': 'X-Token',
+        // {a} 的值里含 {b}，单趟替换不应把 {a} 的结果再替换一次。
+        'a': 'literal-{b}',
+        'b': 'second',
+        'ntp_host': 'time.cloudflare.com',
+      },
+    );
+
+    final config = _config(result);
+    final dnsServers =
+        ((config['dns'] as Map)['servers'] as List).cast<Map<String, dynamic>>();
+    final doh = dnsServers.firstWhere((s) => s['tag'] == 'doh');
+    final proxy = _outbounds(config).firstWhere((o) => o['tag'] == 'proxy');
+
+    expect(doh['server'], 'dns.example.com');
+    expect(doh['path'], '/custom-query');
+    expect((doh['headers'] as Map)['X-Token'], 'v=literal-{b}/second');
+    expect((config['ntp'] as Map)['server'], 'time.cloudflare.com');
+    expect(proxy['outbounds'], containsAll(['hk-01', '❤️ sg-01']));
+    expect(result.warnings.any((w) => w.contains('未知占位符')), isFalse);
+  });
 }

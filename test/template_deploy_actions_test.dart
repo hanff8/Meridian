@@ -12,6 +12,7 @@ import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/template_deploy_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
+import 'package:meridian/ui/widgets/json_code_viewer.dart';
 
 /// 「模板与部署」页的模板预览与「导入为当前配置」测试。
 ///
@@ -100,8 +101,10 @@ void main() {
         name: '自定义占位模板',
         description: '测试自定义占位符是否原样保留',
         configJson:
-            '{"outbounds":[{"type":"selector","tag":"proxy",'
-            '"outbounds":["{机场1}","{机场2|❤️ }","{custom_tag}"]},'
+            '{"dns":{"servers":[{"type":"https","tag":"doh",'
+            '"server":"https://{doh_host}/dns-query"}]},'
+            '"outbounds":[{"type":"selector","tag":"proxy",'
+            '"outbounds":["{机场1}","{机场2|❤️ }","{custom_tag}","{my var}","{123}"]},'
             '{"type":"direct","tag":"direct"}],'
             '"providers":{"auto_set_outbounds_dns":'
             '{"proxy":"remote","direct":"local"}}}',
@@ -144,24 +147,51 @@ void main() {
     expect(find.text('内置模板'), findsOneWidget);
     expect(find.textContaining('字节数'), findsOneWidget);
     // 预览展示模板本体：TUN 入站字段与 {all} / {机场1} 占位符都要保留，
-    // 不能被展开后的运行配置替换。
+    // 不能被展开后的运行配置替换。JsonCodeViewer 对长 JSON 做虚拟化渲染，
+    // 这里同时校验传入的完整文本与滚动后的实际渲染行。
+    final viewer = tester.widget<JsonCodeViewer>(find.byType(JsonCodeViewer));
+    expect(viewer.json, contains('"tun-in"'));
+    expect(viewer.json, contains('{all}'));
+    expect(viewer.json, contains('{机场1}'));
+    expect(viewer.json, contains('"filter"'));
+
+    final viewerFinder = find.byType(JsonCodeViewer);
+    final viewerScrollable = find.descendant(
+      of: viewerFinder,
+      matching: find.byType(Scrollable),
+    );
+    Finder inViewer(String text) => find.descendant(
+          of: viewerFinder,
+          matching: find.textContaining(text, findRichText: true),
+        );
+
+    await tester.scrollUntilVisible(
+      inViewer('"tun-in"'),
+      200,
+      scrollable: viewerScrollable,
+    );
     expect(
-      find.textContaining('"tun-in"', findRichText: true),
+      inViewer('"tun-in"'),
       findsWidgets,
       reason: '预览应展示模板本体的完整 JSON',
     );
+    await tester.scrollUntilVisible(
+      inViewer('{机场1}'),
+      200,
+      scrollable: viewerScrollable,
+    );
     expect(
-      find.textContaining('{all}', findRichText: true),
+      inViewer('{all}'),
       findsWidgets,
       reason: '模板占位符 {all} 必须保留',
     );
     expect(
-      find.textContaining('{机场1}', findRichText: true),
+      inViewer('{机场1}'),
       findsWidgets,
       reason: '模板占位符 {机场1} 必须保留',
     );
     expect(
-      find.textContaining('"filter"', findRichText: true),
+      inViewer('"filter"'),
       findsWidgets,
       reason: '模板扩展字段 filter 必须保留',
     );
@@ -255,6 +285,42 @@ void main() {
     expect(find.text('{机场1}'), findsWidgets);
     expect(find.text('{机场2}'), findsWidgets);
     expect(find.text('新增变量'), findsOneWidget);
+
+    // 切到自定义占位模板后，非出站段（dns URL）与含空格/数字的占位符也应全部扫出。
+    await tester.tap(find.textContaining('内置 · TUN 完整模板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('自定义 · 自定义占位模板').last);
+    await _settle(tester);
+
+    expect(find.text('{doh_host}'), findsWidgets);
+    expect(find.text('{custom_tag}'), findsWidgets);
+    expect(find.text('{my var}'), findsWidgets);
+    expect(find.text('{123}'), findsWidgets);
+  });
+
+  testWidgets('切走再切回模板与部署页时从缓存零闪烁即时恢复', (tester) async {
+    controller.templateConfig.reset();
+    await _pumpPage(tester, controller);
+    expect(controller.templateConfig.hasCachedResources, isTrue);
+    expect(controller.templateConfig.hasConfig, isTrue);
+
+    // 模拟切到其他导航页（销毁 TemplateDeployScreen），再切回。
+    await tester.pumpWidget(MaterialApp(
+      theme: MeridianTheme.build(dark: false),
+      home: const Scaffold(body: SizedBox.shrink()),
+    ));
+    await tester.pump();
+
+    await tester.pumpWidget(MaterialApp(
+      theme: MeridianTheme.build(dark: false),
+      home: Scaffold(body: TemplateDeployScreen(controller: controller)),
+    ));
+    // 仅 pump 一帧（不触发任何异步磁盘 IO）：应直接展示已缓存的模板和预览，无加载闪烁。
+    await tester.pump();
+
+    expect(find.text('正在读取本机模板…'), findsNothing);
+    expect(find.text('尚未生成配置'), findsNothing);
+    expect(find.text('占位符变量'), findsOneWidget);
   });
 
   testWidgets('导入为当前配置写入订阅与配置并设为当前', (tester) async {
