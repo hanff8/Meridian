@@ -16,7 +16,15 @@ const double _kRowInset = 8;
 const double _kDetailLabelWidth = 72;
 
 /// 可排序列：点击表头按钮后，按该维度对过滤后的连接列表升/降序排列。
-enum _ConnSortColumn { network, destination, chain, traffic, speed, age, process }
+enum _ConnSortColumn {
+  network,
+  destination,
+  chain,
+  traffic,
+  speed,
+  age,
+  process,
+}
 
 class ConnectionsScreen extends StatefulWidget {
   const ConnectionsScreen({super.key, required this.controller});
@@ -56,20 +64,24 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   int _compareConnection(ActiveConnection a, ActiveConnection b) {
     final int r = switch (_sortColumn) {
       _ConnSortColumn.network => a.network.compareTo(b.network),
-      _ConnSortColumn.destination =>
-        a.destination.toLowerCase().compareTo(b.destination.toLowerCase()),
-      _ConnSortColumn.chain => a.chains
-          .reversed
-          .join(' › ')
-          .toLowerCase()
-          .compareTo(b.chains.reversed.join(' › ').toLowerCase()),
-      _ConnSortColumn.traffic =>
-        (a.uploadBytes + a.downloadBytes).compareTo(b.uploadBytes + b.downloadBytes),
-      _ConnSortColumn.speed =>
-        (a.uploadSpeed + a.downloadSpeed).compareTo(b.uploadSpeed + b.downloadSpeed),
+      _ConnSortColumn.destination => a.destination.toLowerCase().compareTo(
+        b.destination.toLowerCase(),
+      ),
+      _ConnSortColumn.chain =>
+        a.chains.reversed
+            .join(' › ')
+            .toLowerCase()
+            .compareTo(b.chains.reversed.join(' › ').toLowerCase()),
+      _ConnSortColumn.traffic => (a.uploadBytes + a.downloadBytes).compareTo(
+        b.uploadBytes + b.downloadBytes,
+      ),
+      _ConnSortColumn.speed => (a.uploadSpeed + a.downloadSpeed).compareTo(
+        b.uploadSpeed + b.downloadSpeed,
+      ),
       _ConnSortColumn.age => a.startTime.compareTo(b.startTime),
-      _ConnSortColumn.process =>
-        a.processName.toLowerCase().compareTo(b.processName.toLowerCase()),
+      _ConnSortColumn.process => a.processName.toLowerCase().compareTo(
+        b.processName.toLowerCase(),
+      ),
     };
     return _sortAsc ? r : -r;
   }
@@ -86,67 +98,77 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
-    final all = ctrl.connections;
-    final q = _query.trim().toLowerCase();
+    // 连接快照随轮询高频变化；只让本页跟随遥测通知，外壳与其它页面不动。
+    return ListenableBuilder(
+      listenable: ctrl.telemetry,
+      builder: (context, _) {
+        final all = ctrl.connections;
+        final q = _query.trim().toLowerCase();
 
-    final filtered = all.where((conn) {
-      if (_networkFilter != 'ALL' && conn.network != _networkFilter) {
-        return false;
-      }
-      if (q.isEmpty) return true;
-      return conn.destination.toLowerCase().contains(q) ||
-          conn.rule.toLowerCase().contains(q) ||
-          conn.chains.any((c) => c.toLowerCase().contains(q)) ||
-          conn.processName.toLowerCase().contains(q);
-    }).toList()
-      ..sort(_compareConnection);
+        final filtered = all.where((conn) {
+          if (_networkFilter != 'ALL' && conn.network != _networkFilter) {
+            return false;
+          }
+          if (q.isEmpty) return true;
+          return conn.destination.toLowerCase().contains(q) ||
+              conn.rule.toLowerCase().contains(q) ||
+              conn.chains.any((c) => c.toLowerCase().contains(q)) ||
+              conn.processName.toLowerCase().contains(q);
+        }).toList()..sort(_compareConnection);
 
-    return Padding(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MeridianPageHeader(
-            title: '活动会话追踪',
-            subtitle: '实时监视通过 Clash API 捕获的 TCP / UDP 连接与规则命中链路',
-            badge: MeridianPill(text: '活动 ${filtered.length} / 总计 ${all.length}'),
+        return Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MeridianPageHeader(
+                title: '活动会话追踪',
+                subtitle: '实时监视通过 Clash API 捕获的 TCP / UDP 连接与规则命中链路',
+                badge: MeridianPill(
+                  text: '活动 ${filtered.length} / 总计 ${all.length}',
+                ),
+              ),
+              const SizedBox(height: 14),
+              _ConnectionsToolbar(
+                filter: _networkFilter,
+                onFilterChanged: (value) =>
+                    setState(() => _networkFilter = value),
+                onQueryChanged: (value) => setState(() => _query = value),
+                onCloseAll: all.isEmpty ? null : ctrl.closeAllConnections,
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: RepaintBoundary(
+                  child: MeridianCard(
+                    radius: 12,
+                    padding: const EdgeInsets.all(16),
+                    child: !ctrl.isConnected
+                        ? const MeridianEmptyState(
+                            icon: Icons.swap_horiz_rounded,
+                            title: '隧道尚未启动',
+                            subtitle: '启动隧道后将通过 Clash API 实时展示活动连接与规则命中链路',
+                          )
+                        : filtered.isEmpty
+                        ? const MeridianEmptyState(
+                            icon: Icons.link_off_rounded,
+                            title: '当前暂无活动连接',
+                            subtitle: '网络请求发出后，实时会话将显示在此处',
+                          )
+                        : _ConnectionTable(
+                            items: filtered,
+                            ageFormatter: _formatAge,
+                            onClose: ctrl.closeConnection,
+                            sortColumn: _sortColumn,
+                            sortAsc: _sortAsc,
+                            onSort: _toggleSort,
+                          ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-          _ConnectionsToolbar(
-            filter: _networkFilter,
-            onFilterChanged: (value) => setState(() => _networkFilter = value),
-            onQueryChanged: (value) => setState(() => _query = value),
-            onCloseAll: all.isEmpty ? null : ctrl.closeAllConnections,
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: MeridianCard(
-              radius: 12,
-              padding: const EdgeInsets.all(16),
-              child: !ctrl.isConnected
-                  ? const MeridianEmptyState(
-                      icon: Icons.swap_horiz_rounded,
-                      title: '隧道尚未启动',
-                      subtitle: '启动隧道后将通过 Clash API 实时展示活动连接与规则命中链路',
-                    )
-                  : filtered.isEmpty
-                      ? const MeridianEmptyState(
-                          icon: Icons.link_off_rounded,
-                          title: '当前暂无活动连接',
-                          subtitle: '网络请求发出后，实时会话将显示在此处',
-                        )
-                      : _ConnectionTable(
-                          items: filtered,
-                          ageFormatter: _formatAge,
-                          onClose: ctrl.closeConnection,
-                          sortColumn: _sortColumn,
-                          sortAsc: _sortAsc,
-                          onSort: _toggleSort,
-                        ),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -208,10 +230,7 @@ class _ConnectionsToolbar extends StatelessWidget {
           minWidth: 30,
           minHeight: 30,
         ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: 9,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       ),
     );
 
@@ -741,10 +760,7 @@ class _DetailField extends StatelessWidget {
               borderRadius: BorderRadius.circular(7),
               onTap: onCopy,
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 5,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
                   color: mc.surfaceRecessed,
                   borderRadius: BorderRadius.circular(7),
@@ -763,11 +779,7 @@ class _DetailField extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Icon(
-                      Icons.copy_rounded,
-                      size: 13,
-                      color: mc.inkMuted,
-                    ),
+                    Icon(Icons.copy_rounded, size: 13, color: mc.inkMuted),
                   ],
                 ),
               ),
@@ -866,10 +878,7 @@ void _showConnectionDetail(BuildContext context, ActiveConnection item) {
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: Text(
               '关闭',
-              style: TextStyle(
-                color: mc.accent,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(color: mc.accent, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -915,9 +924,7 @@ class _FilterPill extends StatelessWidget {
         mouseCursor: SystemMouseCursors.click,
         labelPadding: const EdgeInsets.symmetric(horizontal: 4),
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         color: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.disabled)) return mc.surfaceRecessed;
           if (states.contains(WidgetState.selected)) return mc.accentSoft;
@@ -1013,10 +1020,10 @@ class _ToolbarActionState extends State<_ToolbarAction> {
     final bg = !enabled
         ? mc.surfaceRecessed
         : _hovered
-            ? (tone == null
-                ? mc.surfaceHover
-                : Color.alphaBlend(tone.withValues(alpha: 0.1), mc.surface))
-            : mc.surface;
+        ? (tone == null
+              ? mc.surfaceHover
+              : Color.alphaBlend(tone.withValues(alpha: 0.1), mc.surface))
+        : mc.surface;
     final borderColor = enabled && _hovered ? mc.borderStrong : mc.border;
 
     return MouseRegion(

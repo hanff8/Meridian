@@ -64,93 +64,103 @@ class _LogsScreenState extends State<LogsScreen> {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final ctrl = widget.controller;
-    final q = _keyword.trim().toLowerCase();
+    // 日志按行高频追加；只让本页监听日志 Notifier。
+    return ListenableBuilder(
+      listenable: ctrl.coreLogs,
+      builder: (context, _) {
+        final q = _keyword.trim().toLowerCase();
 
-    final entries = ctrl.logs.reversed.where((item) {
-      if (q.isEmpty) return true;
-      return item.message.toLowerCase().contains(q) ||
-          item.source.toLowerCase().contains(q);
-    }).toList();
+        final entries = ctrl.logs.reversed.where((item) {
+          if (q.isEmpty) return true;
+          return item.message.toLowerCase().contains(q) ||
+              item.source.toLowerCase().contains(q);
+        }).toList();
 
-    return Padding(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MeridianPageHeader(
-            title: '内核日志',
-            subtitle: '实时接收 sing-box 内核运行事件、连接告警与调度日志',
-            badge: MeridianPill(text: '${entries.length} 条记录'),
-            actions: [
-              _HeaderAction(
-                icon: Icons.copy_rounded,
-                label: '复制',
-                onPressed: entries.isEmpty
-                    ? null
-                    : () {
-                        final text = entries
-                            .map(
-                              (e) =>
-                                  '[${_timeFmt.format(e.timestamp)}] [${e.level.toUpperCase()}] (${e.source}) ${e.message}',
-                            )
-                            .join('\n');
-                        Clipboard.setData(ClipboardData(text: text));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('已复制筛选日志到剪贴板')),
-                        );
-                      },
+        return Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MeridianPageHeader(
+                title: '内核日志',
+                subtitle: '实时接收 sing-box 内核运行事件、连接告警与调度日志',
+                badge: MeridianPill(text: '${entries.length} 条记录'),
+                actions: [
+                  _HeaderAction(
+                    icon: Icons.copy_rounded,
+                    label: '复制',
+                    onPressed: entries.isEmpty
+                        ? null
+                        : () {
+                            final text = entries
+                                .map(
+                                  (e) =>
+                                      '[${_timeFmt.format(e.timestamp)}] [${e.level.toUpperCase()}] (${e.source}) ${e.message}',
+                                )
+                                .join('\n');
+                            Clipboard.setData(ClipboardData(text: text));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('已复制筛选日志到剪贴板')),
+                            );
+                          },
+                  ),
+                  _HeaderAction(
+                    icon: Icons.delete_sweep_outlined,
+                    label: '清空',
+                    onPressed: ctrl.logs.isEmpty ? null : ctrl.clearLogs,
+                  ),
+                ],
               ),
-              _HeaderAction(
-                icon: Icons.delete_sweep_outlined,
-                label: '清空',
-                onPressed: ctrl.logs.isEmpty ? null : ctrl.clearLogs,
+              const SizedBox(height: 14),
+              _LogToolbar(
+                logLevelLabel: _logLevelLabel(ctrl.settings.logLevel),
+                onKeywordChanged: (value) => setState(() => _keyword = value),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: RepaintBoundary(
+                  child: MeridianCard(
+                    radius: 12,
+                    padding: const EdgeInsets.all(16),
+                    backgroundColor: mc.surfaceRecessed,
+                    child: entries.isEmpty
+                        ? const MeridianEmptyState(
+                            icon: Icons.terminal_rounded,
+                            title: '暂无匹配的内核日志记录',
+                            subtitle: '调整搜索关键字或等待核心输出新日志',
+                          )
+                        : LayoutBuilder(
+                            builder: (context, constraints) {
+                              // 窄窗口隐藏次要的来源列，保证日志正文不被挤压。
+                              final showSource = constraints.maxWidth >= 520;
+                              return ListView.builder(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                                itemCount: entries.length,
+                                itemBuilder: (context, index) {
+                                  final log = entries[index];
+                                  return _LogLine(
+                                    time: _timeFmt.format(log.timestamp),
+                                    level: log.level.toUpperCase(),
+                                    levelColor: _colorForLevel(log.level, mc),
+                                    levelBg: _bgForLevel(log.level, mc),
+                                    message: log.message,
+                                    source: log.source,
+                                    showSource: showSource,
+                                    striped: index.isOdd,
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          _LogToolbar(
-            logLevelLabel: _logLevelLabel(ctrl.settings.logLevel),
-            onKeywordChanged: (value) => setState(() => _keyword = value),
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: MeridianCard(
-              radius: 12,
-              padding: const EdgeInsets.all(16),
-              backgroundColor: mc.surfaceRecessed,
-              child: entries.isEmpty
-                  ? const MeridianEmptyState(
-                      icon: Icons.terminal_rounded,
-                      title: '暂无匹配的内核日志记录',
-                      subtitle: '调整搜索关键字或等待核心输出新日志',
-                    )
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        // 窄窗口隐藏次要的来源列，保证日志正文不被挤压。
-                        final showSource = constraints.maxWidth >= 520;
-                        return ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          itemCount: entries.length,
-                          itemBuilder: (context, index) {
-                            final log = entries[index];
-                            return _LogLine(
-                              time: _timeFmt.format(log.timestamp),
-                              level: log.level.toUpperCase(),
-                              levelColor: _colorForLevel(log.level, mc),
-                              levelBg: _bgForLevel(log.level, mc),
-                              message: log.message,
-                              source: log.source,
-                              showSource: showSource,
-                              striped: index.isOdd,
-                            );
-                          },
-                        );
-                      },
-                    ),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -200,10 +210,7 @@ class _LogToolbar extends StatelessWidget {
           minWidth: 30,
           minHeight: 30,
         ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: 9,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       ),
     );
 
@@ -288,8 +295,8 @@ class _LogLineState extends State<_LogLine> {
           color: _hovered
               ? mc.surfaceHover
               : widget.striped
-                  ? mc.surface.withValues(alpha: 0.5)
-                  : Colors.transparent,
+              ? mc.surface.withValues(alpha: 0.5)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(7),
         ),
         child: Row(
@@ -400,8 +407,8 @@ class _HeaderActionState extends State<_HeaderAction> {
     final bg = !enabled
         ? mc.surfaceRecessed
         : _hovered
-            ? mc.surfaceHover
-            : mc.surface;
+        ? mc.surfaceHover
+        : mc.surface;
     final borderColor = enabled && _hovered ? mc.borderStrong : mc.border;
 
     return MouseRegion(
