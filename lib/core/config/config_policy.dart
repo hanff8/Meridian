@@ -904,15 +904,51 @@ void _overlayRoute(Map<String, dynamic> root, AppSettings settings) {
       ? configuredProxy
       : resolveProfileProxyOutbound(outbounds) ?? configuredProxy;
 
-  for (final rule in userRouteRules(
-    settings,
+  bool targetExists(Map<String, dynamic> rule) {
+    final target = rule['outbound'];
+    return target is! String ||
+        target.isEmpty ||
+        outboundTags.contains(target);
+  }
+
+  // 动态规则（id 以 `dyn-` 开头）是用户在「实时连接 / 路由规则」里即时添加
+  // 的，语义上等价于 Loon / Surge 的置顶规则。混合模式下原配置的规则可能
+  // 包含一条很宽的兜底规则，把用户刚加的规则追加到末尾会被它抢先命中，
+  // 表现为「加了规则却不生效」。因此动态规则插在固定前缀（sniff /
+  // hijack-dns / 私有网段 / clash_mode）之后、原配置的一般规则之前。
+  //
+  // 其余用户规则仍按原行为追加在末尾，避免改变现有导入配置的匹配顺序。
+  final effective = effectiveRouteRules(settings);
+  final dynamicRules = <RouteRule>[];
+  final regularRules = <RouteRule>[];
+  for (final rule in effective) {
+    (rule.id.startsWith('dyn-') ? dynamicRules : regularRules).add(rule);
+  }
+
+  final builtDynamic = buildRouteRules(
+    dynamicRules,
+    proxyTag: proxyTag,
+    directTag: directTag,
+  );
+  final inserted = <Map<String, dynamic>>[];
+  for (final rule in builtDynamic) {
+    if (!targetExists(rule)) continue;
+    if (seen.add(canonicalJson(rule))) inserted.add(rule);
+  }
+  if (inserted.isNotEmpty) {
+    var index = 0;
+    while (index < rules.length && _isFixedRoutePrelude(rules[index])) {
+      index++;
+    }
+    rules.insertAll(index, inserted);
+  }
+
+  for (final rule in buildRouteRules(
+    regularRules,
     proxyTag: proxyTag,
     directTag: directTag,
   )) {
-    final target = rule['outbound'];
-    if (target is String && target.isNotEmpty && !outboundTags.contains(target)) {
-      continue;
-    }
+    if (!targetExists(rule)) continue;
     if (seen.add(canonicalJson(rule))) rules.add(rule);
   }
   route['rules'] = rules;
@@ -944,6 +980,20 @@ void _overlayRoute(Map<String, dynamic> root, AppSettings settings) {
     );
   }
   root['route'] = route;
+}
+
+/// 固定路由前缀：sniff → hijack-dns → 私有网段直连 → Clash 模式。
+///
+/// 动态规则插在这些规则之后：它们是无条件的全局动作，排在最前才能保证
+/// DNS 劫持 / 嗅探 / 私有网段直连不会被用户规则意外改写；而原配置的一般
+/// 分流规则应当让位给用户刚添加的动态规则。
+bool _isFixedRoutePrelude(Map<String, dynamic> rule) {
+  if (rule['clash_mode'] != null) return true;
+  final action = rule['action'];
+  if (action == 'sniff' || action == 'hijack-dns') return true;
+  if (rule['ip_is_private'] == true) return true;
+  if (rule['source_ip_is_private'] == true) return true;
+  return false;
 }
 
 Map<String, dynamic> _deepCopy(Map<String, dynamic> value) =>

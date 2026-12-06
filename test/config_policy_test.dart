@@ -515,6 +515,125 @@ void main() {
       expect((cfg['route'] as Map)['final'], 'proxy');
     });
 
+    test('混合模式下动态规则排在配置文件规则之前', () {
+      final cfg = _config(
+        ConfigSynthesizer.synthesize(
+          profile: _rawProfile(imported()),
+          settings: const AppSettings(
+            routeRules: [
+              RouteRule(
+                id: 'dyn-1',
+                domainSuffixes: ['google.com'],
+                action: RouteRuleAction.route,
+                outbound: 'direct',
+              ),
+              RouteRule(
+                id: 'route-cn-direct',
+                domainSuffixes: ['.cn'],
+                action: RouteRuleAction.route,
+                outbound: 'direct',
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final rules = _rules(cfg);
+      int indexOfSuffix(String suffix) => rules.indexWhere(
+            (r) => (r['domain_suffix'] as List?)?.contains(suffix) == true,
+          );
+
+      final dynamicIndex = indexOfSuffix('google.com');
+      final profileIndex = indexOfSuffix('orig.example');
+      final regularIndex = indexOfSuffix('.cn');
+      expect(dynamicIndex, 0, reason: '动态规则置顶');
+      expect(dynamicIndex, lessThan(profileIndex),
+          reason: '动态规则优先于配置文件自带规则');
+      expect(profileIndex, lessThan(regularIndex),
+          reason: '普通用户规则仍追加在末尾');
+    });
+
+    test('动态规则插在固定前缀（sniff / hijack-dns）之后', () {
+      final cfg = _config(
+        ConfigSynthesizer.synthesize(
+          profile: _rawProfile({
+            'outbounds': [
+              {'type': 'direct', 'tag': 'direct'},
+              {
+                'type': 'selector',
+                'tag': 'proxy',
+                'outbounds': ['direct'],
+              },
+            ],
+            'route': {
+              'rules': [
+                {'action': 'sniff'},
+                {'protocol': 'dns', 'action': 'hijack-dns'},
+                {
+                  'domain_suffix': ['broad.example'],
+                  'outbound': 'proxy',
+                },
+              ],
+              'final': 'proxy',
+            },
+          }),
+          settings: const AppSettings(
+            routeRules: [
+              RouteRule(
+                id: 'dyn-2',
+                domainSuffixes: ['google.com'],
+                action: RouteRuleAction.route,
+                outbound: 'direct',
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final rules = _rules(cfg);
+      expect(rules[0]['action'], 'sniff');
+      expect(rules[1]['action'], 'hijack-dns');
+      expect(
+        (rules[2]['domain_suffix'] as List?)?.contains('google.com'),
+        isTrue,
+        reason: '动态规则紧随固定前缀',
+      );
+      expect(
+        rules.indexWhere(
+          (r) => (r['domain_suffix'] as List?)?.contains('broad.example') == true,
+        ),
+        3,
+        reason: '原配置的一般规则让位给动态规则',
+      );
+    });
+
+    test('动态规则的目标出站不存在时丢弃，不产生悬空引用', () {
+      final cfg = _config(
+        ConfigSynthesizer.synthesize(
+          profile: _rawProfile(imported()),
+          settings: const AppSettings(
+            routeRules: [
+              RouteRule(
+                id: 'dyn-3',
+                domainSuffixes: ['dangling.example'],
+                action: RouteRuleAction.route,
+                outbound: 'not-exist',
+              ),
+            ],
+          ),
+        ),
+      );
+      final rules = _rules(cfg);
+      expect(
+        rules.any(
+          (r) =>
+              (r['domain_suffix'] as List?)?.contains('dangling.example') ==
+              true,
+        ),
+        isFalse,
+      );
+    });
+
     test('开关打开时原生 JSON 自带的 DNS 服务器与规则被整体替换', () {
       final cfg = _config(
         ConfigSynthesizer.synthesize(

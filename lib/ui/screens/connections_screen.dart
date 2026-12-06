@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
 
 // 列宽 / 弹性比例 / 间距常量：表头与数据行通过 `_ConnectionColumnsRow` 共用，
@@ -19,10 +20,13 @@ const double _kTrafficWidth = 132;
 const double _kSpeedWidth = 148;
 const double _kAgeWidth = 56;
 const double _kTrailingWidth = 24;
+
+/// 行尾操作区宽度：添加规则 + 断开两个 24 宽图标按钮 + 4 间距。
+const double _kRowActionsWidth = _kTrailingWidth * 2 + 4;
 const double _kColGap = 10;
 const double _kTrailingGap = 6;
 const double _kRowInset = 8;
-const double _kMinTableWidth = 960;
+const double _kMinTableWidth = 988;
 const double _kDetailLabelWidth = 72;
 
 /// 可排序列：点击表头按钮后，按该维度对过滤后的连接列表升/降序排列。
@@ -151,6 +155,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                     setState(() => _networkFilter = value),
                 onQueryChanged: (value) => setState(() => _query = value),
                 onCloseAll: all.isEmpty ? null : ctrl.closeAllConnections,
+                onQuickRule: _openQuickDynamicRule,
               ),
               const SizedBox(height: 12),
               Expanded(
@@ -174,6 +179,8 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                             items: filtered,
                             ageFormatter: _formatAge,
                             onClose: ctrl.closeConnection,
+                            onAddRule: _openDynamicRuleForConnection,
+                            onDetail: _openConnectionDetail,
                             sortColumn: _sortColumn,
                             sortAsc: _sortAsc,
                             onSort: _toggleSort,
@@ -187,6 +194,50 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
       },
     );
   }
+
+  /// 用页面级 context 打开详情，避免行被遥测刷新回收后 context 失效。
+  void _openConnectionDetail(ActiveConnection item) {
+    _showConnectionDetailDialog(context, item, widget.controller);
+  }
+
+  /// 从连接行 / 详情打开动态规则对话框，预填目标、进程与连接 id。
+  Future<void> _openDynamicRuleForConnection(ActiveConnection item) async {    final result = await showDynamicRuleDialog(
+      context,
+      controller: widget.controller,
+      destination: item.destination,
+      processName: item.processName,
+      connectionId: item.id,
+    );
+    _showAddResult(result);
+  }
+
+  /// 工具条「快速规则」：不依赖具体连接，手动填写规则。
+  Future<void> _openQuickDynamicRule() async {
+    final result = await showDynamicRuleDialog(
+      context,
+      controller: widget.controller,
+    );
+    _showAddResult(result);
+  }
+
+  void _showAddResult(DynamicRuleAddResult? result) {
+    if (result == null || !mounted) return;
+    final parts = <String>[
+      if (result.added > 0) '新增 ${result.added} 条',
+      if (result.updated > 0) '更新 ${result.updated} 条',
+      if (result.skipped > 0) '跳过 ${result.skipped} 条',
+    ];
+    final summary = parts.isEmpty ? '规则未变化' : parts.join('，');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$summary，核心已热重载生效'),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -199,12 +250,16 @@ class _ConnectionsToolbar extends StatelessWidget {
     required this.onFilterChanged,
     required this.onQueryChanged,
     required this.onCloseAll,
+    required this.onQuickRule,
   });
 
   final String filter;
   final ValueChanged<String> onFilterChanged;
   final ValueChanged<String> onQueryChanged;
   final VoidCallback? onCloseAll;
+
+  /// 不依赖具体连接，直接打开动态规则对话框。
+  final VoidCallback? onQuickRule;
 
   static const List<(String, String)> _options = [
     ('ALL', '全部协议'),
@@ -257,6 +312,12 @@ class _ConnectionsToolbar extends StatelessWidget {
       onPressed: onCloseAll,
     );
 
+    final quickRule = _ToolbarAction(
+      icon: Icons.rule_folder_outlined,
+      label: '快速规则',
+      onPressed: onQuickRule,
+    );
+
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -266,7 +327,7 @@ class _ConnectionsToolbar extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxWidth >= 640) {
+          if (constraints.maxWidth >= 760) {
             return Row(
               children: [
                 Expanded(
@@ -275,6 +336,8 @@ class _ConnectionsToolbar extends StatelessWidget {
                 const SizedBox(width: _kColGap),
                 SizedBox(width: 240, child: search),
                 const SizedBox(width: _kColGap),
+                quickRule,
+                const SizedBox(width: 8),
                 action,
               ],
             );
@@ -288,6 +351,8 @@ class _ConnectionsToolbar extends StatelessWidget {
                 children: [
                   Expanded(child: search),
                   const SizedBox(width: _kColGap),
+                  quickRule,
+                  const SizedBox(width: 8),
                   action,
                 ],
               ),
@@ -308,6 +373,8 @@ class _ConnectionTable extends StatefulWidget {
     required this.items,
     required this.ageFormatter,
     required this.onClose,
+    required this.onAddRule,
+    required this.onDetail,
     required this.sortColumn,
     required this.sortAsc,
     required this.onSort,
@@ -316,6 +383,8 @@ class _ConnectionTable extends StatefulWidget {
   final List<ActiveConnection> items;
   final String Function(DateTime) ageFormatter;
   final void Function(String id) onClose;
+  final void Function(ActiveConnection item) onAddRule;
+  final void Function(ActiveConnection item) onDetail;
   final _ConnSortColumn sortColumn;
   final bool sortAsc;
   final ValueChanged<_ConnSortColumn> onSort;
@@ -360,7 +429,8 @@ class _ConnectionTableState extends State<_ConnectionTable> {
               item: item,
               ageText: widget.ageFormatter(item.startTime),
               onClose: () => widget.onClose(item.id),
-              onTap: () => _showConnectionDetail(context, item),
+              onAddRule: () => widget.onAddRule(item),
+              onTap: () => widget.onDetail(item),
             );
           },
         );
@@ -446,7 +516,7 @@ class _ConnectionColumnsRow extends StatelessWidget {
         const SizedBox(width: _kColGap),
         SizedBox(width: _kAgeWidth, child: age),
         const SizedBox(width: _kTrailingGap),
-        SizedBox(width: _kTrailingWidth, child: trailing),
+        SizedBox(width: _kRowActionsWidth, child: trailing),
       ],
     );
   }
@@ -583,12 +653,14 @@ class _ConnectionRow extends StatefulWidget {
     required this.item,
     required this.ageText,
     required this.onClose,
+    required this.onAddRule,
     required this.onTap,
   });
 
   final ActiveConnection item;
   final String ageText;
   final VoidCallback onClose;
+  final VoidCallback onAddRule;
   final VoidCallback onTap;
 
   @override
@@ -752,10 +824,28 @@ class _ConnectionRowState extends State<_ConnectionRow> {
                 ),
               ),
             ),
-            trailing: _RowAction(
-              icon: Icons.close_rounded,
-              tooltip: '终止此连接',
-              onTap: widget.onClose,
+            trailing: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                SizedBox(
+                  width: _kTrailingWidth,
+                  child: _RowAction(
+                    icon: Icons.rule_folder_outlined,
+                    tooltip: '快速添加分流规则',
+                    tone: mc.accent,
+                    onTap: widget.onAddRule,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: _kTrailingWidth,
+                  child: _RowAction(
+                    icon: Icons.close_rounded,
+                    tooltip: '终止此连接',
+                    onTap: widget.onClose,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -853,7 +943,11 @@ String _formatConnectionDuration(DateTime start) {
   return '${s}s';
 }
 
-void _showConnectionDetail(BuildContext context, ActiveConnection item) {
+void _showConnectionDetailDialog(
+  BuildContext context,
+  ActiveConnection item,
+  AppController controller,
+) {
   final mc = context.mc;
   final messenger = ScaffoldMessenger.of(context);
   final fields = <(String, String)>[
@@ -918,6 +1012,45 @@ void _showConnectionDetail(BuildContext context, ActiveConnection item) {
           ),
         ),
         actions: [
+          FilledButton.icon(
+            onPressed: () {
+              // 先关详情再开规则对话框：两个对话框叠在一起会互相遮挡。
+              Navigator.of(dialogContext).pop();
+              showDynamicRuleDialog(
+                context,
+                controller: controller,
+                destination: item.destination,
+                processName: item.processName,
+                connectionId: item.id,
+              ).then((result) {
+                if (result == null || !context.mounted) return;
+                final parts = <String>[
+                  if (result.added > 0) '新增 ${result.added} 条',
+                  if (result.updated > 0) '更新 ${result.updated} 条',
+                  if (result.skipped > 0) '跳过 ${result.skipped} 条',
+                ];
+                final summary = parts.isEmpty ? '规则未变化' : parts.join('，');
+                messenger
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text('$summary，核心已热重载生效'),
+                      duration: const Duration(seconds: 2),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+              });
+            },
+            icon: const Icon(Icons.rule_folder_outlined, size: 16),
+            label: const Text(
+              '添加分流规则',
+              style: TextStyle(fontSize: 13),
+            ),
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              minimumSize: const Size(0, 34),
+            ),
+          ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: Text(
@@ -989,11 +1122,15 @@ class _RowAction extends StatefulWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.tone,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+
+  /// 悬停高亮色；为空时按「危险操作」处理（红色）。
+  final Color? tone;
 
   @override
   State<_RowAction> createState() => _RowActionState();
@@ -1005,6 +1142,11 @@ class _RowActionState extends State<_RowAction> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final tone = widget.tone;
+    final hoverFg = tone ?? mc.danger;
+    final hoverBg = tone == null
+        ? mc.dangerSoft
+        : Color.alphaBlend(tone.withValues(alpha: 0.12), mc.surface);
     return Tooltip(
       message: widget.tooltip,
       waitDuration: const Duration(milliseconds: 400),
@@ -1019,13 +1161,13 @@ class _RowActionState extends State<_RowAction> {
             height: _kTrailingWidth,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: _hovered ? mc.dangerSoft : Colors.transparent,
+              color: _hovered ? hoverBg : Colors.transparent,
               borderRadius: BorderRadius.circular(7),
             ),
             child: Icon(
               widget.icon,
               size: 14,
-              color: _hovered ? mc.danger : mc.inkMuted,
+              color: _hovered ? hoverFg : mc.inkMuted,
             ),
           ),
         ),

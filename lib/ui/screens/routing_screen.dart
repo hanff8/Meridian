@@ -6,6 +6,7 @@ import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/dns_rule_editor_dialog.dart';
 import '../widgets/dns_settings_panel.dart';
+import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/route_config_editor.dart';
 import '../widgets/route_rule_editor_dialog.dart';
@@ -201,6 +202,35 @@ class _RoutingScreenState extends State<RoutingScreen>
     }
   }
 
+  /// 动态规则入口：混合模式下也允许使用。
+  ///
+  /// 动态规则由 [AppController.addDynamicRouteRules] 直接写进设置并热重载，
+  /// 混合模式下 `_overlayRoute` 会把它排在配置文件规则之前，因此不需要
+  /// 打开「覆盖原配置」。
+  Future<void> _openDynamicRuleDialog() async {
+    final result = await showDynamicRuleDialog(
+      context,
+      controller: widget.controller,
+    );
+    if (result == null || !mounted) return;
+    setState(() {});
+    final parts = <String>[
+      if (result.added > 0) '新增 ${result.added} 条',
+      if (result.updated > 0) '更新 ${result.updated} 条',
+      if (result.skipped > 0) '跳过 ${result.skipped} 条',
+    ];
+    final summary = parts.isEmpty ? '规则未变化' : parts.join('，');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$summary，核心已热重载生效'),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -389,6 +419,7 @@ class _RoutingScreenState extends State<RoutingScreen>
           onAdd: locked ? null : _addRouteRule,
           onRestore: locked ? null : _restoreDefaultRouteRules,
           addLabel: '新增路由规则',
+          onDynamic: _openDynamicRuleDialog,
         ),
         const SizedBox(height: 12),
         if (rules.isEmpty)
@@ -617,6 +648,7 @@ class _RulesToolbar extends StatelessWidget {
     required this.onAdd,
     required this.onRestore,
     required this.addLabel,
+    this.onDynamic,
   });
 
   final int count;
@@ -625,6 +657,9 @@ class _RulesToolbar extends StatelessWidget {
   final VoidCallback? onAdd;
   final VoidCallback? onRestore;
   final String addLabel;
+
+  /// 动态规则入口。混合模式下仍可点击（规则会置顶生效）。
+  final VoidCallback? onDynamic;
 
   @override
   Widget build(BuildContext context) {
@@ -646,6 +681,19 @@ class _RulesToolbar extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (onDynamic != null)
+              OutlinedButton.icon(
+                onPressed: onDynamic,
+                icon: const Icon(Icons.rule_folder_outlined, size: 15),
+                label: const Text(
+                  '动态规则 (Loon/Surge)',
+                  style: TextStyle(fontSize: 13),
+                ),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 32),
+                ),
+              ),
             OutlinedButton.icon(
               onPressed: onRestore,
               icon: const Icon(Icons.restore_rounded, size: 15),
@@ -677,7 +725,9 @@ class _RulesToolbar extends StatelessWidget {
 class _HybridModeNotice extends StatelessWidget {
   const _HybridModeNotice();
 
-  static const String message = '当前以配置文件为准，打开「覆盖原配置」后才能编辑';
+  static const String message =
+      '当前以配置文件为准，打开「覆盖原配置」后才能编辑；'
+      '动态规则仍可添加，并会优先于配置文件里已有的规则';
 
   @override
   Widget build(BuildContext context) {

@@ -7,7 +7,10 @@ import 'package:flutter/foundation.dart';
 import '../core/clash_api/clash_api_client.dart';
 import '../core/clash_api/clash_api_secret.dart';
 import '../core/config/config_importer.dart';
+import '../core/config/config_policy.dart';
 import '../core/config/config_synthesizer.dart';
+import '../core/config/dns_route_builder.dart';
+import '../core/config/dynamic_rule_parser.dart';
 import '../core/config/strategy_groups.dart';
 import '../core/engine/ffi_engine.dart';
 import '../core/engine/mobile_engine.dart';
@@ -2491,6 +2494,174 @@ class AppController extends ChangeNotifier {
     _telemetry.replaceConnections(const []);
   }
 
+  // ---------------------------------------------------------------------------
+  // 动态分流规则（Loon / Surge 风格，实时热重载）
+  // ---------------------------------------------------------------------------
+
+  /// 动态规则可选择的目标：代理 → 直连 → 拒绝 → 当前生效的策略组。
+  ///
+  /// 返回的是真实可写入配置的出站 tag（`reject` 是特殊动作值，由对话框
+  /// 解释为 reject 动作）。顺序稳定，供策略选择器直接渲染。
+  List<String> get availableRoutePolicyTags {
+    final tags = <String>[];
+    void add(String value) {
+      final trimmed = value.trim();
+      if (trimmed.isNotEmpty && !tags.contains(trimmed)) tags.add(trimmed);
+    }
+
+    add(_settings.effectiveRouteProxyOutboundTag);
+    add(logicalDirectTag);
+    add('reject');
+    for (final group in displayGroups) {
+      add(group.name);
+    }
+    return tags;
+  }
+
+  /// 追加 / 更新一批动态路由规则，并立即热重载运行中的内核。
+  ///
+  /// - 按「匹配条件」去重：同一条件只保留一条；目标或动作不同时原地更新，
+  ///   因此重复添加同一条规则不会让列表膨胀。
+  /// - [prepend] 为 true 时插入列表最前（Loon / Surge 的置顶语义）；混合
+  ///   模式下 `config_policy._overlayRoute` 会把它排在配置文件规则之前。
+  /// - 目标出站 / rule_set 必须在当前生效配置里真实存在，否则丢弃该条，
+  ///   避免写出悬空引用让内核 start 失败。
+  /// - 传入 [closeConnectionId] 且隧道已连接时，热重载后立即断开该连接，
+  ///   让它在新规则下重新建立。
+  Future<DynamicRuleAddResult> addDynamicRouteRules(
+    List<RouteRule> rules, {
+    bool prepend = true,
+    String? closeConnectionId,
+  }) async {
+    final working = List<RouteRule>.from(_settings.routeRules);
+    if (rules.isEmpty) {
+      return DynamicRuleAddResult(
+        added: 0,
+        updated: 0,
+        skipped: 0,
+        total: working.length,
+      );
+    }
+
+    // 一次性收集当前配置里真实存在的目标，避免逐条规则重复合成策略组。
+    final knownOutbounds = <String>{logicalProxyTag, logicalDirectTag};
+    for (final node in activeNodes) {
+      knownOutbounds.add(node.tag);
+    }
+    for (final group in displayGroups) {
+      knownOutbounds.add(group.name);
+      knownOutbounds.addAll(group.all);
+    }
+    final knownRuleSets = <String>{
+      for (final entry in _settings.routeRuleSets)
+        if (entry.enabled && entry.tag.trim().isNotEmpty) entry.tag.trim(),
+    };
+
+    final indexByKey = <String, int>{};
+    for (var i = 0; i < working.length; i++) {
+      indexByKey.putIfAbsent(dynamicRuleMatchKey(working[i]), () => i);
+    }
+    final usedIds = <String>{for (final rule in working) rule.id};
+    var sequence = 0;
+
+    String uniqueId(String preferred) {
+      var id = preferred.trim();
+      if (!id.startsWith('dyn-')) {
+        id = 'dyn-${DateTime.now().microsecondsSinceEpoch}-${sequence++}';
+      }
+      var candidate = id;
+      var suffix = 1;
+      while (usedIds.contains(candidate)) {
+        candidate = '$id-$suffix';
+        suffix++;
+      }
+      usedIds.add(candidate);
+      return candidate;
+    }
+
+    RouteRule? sanitize(RouteRule rule) {
+      var sanitized = rule;
+      if (rule.ruleSets.isNotEmpty) {
+        sanitized = sanitized.copyWith(
+          ruleSets: rule.ruleSets.where(knownRuleSets.contains).toList(),
+        );
+        // rule_set 全被过滤且没有其他匹配条件时，规则会退化成「匹配全部」。
+        if (sanitized.ruleSets.isEmpty &&
+            dynamicRuleMatchKey(sanitized) == '{}') {
+          return null;
+        }
+      }
+      if (sanitized.effectiveAction == RouteRuleAction.route) {
+        final outbound = sanitized.outbound;
+        if (outbound != null &&
+            outbound.isNotEmpty &&
+            !knownOutbounds.contains(outbound)) {
+          return null;
+        }
+      }
+      return sanitized;
+    }
+
+    final additions = <RouteRule>[];
+    var updated = 0;
+    var skipped = 0;
+    for (final incoming in rules) {
+      final sanitized = sanitize(incoming);
+      if (sanitized == null) {
+        skipped++;
+        continue;
+      }
+      final key = dynamicRuleMatchKey(sanitized);
+      final existingIndex = indexByKey[key];
+      if (existingIndex != null) {
+        final existing = working[existingIndex];
+        final sameTarget = existing.action == sanitized.action &&
+            existing.outbound == sanitized.outbound &&
+            existing.rejectMethod == sanitized.rejectMethod;
+        if (sameTarget) {
+          skipped++;
+          continue;
+        }
+        // 更新目标时保留原规则 id；如果原规则来自导入配置（不是 dyn-），
+        // 换成 dyn- id 让它在混合模式下获得置顶优先级。
+        final replacementId = existing.id.startsWith('dyn-')
+            ? existing.id
+            : uniqueId(sanitized.id);
+        working[existingIndex] = sanitized.copyWith(id: replacementId);
+        updated++;
+        continue;
+      }
+      additions.add(sanitized.copyWith(id: uniqueId(sanitized.id)));
+    }
+
+    if (additions.isNotEmpty) {
+      if (prepend) {
+        working.insertAll(0, additions);
+      } else {
+        working.addAll(additions);
+      }
+    }
+
+    if (additions.isNotEmpty || updated > 0) {
+      await updateSettings(
+        _settings.copyWith(routeRules: working),
+        reloadCore: true,
+      );
+      if (closeConnectionId != null && closeConnectionId.trim().isNotEmpty) {
+        if (isConnected) {
+          await closeConnection(closeConnectionId);
+        }
+      }
+    }
+
+    return DynamicRuleAddResult(
+      added: additions.length,
+      updated: updated,
+      skipped: skipped,
+      total: working.length,
+    );
+  }
+
   /// 测试钩子：直接注入一次流量采样，验证「值未变不通知」。
   @visibleForTesting
   void debugRecordTrafficSample(int upBps, int downBps) =>
@@ -2538,4 +2709,28 @@ class AppController extends ChangeNotifier {
     _darkMode.dispose();
     super.dispose();
   }
+}
+
+/// 动态规则添加结果：用于对话框 / SnackBar 反馈。
+class DynamicRuleAddResult {
+  const DynamicRuleAddResult({
+    required this.added,
+    required this.updated,
+    required this.skipped,
+    required this.total,
+  });
+
+  /// 新增条数。
+  final int added;
+
+  /// 同条件更新目标的条数。
+  final int updated;
+
+  /// 已存在（完全重复）或因目标不存在被丢弃的条数。
+  final int skipped;
+
+  /// 添加后规则列表的总条数。
+  final int total;
+
+  bool get changed => added > 0 || updated > 0;
 }
