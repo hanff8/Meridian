@@ -110,7 +110,7 @@ case "${TARGET}" in
       if [ -f "${fw}/Resources/Info.plist" ]; then
         mv "${fw}/Resources/Info.plist" "${fw}/Info.plist"
       fi
-      /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string dev.merdian.singbox.Boxcore" "${fw}/Info.plist" 2>/dev/null || true
+      /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string dev.meridian.singbox.Boxcore" "${fw}/Info.plist" 2>/dev/null || true
       /usr/libexec/PlistBuddy -c "Add :CFBundleName string Boxcore" "${fw}/Info.plist" 2>/dev/null || true
       /usr/libexec/PlistBuddy -c "Add :CFBundleExecutable string Boxcore" "${fw}/Info.plist" 2>/dev/null || true
       /usr/libexec/PlistBuddy -c "Add :CFBundlePackageType string FMWK" "${fw}/Info.plist" 2>/dev/null || true

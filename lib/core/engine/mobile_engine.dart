@@ -8,7 +8,7 @@ import 'sing_box_engine.dart';
 
 class MobileMethodChannelEngine implements SingBoxEngine {
   static const MethodChannel _channel = MethodChannel(
-    'dev.merdian.singbox/vpn',
+    'dev.meridian.singbox/vpn',
   );
 
   int _lastSeq = 0;

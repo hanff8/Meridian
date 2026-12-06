@@ -130,7 +130,7 @@ bash scripts/package_windows.sh --require-core --with-substore
 ## 已知限制
 
 - macOS 的 utun 虚拟网卡要求进程具备 **真实 euid 0**。注意：`do shell script ... with administrator privileges` 只会"认证"用户，命令仍以登录用户（uid 501）身份运行，无法创建 utun（会报 `Connect: operation not permitted`）。Meridian 因此采用与 FlClash 相同的 **setuid-root 助手**方案：
-  - 首次开启 TUN 时，把随包打包的 `native/macos/meridian-tun-helper` 复制到 `~/Library/Application Support/dev.merdian.singbox/bin/`，并通过一次管理员授权执行 `chown root:wheel && chmod 4755`，使其成为 setuid-root 可执行文件（仅首次或升级时才弹窗）。
+  - 首次开启 TUN 时，把随包打包的 `native/macos/meridian-tun-helper` 复制到 `~/Library/Application Support/dev.meridian.singbox/bin/`，并通过一次管理员授权执行 `chown root:wheel && chmod 4755`，使其成为 setuid-root 可执行文件（仅首次或升级时才弹窗）。
   - 之后以普通用户身份直接启动该 setuid 助手：进程真实 uid 仍是 501、有效 uid 变为 0，因此能创建 utun；GUI 保持普通权限，并通过 Clash API 控制核心。
   - 因为助手真实 uid 仍为 501，停止时可直接 `kill`，无需再次授权。取消授权会自动回滚到普通 Mixed 代理。
   - Linux 仍需要以 root 运行；Android/iOS 通过系统 VPN 能力实现，需要在原生侧完成用户授权。

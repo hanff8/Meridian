@@ -1,4 +1,4 @@
-package dev.merdian.singbox.merdian
+package dev.meridian.singbox.merdian
 
 import android.app.Activity
 import android.content.Intent
@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val CHANNEL = "dev.merdian.singbox/vpn"
+        private const val CHANNEL = "dev.meridian.singbox/vpn"
         private const val VPN_PERMISSION_REQUEST = 4091
     }
 

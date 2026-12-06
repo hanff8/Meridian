@@ -25,7 +25,7 @@
 
 - **桌面端 FFI（默认优先）**：`core/` 编译为 C shared library（`native/macos/libboxcore.dylib`、`native/linux/libboxcore.so`、`native/windows/boxcore.dll`），Dart 通过 `dart:ffi` 进程内加载。
 - **桌面端外部进程（备选）**：`SubprocessSingBoxEngine` 启动独立 `sing-box` 可执行文件。只接受用户在设置里显式指定的路径，或应用托管目录 `<appData>/core`；**绝不扫描系统 `PATH`**，避免把同名进程误当核心拉起。
-- **移动端系统 VPN**：`gomobile bind` 生成 `boxcore.aar` / `Boxcore.xcframework`；Flutter 通过 `MethodChannel('dev.merdian.singbox/vpn')` 驱动 Android `VpnService` 与 iOS `NEPacketTunnelProvider`。
+- **移动端系统 VPN**：`gomobile bind` 生成 `boxcore.aar` / `Boxcore.xcframework`；Flutter 通过 `MethodChannel('dev.meridian.singbox/vpn')` 驱动 Android `VpnService` 与 iOS `NEPacketTunnelProvider`。
 - **统一控制面**：所有平台共用 sing-box 的 `experimental.clash_api`（默认 `127.0.0.1:19090`），HTTP REST + WebSocket 完成策略组切换、延迟测试、流量、连接和日志订阅。
 - **内嵌 Sub-Store**：本地 Node 子进程托管 `tool/substore/substore.js` 与预构建前端，默认单端口 `3001`；Windows 用 `webview_windows` 内嵌，其他平台只显示提示。
 - **OpenWrt 部署**：通过 SSH 把生成的配置推到路由器，支持备份、远端 JSON 校验和服务启停。
@@ -268,7 +268,7 @@ native/                                各平台生成的核心动态库与 macO
 
 - `AppController` 是全局状态的单一事实源：设置、订阅、活动配置、内核状态、流量/连接/日志、`StorageService` 实例都在这里。
 - **页面不要直接 `StorageService()`**。必须用 `controller.storage`，否则会丢掉测试注入的 `overrideBaseDir`，读写宿主机真实用户目录。`TemplateDeployScreen` 已按这个方式实现。
-- 持久化文件位于应用数据目录（macOS `~/Library/Application Support/dev.merdian.singbox`、Windows `%APPDATA%\dev.merdian.singbox`、Linux `$XDG_DATA_HOME/dev.merdian.singbox`、移动端由原生 `getDataDir` 提供）：`settings.json`、`profiles.json`、`active_profile.txt`、`templates.json`、`template_variables.json`、`deploy_settings.json`，运行目录为 `<base>/runtime`。
+- 持久化文件位于应用数据目录（macOS `~/Library/Application Support/dev.meridian.singbox`、Windows `%APPDATA%\dev.meridian.singbox`、Linux `$XDG_DATA_HOME/dev.meridian.singbox`、移动端由原生 `getDataDir` 提供）：`settings.json`、`profiles.json`、`active_profile.txt`、`templates.json`、`template_variables.json`、`deploy_settings.json`，运行目录为 `<base>/runtime`。
 - 写 JSON 用「临时文件 + rename」的原子写法（`*.tmp`），新增持久化文件时沿用。
 - 落盘失败不再向上抛：`StorageService` 的目录创建与所有 `save*` 只记录 `lastWriteError`（受管环境/杀软会拦截未签名程序写 `%APPDATA%`）。`main` 用 try/catch 兜住 `initialize`，异常时仍 `runApp` 并在主界面顶部显示可关闭的启动告警条，避免白屏。
 - 会缓存表单或预览的 `StatefulWidget`（路由、模板部署、设置等）要在 `initState` 里 `controller.addListener(...)`、`dispose` 里移除，保证跨页面修改后立即同步。
@@ -404,7 +404,7 @@ bash scripts/push_and_package.sh --dry-run        # 只打印步骤，不推送�
 | Sub-Store 页空白 | 非 Windows 不支持内嵌 WebView；Windows 上检查 Node、`tool/substore/substore.js` 与端口占用 |
 | Golden 中文变方块 | 测试字体限制，不是应用问题；基准图由 `ui_snapshot_test` 注册系统字体生成 |
 | 测试挂起 | `testWidgets` 中 await 真实 IO / FFI；改用 `runAsync` / `setUpAll`，并检查 `overrideBaseDir` |
-| 启动白屏（窗口纯白、无任何界面） | 数据目录写入被系统策略/杀软拦截时，`AppController.initialize` 里的 `saveSettings` 抛 `PathAccessException`，异常发生在 `runApp` 之前 → 只有窗口没有界面。现在 `main` 用 try/catch 兜底照常进入 UI，`StorageService` 写入失败只记录 `lastWriteError` 并在顶部显示可关闭告警条；根因仍需在安全软件/受管策略里放行 Meridian 对 `%APPDATA%\dev.merdian.singbox` 的写入 |
+| 启动白屏（窗口纯白、无任何界面） | 数据目录写入被系统策略/杀软拦截时，`AppController.initialize` 里的 `saveSettings` 抛 `PathAccessException`，异常发生在 `runApp` 之前 → 只有窗口没有界面。现在 `main` 用 try/catch 兜底照常进入 UI，`StorageService` 写入失败只记录 `lastWriteError` 并在顶部显示可关闭告警条；根因仍需在安全软件/受管策略里放行 Meridian 对 `%APPDATA%\dev.meridian.singbox` 的写入 |
 
 ---
 

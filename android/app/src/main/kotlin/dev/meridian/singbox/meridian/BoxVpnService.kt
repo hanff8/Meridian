@@ -1,4 +1,4 @@
-package dev.merdian.singbox.merdian
+package dev.meridian.singbox.merdian
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -66,13 +66,13 @@ object BoxMobileCore {
 
 class BoxVpnService : VpnService() {
     companion object {
-        const val ACTION_START = "dev.merdian.singbox.START_VPN"
-        const val ACTION_RELOAD = "dev.merdian.singbox.RELOAD_VPN"
-        const val ACTION_STOP = "dev.merdian.singbox.STOP_VPN"
+        const val ACTION_START = "dev.meridian.singbox.START_VPN"
+        const val ACTION_RELOAD = "dev.meridian.singbox.RELOAD_VPN"
+        const val ACTION_STOP = "dev.meridian.singbox.STOP_VPN"
         const val EXTRA_CONFIG = "config_json"
         const val EXTRA_WORKDIR = "work_dir"
 
-        private const val CHANNEL_ID = "merdian_vpn_channel"
+        private const val CHANNEL_ID = "meridian_vpn_channel"
         private const val NOTIFICATION_ID = 1042
 
         @Volatile

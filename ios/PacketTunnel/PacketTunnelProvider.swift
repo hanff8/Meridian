@@ -6,7 +6,7 @@ import Boxcore
 #endif
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-  private let appGroupId = "group.dev.merdian.singbox"
+  private let appGroupId = "group.dev.meridian.singbox"
   private var activeWorkDir: String = NSTemporaryDirectory()
 
   override func startTunnel(
@@ -69,7 +69,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
       completionHandler(nil)
       #else
       let missingErr = NSError(
-        domain: "dev.merdian.singbox.merdian.PacketTunnel",
+        domain: "dev.meridian.singbox.merdian.PacketTunnel",
         code: 1001,
         userInfo: [
           NSLocalizedDescriptionKey: "缺少 Boxcore.xcframework，请运行 ./scripts/build_core.sh ios 生成"

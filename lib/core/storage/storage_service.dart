@@ -15,7 +15,7 @@ class StorageService {
     : _overrideBaseDir = overrideBaseDir;
 
   static const MethodChannel _mobileChannel = MethodChannel(
-    'dev.merdian.singbox/vpn',
+    'dev.meridian.singbox/vpn',
   );
 
   final String? _overrideBaseDir;
@@ -37,23 +37,23 @@ class StorageService {
         );
         dirPath = (nativeDir != null && nativeDir.isNotEmpty)
             ? nativeDir
-            : '${Directory.systemTemp.path}/dev.merdian.singbox';
+            : '${Directory.systemTemp.path}/dev.meridian.singbox';
       } catch (_) {
-        dirPath = '${Directory.systemTemp.path}/dev.merdian.singbox';
+        dirPath = '${Directory.systemTemp.path}/dev.meridian.singbox';
       }
     } else if (Platform.isMacOS) {
       final home = Platform.environment['HOME'] ?? Directory.current.path;
-      dirPath = '$home/Library/Application Support/dev.merdian.singbox';
+      dirPath = '$home/Library/Application Support/dev.meridian.singbox';
     } else if (Platform.isWindows) {
       final appData =
           Platform.environment['APPDATA'] ?? Directory.systemTemp.path;
-      dirPath = '$appData\\dev.merdian.singbox';
+      dirPath = '$appData\\dev.meridian.singbox';
     } else {
       final xdg = Platform.environment['XDG_DATA_HOME'];
       final home = Platform.environment['HOME'] ?? Directory.current.path;
       dirPath = (xdg != null && xdg.isNotEmpty)
-          ? '$xdg/dev.merdian.singbox'
-          : '$home/.local/share/dev.merdian.singbox';
+          ? '$xdg/dev.meridian.singbox'
+          : '$home/.local/share/dev.meridian.singbox';
     }
 
     await _ensureRuntimeDir(dirPath);

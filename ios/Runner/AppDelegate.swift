@@ -4,9 +4,9 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
-  private let channelName = "dev.merdian.singbox/vpn"
-  private let appGroupId = "group.dev.merdian.singbox"
-  private let tunnelBundleId = "dev.merdian.singbox.merdian.PacketTunnel"
+  private let channelName = "dev.meridian.singbox/vpn"
+  private let appGroupId = "group.dev.meridian.singbox"
+  private let tunnelBundleId = "dev.meridian.singbox.merdian.PacketTunnel"
 
   override func application(
     _ application: UIApplication,

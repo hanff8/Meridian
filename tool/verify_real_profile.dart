@@ -22,7 +22,7 @@ Future<void> main() async {
     return;
   }
 
-  final base = '${Platform.environment['HOME']}/Library/Application Support/dev.merdian.singbox';
+  final base = '${Platform.environment['HOME']}/Library/Application Support/dev.meridian.singbox';
   final profilesFile = File('$base/profiles.json');
   if (!profilesFile.existsSync()) {
     stderr.writeln('No profiles.json at ${profilesFile.path}');
