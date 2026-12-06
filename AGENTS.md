@@ -275,6 +275,8 @@ native/                                各平台生成的核心动态库与 macO
 - **系统代理接管必须先落盘再改系统**：`AppController._takeOverSystemProxy` 先 `captureSnapshot` 并把 `SystemProxyJournal(dirty: true, snapshot)` 原子写入 `system_proxy_journal.json`，确认 `storage.lastWriteError == null` 后才 `enable`；落盘失败直接拒绝接管。`_restoreSystemProxy` 恢复快照原值（不是只关代理），并在 `stopTunnel` 的 `finally` 里执行。启动时 `_recoverDanglingSystemProxy` 只在系统当前状态仍与快照一致时才自动恢复，用户手工改过就保留其设置。不要改回「只写 ProxyEnable=0 / mode=none」的旧实现——那会丢掉用户原有的代理服务器与绕过列表。
 - **退出路径要覆盖信号**：`AppController.shutdown()` 是统一清理入口，窗口关闭（`AppLifecycleListener.onExitRequested`）与 POSIX `SIGTERM`/`SIGINT`（`ProcessSignalGuard`）都调用它；Windows 无法拦截进程终止，靠启动时的 journal 兜底。
 - **控制面看门狗**：`CoreWatchdog` 在隧道连接期间每 5 秒探测 Clash API，连续 3 次 `unreachable` 就停核并恢复系统代理；`401/403` 视为存活（由遥测轮询单独提示）。看门狗随 `_startTelemetryPolling` 启动、随停核/热重载/切换 TUN 停止。
+- **含凭据的落盘文件必须收紧权限**：`runtime-config.json`、`check-config.json`、`tun-config.json` 都带节点凭据与 Clash API secret，POSIX 桌面平台上写完要 `chmod 600`（外部进程引擎走 `SubprocessSingBoxEngine.writeConfigFile`，macOS TUN 助手走 `macos_tun_helper.dart`）。Windows 上 `%APPDATA%` 本身就是用户专属目录，不需要也不该为此拉起 `chmod`。新增写配置文件的路径时沿用，不要退回裸 `writeAsString`。
+- **Clash API 的 CORS 白名单不匹配任何真实 origin，这是有意的**：`core/bridge/security.go` 的 `allowedClashOrigins()` 返回 `http://127.0.0.1` / `http://localhost` 两个无端口条目，而浏览器 origin 必然带端口，所以它实际语义是「无任何跨域来源」。不能把列表清空——sing-box 把空 `access_control_allow_origin` 当作 `"*"`，反而会放开全部来源。Dart 的 `http.Client` / `WebSocket` 不发 `Origin` 头、不走预检，App 自身控制面不受 CORS 影响；`TestStartAppliesCORSAllowListOnRealCore` 用真实内核守住该行为。
 
 ### 4.4 引擎抽象与选择
 
@@ -412,6 +414,7 @@ bash scripts/push_and_package.sh --dry-run        # 只打印步骤，不推送�
 | 界面显示「已连接」但实际无法上网 | 控制面可能已失联。`CoreWatchdog` 连续 3 次（约 15 秒）探测不到 Clash API 会停核、恢复系统代理并报错；若仍显示已连接，检查 Clash API 端口与 secret 是否被外部实例占用。 |
 | macOS 开启 TUN 报「TUN 助手校验失败：不是 setuid-root 常规文件」 | 安装路径被替换成符号链接/非 setuid 文件，或权限被改。删除 `<appSupport>/bin/meridian-tun-helper` 后重新开启 TUN，让 `ensureInstalled` 重新授权安装。 |
 | 启动白屏（窗口纯白、无任何界面） | 数据目录写入被系统策略/杀软拦截时，`AppController.initialize` 里的 `saveSettings` 抛 `PathAccessException`，异常发生在 `runApp` 之前 → 只有窗口没有界面。现在 `main` 用 try/catch 兜底照常进入 UI，`StorageService` 写入失败只记录 `lastWriteError` 并在顶部显示可关闭告警条；根因仍需在安全软件/受管策略里放行 Meridian 对 `%APPDATA%\dev.meridian.singbox` 的写入 |
+| Windows 上 `go test ./bridge` 报 `TestCheckStartClashAPIAndStop` FAIL（`testing.go: TempDir RemoveAll cleanup: unlinkat ... being used by another process`） | 既有基线问题，与改动无关：测试本体全部通过（内核启动、Clash API 应答、Stop 都成功），失败在 Go 测试框架清理临时目录时——内核 `chdir` 到 `t.TempDir()` 后锁住了该目录。已在未含改动的 `8ed44d3` 上实测对照确认。判断 Go 侧回归时以安全用例为准，不要把这个 FAIL 当成自己引入的问题。 |
 
 ---
 
