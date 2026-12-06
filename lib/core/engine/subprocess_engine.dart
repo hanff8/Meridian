@@ -107,12 +107,32 @@ class SubprocessSingBoxEngine implements SingBoxEngine {
     return '';
   }
 
+  /// 写出核心配置并收紧权限。
+  ///
+  /// 配置里带节点凭据（密码、uuid、私钥）与 Clash API secret，落盘后不能
+  /// 停留在默认的 0644——同机其他用户可读。macOS TUN 助手路径已同样
+  /// `chmod 600`（见 macos_tun_helper.dart），外部进程路径不能漏。
+  ///
+  /// Windows 上 `%APPDATA%` 本身就是用户专属目录，ACL 默认只给当前用户
+  /// 与管理员，没有 `chmod` 可用，也不该为此拉起子进程。
+  ///
+  /// 公开而非私有：权限断言需要直接调用它，而项目没有引入 `package:meta`
+  /// （`@visibleForTesting` 会带来新依赖）。
+  Future<void> writeConfigFile(File file, String configJson) async {
+    await file.writeAsString(configJson);
+    if (Platform.isWindows) return;
+    // chmod 失败不致命：权限收紧是加固，不该让配置写不出来。
+    try {
+      await Process.run('chmod', ['600', file.path]);
+    } catch (_) {}
+  }
+
   @override
   Future<void> checkConfig(String configJson, {required String workDir}) async {
     final bin = _requireBinary();
     await Directory(workDir).create(recursive: true);
     final checkFile = File('$workDir/check-config.json');
-    await checkFile.writeAsString(configJson);
+    await writeConfigFile(checkFile, configJson);
     final res = await Process.run(
       bin,
       ['check', '-c', checkFile.path, '-D', workDir],
@@ -129,7 +149,7 @@ class SubprocessSingBoxEngine implements SingBoxEngine {
     final bin = _requireBinary();
     await Directory(workDir).create(recursive: true);
     final runtimeFile = File('$workDir/runtime-config.json');
-    await runtimeFile.writeAsString(configJson);
+    await writeConfigFile(runtimeFile, configJson);
 
     final proc = await Process.start(
       bin,

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meridian/core/engine/core_watchdog.dart';
+import 'package:meridian/core/engine/subprocess_engine.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/core/system_proxy/system_proxy_manager.dart';
 import 'package:meridian/core/system_proxy/system_proxy_snapshot.dart';
@@ -180,6 +181,34 @@ void main() {
     test('只在 POSIX 桌面平台注册信号', () {
       final guard = ProcessSignalGuard(onShutdown: () async {});
       expect(guard.isSupported, Platform.isMacOS || Platform.isLinux);
+    });
+  });
+
+  group('外部进程配置落盘权限', () {
+    test('含凭据的配置文件收紧到仅属主可读', () async {
+      // Windows 上 %APPDATA% 本身是用户专属目录，没有 chmod 可用，
+      // 权限模型不同，这条断言只对 POSIX 桌面平台有意义。
+      if (Platform.isWindows) return;
+
+      final dir = Directory.systemTemp.createTempSync(
+        'meridian-engine-config-',
+      );
+      addTearDown(() {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+
+      const configJson = '{"outbounds":[{"password":"s3cret"}]}';
+      final file = File('${dir.path}/runtime-config.json');
+      final engine = SubprocessSingBoxEngine();
+      await engine.writeConfigFile(file, configJson);
+
+      expect(await file.readAsString(), configJson);
+      final mode = (await FileStat.stat(file.path)).mode & 0x1FF;
+      expect(
+        mode,
+        0x180, // 0600：仅属主可读写
+        reason: '配置含节点凭据与 API secret，不应停留在默认 0644',
+      );
     });
   });
 }
