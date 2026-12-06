@@ -41,7 +41,7 @@ test/                 单元测试、Widget 测试、Golden 截图测试
 ## 快速开始
 
 ```bash
-cd /Users/hanfx/Projects/sing-box-gui
+cd <本仓库目录>
 
 # 1. 构建桌面端内嵌核心（macOS；Linux/Windows 换成对应参数）
 ./scripts/build_core.sh macos
@@ -80,16 +80,52 @@ flutter test test/widget_test.dart
 
 # Golden 截图（1440×900 浅/深色仪表盘）
 flutter test test/golden_test.dart --update-goldens
-
-# Dart FFI 端到端冒烟：启动核心 → 查询 Clash API → 停止
-dart run tool/ffi_smoke.dart
 ```
 
-已验证结果（2026-11-28）：Go 集成测试通过；`flutter analyze` 无问题；9 项 Flutter 测试（6 项核心领域单测 + Widget + 双 Golden）全部通过；`dart run tool/ffi_smoke.dart` 输出核心版本 1.14.6、Clash API 分组 `proxy, GLOBAL`、捕获 6 条核心日志；`flutter build macos --debug`、`flutter build ios --debug --no-codesign`、`flutter build apk --debug` 均构建成功，iOS 产物包含 `PacketTunnel.appex` 与 `Boxcore.framework`。
+真实内核校验（**配置类改动必跑**）：`check config` 不校验悬空引用，指向不存在
+server / outbound 的 DNS 规则、路由规则、`dns.final`、`route.final`、
+`domain_resolver` 只有真正 `start` 才报错。先构建本机核心库再跑：
+
+```bash
+bash scripts/build_core.sh host
+flutter test test/builtin_template_test.dart test/config_policy_test.dart
+```
+
+> 没有本机核心库时该组用例会**静默跳过**，测试全绿不代表配置被真实内核验证过。
+>
+> `tool/ffi_smoke.dart` 保留但**当前无法用 `dart run` 执行**：它经
+> `app_settings.dart` 间接引入 `package:flutter/foundation.dart`，`dart run`
+> 下会报 `Dart library 'dart:ui' is not available on this platform`。等效验证
+> 请用上面的 `flutter test` 真实内核 start 用例。
+
+## 开源协议
+
+Meridian 以 **GNU General Public License v3.0 or later** 发布，详见
+[LICENSE](LICENSE)；第三方软件声明见 [NOTICE](NOTICE)。
+
+选择 GPL-3.0-or-later 的原因：Meridian 内嵌并分发
+[sing-box](https://github.com/sagernet/sing-box)（v1.14.6，GPL-3.0-or-later）
+编译出的动态库与移动端框架，二者构成 GPL 意义上的衍生作品，主协议必须与上游兼容。
+
+> ⚠️ 随包分发的 **Sub-Store 后端是 AGPL-3.0**（前端为 GPL-3.0），与主体协议不同。
+> 再分发含 Sub-Store 的 Windows 安装包时，AGPL-3.0 第 13 条随之适用。
+> 详见 [NOTICE](NOTICE) 与 [tool/substore/README.md](tool/substore/README.md)。
+
+### 上游致谢
+
+- **[sing-box](https://github.com/sagernet/sing-box)** — Copyright (C) 2022 nekohasekai，
+  GPL-3.0-or-later。Meridian 是基于 sing-box 内核的**独立第三方图形客户端**，
+  与 sing-box 项目及其作者无隶属、无背书关系；sing-box 的名称与商标归其作者所有。
+- **[sing](https://github.com/sagernet/sing)** — sing-box 的基础库，GPL-3.0-or-later。
+- **[gomobile](https://github.com/sagernet/gomobile)** — 移动端绑定工具，BSD-3-Clause。
+- **[Sub-Store](https://github.com/sub-store-org/Sub-Store)** — 订阅管理后端（AGPL-3.0）
+  与前端（GPL-3.0）。Windows 安装包内嵌其官方未修改构建产物；Sub-Store 自身的
+  订阅与 token 由其数据目录管理，Meridian 不记录、不序列化任何密钥。
+- **Flutter / Dart** — Google 与 Dart 项目作者，BSD-3-Clause。
 
 ## GitHub Actions 出包
 
-`.github/workflows/build.yml` 在 push 到 `main`、推送 `v*` 标签、PR 或手动触发时构建四个产物：
+`.github/workflows/build.yml` **仅在推送 `v*` 标签时触发**，构建四个产物：
 
 | 产物 | Runner | 说明 |
 | --- | --- | --- |
@@ -108,7 +144,6 @@ Meridian 已整合 sing-box-subscribe 的「配置模板 → config.json」能�
 - **一键部署**：通过 SSH 把生成的 `singbox.json` 推送到局域网 OpenWrt（默认 `root@192.168.31.1:/etc/sing-box/config.json`），支持连接测试、备份旧配置、远端 JSON 校验、启动 / 停止 / 重启 / 状态查询。密码仅保存在本机 `deploy_settings.json`，不写入日志。
 - **平台适配**：macOS / Linux 优先使用 `sshpass`；Windows 使用 OpenSSH 的 `SSH_ASKPASS` 临时脚本（密码只经环境变量传递，不落盘）；两者缺失时回退到密钥认证并给出明确提示。
 
-> 本机外部网络访问（Google 等服务）需经 FlClash；OpenWrt 部署走局域网直连，不受代理影响。
 
 ### 内嵌 Sub-Store（方案A）
 

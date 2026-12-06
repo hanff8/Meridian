@@ -1,0 +1,115 @@
+# 第三方软件声明
+
+Meridian 以 GNU General Public License v3.0 or later 发布（见 [LICENSE](LICENSE)）。
+Meridian 集成、分发或链接了以下第三方开源软件，其版权与许可证条款如下。
+
+---
+
+## 1. sing-box — 决定 Meridian 主协议的上游
+
+- 项目：<https://github.com/sagernet/sing-box>
+- 版本：v1.14.6（经 `scripts/build_core.sh` 的 ldflags 注入版本号）
+- 版权：Copyright (C) 2022 nekohasekai \<contact-sagernet@sekai.icu\>
+- 许可证：**GPL-3.0-or-later**，全文见 [licenses/GPL-3.0.txt](licenses/GPL-3.0.txt)
+
+Meridian 把 sing-box 编译为 `libboxcore.dylib` / `libboxcore.so` / `boxcore.dll`
+（桌面 FFI）、`boxcore.aar`（Android）与 `Boxcore.xcframework`（iOS）并随包分发，
+二者构成 GPL 意义上的衍生作品，因此 Meridian 的主协议必须与上游兼容。
+
+sing-box 的 LICENSE 除 GPL-3.0 正文外另有一段附加条款：
+
+> In addition, no derivative work may use the name or imply association
+> with this application without prior consent.
+
+据此，Meridian **不使用 sing-box 的名称或标识，也不声称与其存在隶属或背书关系**。
+Meridian 是基于 sing-box 内核的独立第三方图形客户端。
+
+## 2. sing
+
+- 项目：<https://github.com/sagernet/sing>
+- 版本：v0.9.7-0.20261127131305-db09250ecaed
+- 版权：Copyright (C) 2022 nekohasekai
+- 许可证：**GPL-3.0-or-later**，全文见 [licenses/GPL-3.0.txt](licenses/GPL-3.0.txt)
+
+sing-box 的基础库，Meridian 经 sing-box 间接依赖。
+
+## 3. Sub-Store 后端
+
+- 项目：<https://github.com/sub-store-org/Sub-Store>
+- 版本：2.44.35（`tool/substore/VERSION`），取自 tag `2.44.35`
+  （commit `08b272c55d857dd8cfbb26ffb726c236c74b4c0b`）
+- 许可证：**AGPL-3.0**（GNU Affero General Public License v3.0），
+  全文见 [tool/substore/LICENSE](tool/substore/LICENSE)
+
+⚠️ **AGPL-3.0 与 Meridian 主体的 GPL-3.0-or-later 是不同协议。**
+`tool/substore/substore.js` 是上游发布的**未修改**构建产物，Meridian 仅在
+Windows 安装包中把它连同 `node.exe` 一起作为**独立进程**分发（见
+`scripts/package_windows.sh --with-substore`），由 `SubStoreService` 通过
+HTTP 调用；Meridian 不链接、不修改、不静态包含其代码。
+
+**再分发 Meridian 的 Windows 安装包时，AGPL-3.0 第 13 条随之适用**：若
+Sub-Store 在网络服务器上向用户提供服务，须向这些用户提供其完整对应源码。
+上游源码可从上述地址获取。分发者应自行确认自身场景下的合规义务，本文件
+不构成法律意见。
+
+## 4. Sub-Store 前端
+
+- 项目：<https://github.com/sub-store-org/Sub-Store-Front-End>
+- 版本：2.34.6（`tool/substore/FRONTEND_VERSION`）
+- 许可证：**GPL-3.0**，全文见 [tool/substore/frontend/LICENSE](tool/substore/frontend/LICENSE)
+
+上游发布的未修改构建产物（Vue dist），随 Windows 安装包分发。
+
+## 5. gomobile
+
+- 项目：<https://github.com/sagernet/gomobile>
+- 版本：v0.1.12（由 `core/tools.go` 的 tools build tag 固定）
+- 版权：Copyright (c) 2009 The Go Authors
+- 许可证：BSD-3-Clause
+
+仅作为构建工具使用，不进入 Meridian 的分发产物。
+
+## 6. Flutter / Dart SDK
+
+- 项目：<https://github.com/flutter/flutter>
+- 版本：Flutter 3.38.4 / Dart 3.10.3
+- 版权：Google LLC 与 Dart 项目作者
+- 许可证：BSD-3-Clause
+
+运行时依赖。Meridian 的分发产物包含 Flutter 引擎与 Dart 运行时。
+
+## 7. Dart 依赖（`pubspec.yaml`）
+
+| 包 | 约束 | 许可证 |
+| --- | --- | --- |
+| `ffi` | ^2.1.3 | BSD-3-Clause |
+| `http` | ^1.2.2 | BSD-3-Clause |
+| `crypto` | ^3.0.6 | BSD-3-Clause |
+| `collection` | ^1.19.0 | BSD-3-Clause |
+| `intl` | ^0.20.2 | BSD-3-Clause |
+| `cupertino_icons` | ^1.0.8 | MIT |
+| `window_manager` | ^0.5.0 | MIT |
+| `webview_windows` | ^0.4.0 | BSD-3-Clause |
+| `flutter_lints`（dev） | ^6.0.0 | BSD-3-Clause |
+
+## 8. Go 间接依赖
+
+`core/go.mod` 列出约 180 个 indirect 依赖（`golang.org/x/*`、`google.golang.org/*`、
+`github.com/sagernet/*`、`github.com/tailscale/*`、`github.com/metacubex/utls`、
+`golang.zx2c4.com/*` 等），多为 MIT / BSD-3-Clause / Apache-2.0。
+
+完整清单与各自许可证可在本地生成：
+
+```bash
+cd core
+go list -m -json all          # 依赖与版本
+# 或使用 go-licenses 生成逐包许可证报告：
+# go run github.com/google/go-licenses@v1.6.0 report ./... > ../licenses/go-deps.md
+```
+
+---
+
+## 商标与关联声明
+
+Meridian 与 sing-box、Sub-Store、Flutter 及其各自作者**无隶属、赞助或背书关系**。
+上述名称仅用于指明所集成的上游软件，其商标归各自权利人所有。
