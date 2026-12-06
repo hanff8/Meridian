@@ -186,6 +186,20 @@ else
   warn "No boxcore.dll in package. Copy one next to Meridian.exe or bundle sing-box.exe and select external process mode."
 fi
 
+# 普通用户开启 TUN 时需要 UAC 提权助手。Inno Setup 与 WiX 都按 STAGE_DIR
+# 整体收集文件，放到 Meridian.exe 旁边就会自动进包。
+HELPER_EXE="${ROOT_DIR}/native/windows/meridian-tun-helper.exe"
+HELPER_MODE="none"
+if [[ -f "${HELPER_EXE}" ]]; then
+  cp "${HELPER_EXE}" "${STAGE_DIR}/meridian-tun-helper.exe"
+  HELPER_MODE="UAC elevation helper (meridian-tun-helper.exe)"
+elif [[ -f "${RELEASE_DIR}/meridian-tun-helper.exe" ]]; then
+  cp "${RELEASE_DIR}/meridian-tun-helper.exe" "${STAGE_DIR}/meridian-tun-helper.exe"
+  HELPER_MODE="UAC elevation helper (from Flutter release)"
+else
+  warn "No meridian-tun-helper.exe in package. Non-admin TUN mode will be unavailable."
+fi
+
 EXTERNAL_SOURCE=""
 if [[ -n "${SING_BOX_EXE}" && -f "${SING_BOX_EXE}" ]]; then
   EXTERNAL_SOURCE="${SING_BOX_EXE}"
@@ -340,6 +354,7 @@ COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || printf 'unk
   printf 'flutter: %s\n' "$(flutter --version | head -n 1)"
   printf 'sing-box target version: %s\n' "${SING_BOX_VERSION}"
   printf 'core mode: %s\n' "${CORE_MODE}"
+  printf 'tun helper: %s\n' "${HELPER_MODE}"
   printf 'sub-store: %s\n' "${SUBSTORE_MODE}"
   printf 'portable archive: %s\n' "${ARCHIVE}"
   printf 'installers: %s\n' "${INSTALLERS_LINE}"
@@ -349,5 +364,6 @@ log "Package complete"
 printf '  portable: %s\n' "${ARCHIVE_PATH}"
 printf '  staged:   %s\n' "${STAGE_DIR}"
 printf '  core:     %s\n' "${CORE_MODE}"
+printf '  helper:   %s\n' "${HELPER_MODE}"
 if [[ -f "${DIST_DIR}/Meridian-setup.exe" ]]; then printf '  installer: %s\n' "${DIST_DIR}/Meridian-setup.exe"; fi
 if [[ -f "${DIST_DIR}/Meridian-windows-x64.msi" ]]; then printf '  installer: %s\n' "${DIST_DIR}/Meridian-windows-x64.msi"; fi

@@ -180,8 +180,10 @@ jobs:
       - name: Build Windows app
         run: flutter build windows --release
 
-      - name: Stage embedded core into release bundle
-        run: cp -f native/windows/boxcore.dll build/windows/x64/runner/Release/boxcore.dll
+      - name: Stage native core and TUN helper into release bundle
+        run: |
+          cp -f native/windows/boxcore.dll build/windows/x64/runner/Release/boxcore.dll
+          cp -f native/windows/meridian-tun-helper.exe build/windows/x64/runner/Release/meridian-tun-helper.exe
 
       - name: Install WiX Toolset v6
         shell: powershell

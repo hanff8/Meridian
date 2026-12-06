@@ -32,6 +32,7 @@ import '../core/substore/substore_service.dart';
 import '../core/system_proxy/system_proxy_manager.dart';
 import '../core/system_proxy/system_proxy_snapshot.dart';
 import '../core/tun/macos_tun_helper.dart';
+import '../core/tun/windows_tun_helper.dart';
 import 'core_log_notifier.dart';
 import 'node_latency_notifier.dart';
 import 'template_config_store.dart';
@@ -43,10 +44,12 @@ class AppController extends ChangeNotifier {
     SystemProxyManager? systemProxy,
     SubscriptionFetcher? subscriptionFetcher,
     OutboundIpDetector? outboundIpDetector,
+    WindowsTunHelper? windowsTunHelper,
   }) : _storage = storage ?? StorageService(),
        _systemProxy = systemProxy ?? SystemProxyManager(),
        _fetcher = subscriptionFetcher ?? SubscriptionFetcher(),
-       _outboundIpDetector = outboundIpDetector;
+       _outboundIpDetector = outboundIpDetector,
+       _windowsTunHelper = windowsTunHelper ?? WindowsTunHelper();
 
   /// 视觉回归测试注入固定应用内存，避免 `ProcessInfo.currentRss` 抖动导致
   /// golden 不稳定。非空时 [appMemoryBytes] 直接返回该值。
@@ -69,6 +72,10 @@ class AppController extends ChangeNotifier {
   final SubscriptionFetcher _fetcher;
   final MacosTunHelper _macosTunHelper = MacosTunHelper();
 
+  /// Windows 普通用户开启 TUN 时通过 UAC 拉起提权助手；停止与热重载走
+  /// 控制文件，不再弹第二次授权。
+  final WindowsTunHelper _windowsTunHelper;
+
   /// 可注入的出站 IP 检测器；为空时按当前 Mixed 端口即时创建。
   final OutboundIpDetector? _outboundIpDetector;
 
@@ -89,6 +96,14 @@ class AppController extends ChangeNotifier {
       _pushAppLog('info', '已安装 setuid TUN 助手（需要管理员授权，仅首次或升级时）');
     }
   }
+
+  /// Windows 非管理员进程无法创建 WinTun 网卡。只有「Windows + 开启 TUN +
+  /// 当前进程未提权」三个条件同时成立时才需要提权助手；已经是管理员时
+  /// 内嵌 FFI 引擎可以直接挂载。
+  bool get _needsWindowsTunHelper =>
+      Platform.isWindows &&
+      _settings.tunEnabled &&
+      !_windowsTunHelper.isCurrentProcessElevated();
 
   SingBoxEngine? _activeEngine;
   bool _tunHelperActive = false;
@@ -1161,6 +1176,9 @@ class AppController extends ChangeNotifier {
     _lifecycleState = TunnelLifecycleState.starting;
     notifyListeners();
 
+    // 提前声明：catch 里要知道本次是否走了 Windows 提权助手，才能兜底停掉
+    // 可能已经拉起、但等待 .ready 超时的提权进程。
+    var useWindowsHelper = false;
     try {
       // 端口必须在合成配置之前定下来：listen_port 与 external_controller 都
       // 写进配置，内核启动时就绑定了。
@@ -1175,8 +1193,20 @@ class AppController extends ChangeNotifier {
         settings: effectiveSettings,
       );
 
+      useWindowsHelper = _needsWindowsTunHelper;
       final useMacosHelper = Platform.isMacOS && _settings.tunEnabled;
-      if (useMacosHelper) {
+      if (useWindowsHelper) {
+        _pushAppLog('info', '正在请求 Windows 管理员（UAC）授权以启动 TUN 内核...');
+        await _windowsTunHelper.start(workDir: workDir, configJson: configJson);
+        _tunHelperActive = true;
+        _engineStatus = EngineRuntimeStatus(
+          running: true,
+          driverName: '特权 TUN 助手 (UAC)',
+          coreVersion: _engineStatus.coreVersion,
+          startedAt: DateTime.now(),
+        );
+        _pushAppLog('info', '管理员授权成功，TUN 虚拟网卡已挂载');
+      } else if (useMacosHelper) {
         await _ensureTunHelperInstalled();
         _pushAppLog('info', '正在以特权（setuid root）方式启动 TUN 内核...');
         await _macosTunHelper.start(workDir: workDir, configJson: configJson);
@@ -1242,7 +1272,7 @@ class AppController extends ChangeNotifier {
       }
 
       _lifecycleState = TunnelLifecycleState.connected;
-      _startTelemetryPolling(useMacosHelper ? null : engine);
+      _startTelemetryPolling(useMacosHelper || useWindowsHelper ? null : engine);
       _pushAppLog(
         'info',
         '隧道已就绪 · Mixed 入站 :$effectiveMixedPort · 控制面 ${effectiveSettings.clashApiAddress}',
@@ -1254,7 +1284,15 @@ class AppController extends ChangeNotifier {
       }
       notifyListeners();
     } catch (e) {
-      if (_tunHelperActive) {
+      if (useWindowsHelper) {
+        // start() 可能已经拉起助手、但在等待 .ready 时超时；此时
+        // _tunHelperActive 还没置位，必须兜底停止，否则提权进程会一直
+        // 占着网卡与控制端口。
+        try {
+          await _windowsTunHelper.stop(await _storage.getRuntimeWorkDir());
+        } catch (_) {}
+        _tunHelperActive = false;
+      } else if (_tunHelperActive) {
         try {
           await _macosTunHelper.stop(await _storage.getRuntimeWorkDir());
         } catch (_) {}
@@ -1288,10 +1326,16 @@ class AppController extends ChangeNotifier {
       }
 
       if (_tunHelperActive) {
+        final helperWorkDir = await _storage.getRuntimeWorkDir();
         try {
-          await _macosTunHelper.stop(await _storage.getRuntimeWorkDir());
+          if (Platform.isWindows) {
+            // Windows 提权助手走 .stop 哨兵文件，不需要第二次 UAC。
+            await _windowsTunHelper.stop(helperWorkDir);
+          } else {
+            await _macosTunHelper.stop(helperWorkDir);
+          }
         } catch (e) {
-          _pushAppLog('warn', '停止 TUN 助手时需要管理员授权: $e');
+          _pushAppLog('warn', '停止 TUN 助手时出现提示: $e');
         }
         _tunHelperActive = false;
       }
@@ -1355,7 +1399,34 @@ class AppController extends ChangeNotifier {
       _stopTelemetryPolling();
       _stopWatchdog();
 
-      if (_tunHelperActive) {
+      if (_tunHelperActive && Platform.isWindows) {
+        // Windows 提权助手通过 .reload 哨兵热重载，整个过程零 UAC 弹窗。
+        try {
+          await _windowsTunHelper.reload(
+            workDir: workDir,
+            configJson: configJson,
+          );
+        } catch (e) {
+          // 助手已退出（例如被任务管理器结束）：只能重新拉起，这会再弹一次 UAC。
+          _pushAppLog('warn', 'TUN 提权助手热重载失败，正在重新授权启动: $e');
+          try {
+            await _windowsTunHelper.stop(workDir);
+          } catch (_) {}
+          _tunHelperActive = false;
+          await _windowsTunHelper.start(
+            workDir: workDir,
+            configJson: configJson,
+          );
+        }
+        _tunHelperActive = true;
+        _engineStatus = EngineRuntimeStatus(
+          running: true,
+          driverName: '特权 TUN 助手 (UAC)',
+          coreVersion: _engineStatus.coreVersion,
+          startedAt: DateTime.now(),
+        );
+        _startTelemetryPolling(null);
+      } else if (_tunHelperActive) {
         // The privileged process owns the ports; restart it to apply config.
         await _ensureTunHelperInstalled();
         await _macosTunHelper.stop(workDir);
@@ -1814,12 +1885,23 @@ class AppController extends ChangeNotifier {
     await _storage.saveSettings(_settings);
 
     if (!isConnected) {
-      if (enabled && Platform.isMacOS) {
+      if (enabled && Platform.isWindows) {
+        _infoBanner = _windowsTunHelper.isCurrentProcessElevated()
+            ? 'TUN 已设置；当前已是管理员权限，启动隧道时会直接挂载虚拟网卡'
+            : 'TUN 已设置；启动隧道时会弹出 Windows 管理员（UAC）授权窗口';
+      } else if (enabled && Platform.isMacOS) {
         _infoBanner = 'TUN 已设置；启动隧道时会弹出 macOS 管理员授权窗口';
       } else if (enabled && Platform.isLinux) {
         _infoBanner = 'TUN 模式已启用；Linux 创建虚拟网卡需要 root 权限';
       }
       notifyListeners();
+      return;
+    }
+
+    // 普通用户（未提权）或已有提权助手在运行时，TUN 的启停都必须经过助手。
+    if (Platform.isWindows &&
+        (_tunHelperActive || !_windowsTunHelper.isCurrentProcessElevated())) {
+      await _toggleWindowsTun(enabled: enabled, previous: previous);
       return;
     }
 
@@ -1983,6 +2065,142 @@ class AppController extends ChangeNotifier {
           _pushAppLog('error', '恢复普通代理失败: $restoreError');
         }
         _errorBanner = 'TUN 切换失败，已保持 Mixed 代理在线 ($message)';
+      }
+      _pushAppLog('warn', _errorBanner!);
+    }
+    notifyListeners();
+  }
+
+  /// Windows 普通用户无法在自己的进程里创建 WinTun 网卡。开启 TUN 时通过
+  /// `ShellExecuteW(runas)` 拉起提权助手（弹一次 UAC）；停止与后续热重载
+  /// 全部走控制文件，不再弹第二次。
+  ///
+  /// 与 macOS 版本的区别：Windows 没有 setuid，提权必须经过 UAC，所以
+  /// 用户取消授权时要干净地回滚 `tunEnabled` 并恢复普通 Mixed 代理，保证
+  /// 用户不会因为一次取消就断网。
+  Future<void> _toggleWindowsTun({
+    required bool enabled,
+    required bool previous,
+  }) async {
+    final engine = await _currentEngine();
+    final workDir = await _storage.getRuntimeWorkDir();
+    final wasHelperActive = _tunHelperActive;
+
+    await _clashApi?.closeStreams();
+    _clashApi = null;
+    _stopTelemetryPolling();
+    _stopWatchdog();
+
+    try {
+      if (enabled) {
+        await engine.stop();
+        final configJson = ConfigSynthesizer.synthesize(
+          profile: activeProfile!,
+          settings: effectiveSettings,
+        );
+        _pushAppLog('info', '正在请求 Windows 管理员（UAC）授权以挂载 TUN 网卡...');
+        await _windowsTunHelper.start(workDir: workDir, configJson: configJson);
+        _tunHelperActive = true;
+        _engineStatus = EngineRuntimeStatus(
+          running: true,
+          driverName: '特权 TUN 助手 (UAC)',
+          coreVersion: _engineStatus.coreVersion,
+          startedAt: DateTime.now(),
+        );
+        _pushAppLog('info', 'TUN 虚拟网卡已由提权助手挂载');
+      } else {
+        if (wasHelperActive) {
+          _pushAppLog('info', '正在停止 TUN 提权助手...');
+          await _windowsTunHelper.stop(workDir);
+          _tunHelperActive = false;
+        }
+        final configJson = ConfigSynthesizer.synthesize(
+          profile: activeProfile!,
+          settings: effectiveSettings,
+        );
+        await engine.start(configJson, workDir: workDir);
+        _engineStatus = await engine.getStatus();
+        _pushAppLog('info', 'TUN 已卸载，已回到普通权限 Mixed 代理模式');
+      }
+
+      final api = ClashApiClient(
+        address: effectiveSettings.clashApiAddress,
+        secret: _settings.clashApiSecret,
+      );
+      _clashApi = api;
+      var ready = false;
+      for (var i = 0; i < 20; i++) {
+        if (await api.ping()) {
+          ready = true;
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+      if (ready) {
+        await api.setRoutingMode(_settings.routingMode);
+        await _refreshProxiesFromApi();
+        await _bindRealtimeStreams(api);
+      }
+      _startTelemetryPolling(enabled ? null : engine);
+      _infoBanner = enabled ? 'TUN 虚拟网卡已挂载（UAC 授权）' : 'TUN 虚拟网卡已卸载';
+      _pushAppLog('info', _infoBanner!);
+    } catch (e) {
+      final message = '$e'.replaceFirst('Exception: ', '');
+      // 回滚设置：UAC 被取消时 tunEnabled 不能停留在 true，否则下次启动
+      // 还会继续尝试提权。
+      _settings = _settings.copyWith(tunEnabled: previous);
+      await _storage.saveSettings(_settings);
+
+      if (enabled) {
+        // 兜底停止：start() 可能已经拉起助手、但在等待 .ready 时超时；
+        // 不停掉的话它会和接下来恢复的 Mixed 代理抢同一批端口。
+        try {
+          await _windowsTunHelper.stop(workDir);
+        } catch (_) {}
+        _tunHelperActive = false;
+      }
+
+      if (wasHelperActive && !enabled) {
+        // 停止助手失败：助手仍是当前内核，重新接回控制面保持 TUN 可用。
+        final api = ClashApiClient(
+          address: effectiveSettings.clashApiAddress,
+          secret: _settings.clashApiSecret,
+        );
+        _clashApi = api;
+        for (var i = 0; i < 12; i++) {
+          if (await api.ping()) break;
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+        }
+        await _bindRealtimeStreams(api);
+        _startTelemetryPolling(null);
+        _errorBanner = '停止 TUN 提权助手失败，TUN 模式保持开启 ($message)';
+      } else {
+        // 常见于用户取消 UAC：恢复普通 Mixed 代理，保证用户仍然在线。
+        try {
+          await engine.stop();
+          final restoreJson = ConfigSynthesizer.synthesize(
+            profile: activeProfile!,
+            settings: effectiveSettings,
+          );
+          await engine.start(restoreJson, workDir: workDir);
+          final api = ClashApiClient(
+            address: effectiveSettings.clashApiAddress,
+            secret: _settings.clashApiSecret,
+          );
+          _clashApi = api;
+          for (var i = 0; i < 12; i++) {
+            if (await api.ping()) break;
+            await Future<void>.delayed(const Duration(milliseconds: 120));
+          }
+          await _bindRealtimeStreams(api);
+          _engineStatus = await engine.getStatus();
+          _startTelemetryPolling(engine);
+        } catch (restoreError) {
+          _pushAppLog('error', '恢复普通代理失败: $restoreError');
+        }
+        _errorBanner = message.contains('已取消')
+            ? message
+            : 'TUN 切换失败，已保持 Mixed 代理在线 ($message)';
       }
       _pushAppLog('warn', _errorBanner!);
     }
@@ -2282,9 +2500,12 @@ class AppController extends ChangeNotifier {
     _stopWatchdog();
     _clashApi?.closeStreams();
     if (_tunHelperActive) {
-      _storage.getRuntimeWorkDir().then(
-        (dir) => _macosTunHelper.stop(dir).catchError((_) {}),
-      );
+      _storage.getRuntimeWorkDir().then((dir) {
+        if (Platform.isWindows) {
+          return _windowsTunHelper.stop(dir).catchError((_) {});
+        }
+        return _macosTunHelper.stop(dir).catchError((_) {});
+      });
     }
     unawaited(_substore.dispose());
     templateConfig.dispose();

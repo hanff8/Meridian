@@ -53,6 +53,7 @@ app.*.map.json
 /native/macos/meridian-tun-helper
 /native/linux/libboxcore.so
 /native/windows/boxcore.dll
+/native/windows/meridian-tun-helper.exe
 /android/app/libs/boxcore.aar
 /ios/Frameworks/Boxcore.xcframework/
 /core/build/

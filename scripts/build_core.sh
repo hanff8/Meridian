@@ -71,6 +71,15 @@ case "${TARGET}" in
       -o "${OUT_DIR}/boxcore.dll" \
       ./cmd/ffi
     echo "==> Built ${OUT_DIR}/boxcore.dll"
+    # 提权 TUN 助手：普通用户启动 TUN 时由 GUI 通过 ShellExecuteW(runas)
+    # 拉起。-H=windowsgui 让它是 GUI 子系统程序，UAC 启动时不会闪黑框。
+    echo "==> Building privileged TUN helper for Windows..."
+    CGO_ENABLED=1 go build -mod=mod -trimpath \
+      -tags "${BUILD_TAGS}" \
+      -ldflags "${LDFLAGS} -H=windowsgui" \
+      -o "${OUT_DIR}/meridian-tun-helper.exe" \
+      ./cmd/tunhelper
+    echo "==> Built ${OUT_DIR}/meridian-tun-helper.exe"
     ;;
 
   android)
