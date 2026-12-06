@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/config/node_badge.dart';
 import '../../core/models/proxy_node.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
@@ -36,6 +37,64 @@ class _NodesScreenState extends State<NodesScreen> {
   /// 其次 `proxy`，都没有时展开第一组。
   final Set<String> _expandedGroups = <String>{};
   bool _expansionInitialized = false;
+
+  /// 隐藏已测速超时 / 不可用的节点。未测速节点保持可见，避免刚导入订阅
+  /// 时整页空白；判断依据是「测速结束后仍没有有效延迟」或延迟 <= 0。
+  bool _hideUnavailable = false;
+  final Set<String> _failedTags = <String>{};
+  final Set<String> _probingTags = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.nodeLatency.addListener(_onLatencyChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant NodesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.nodeLatency.removeListener(_onLatencyChanged);
+      widget.controller.nodeLatency.addListener(_onLatencyChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.nodeLatency.removeListener(_onLatencyChanged);
+    super.dispose();
+  }
+
+  /// NodeLatencyNotifier 只有「延迟表 + 测速中」两个状态：测速结束时延迟
+  /// 被清空就说明该节点超时 / 不可用。这里跟踪测速前后状态并记录失败集合，
+  /// 供「隐藏超时节点」过滤使用。
+  void _onLatencyChanged() {
+    final ctrl = widget.controller;
+    var changed = false;
+    for (final node in ctrl.activeNodes) {
+      final tag = node.tag;
+      if (ctrl.isTestingTag(tag)) {
+        _probingTags.add(tag);
+        continue;
+      }
+      final delay = ctrl.latencyForTag(tag);
+      if (_probingTags.remove(tag)) {
+        if (delay == null) {
+          if (_failedTags.add(tag)) changed = true;
+        } else if (_failedTags.remove(tag)) {
+          changed = true;
+        }
+      }
+      if (delay != null && _failedTags.remove(tag)) changed = true;
+    }
+    if (changed && mounted) setState(() {});
+  }
+
+  /// 已测速失败的节点（无有效延迟）。未测速的节点返回 false。
+  bool _isUnavailable(String tag) {
+    final delay = widget.controller.latencyForTag(tag);
+    return _failedTags.contains(tag) || (delay != null && delay <= 0);
+  }
 
   /// 组列表是懒加载的（controller 未初始化时为空），所以默认展开要在
   /// 第一次拿到非空组列表时补上，而不是在 initState 里硬编码。
@@ -109,12 +168,16 @@ class _NodesScreenState extends State<NodesScreen> {
         // 搜索时只保留有命中的组，并让它们全部展开；排序只作用于展开区成员。
         final visibleGroups = <({ProxyGroup group, List<String> members})>[];
         for (final group in groups) {
-          final members = group.all
-              .where(
-                (tag) => _matchesQuery(ctrl.findNodeByTag(tag), tag, query),
-              )
-              .toList();
-          if (query.isNotEmpty && members.isEmpty) continue;
+          final members = group.all.where((tag) {
+            if (!_matchesQuery(ctrl.findNodeByTag(tag), tag, query)) {
+              return false;
+            }
+            if (_hideUnavailable && _isUnavailable(tag)) return false;
+            return true;
+          }).toList();
+          if ((query.isNotEmpty || _hideUnavailable) && members.isEmpty) {
+            continue;
+          }
           _sortMembers(members, ctrl);
           visibleGroups.add((group: group, members: members));
         }
@@ -134,7 +197,7 @@ class _NodesScreenState extends State<NodesScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              _buildToolbar(mc),
+              _buildToolbar(mc, groups, query, groupNames),
               const SizedBox(height: 12),
               Expanded(
                 child: visibleGroups.isEmpty
@@ -194,7 +257,17 @@ class _NodesScreenState extends State<NodesScreen> {
     );
   }
 
-  Widget _buildToolbar(MeridianColors mc) {
+  Widget _buildToolbar(
+    MeridianColors mc,
+    List<ProxyGroup> groups,
+    String query,
+    Set<String> groupNames,
+  ) {
+    final ctrl = widget.controller;
+    final busy = ctrl.isBatchTesting;
+    final expandedTags = _collectExpandedTags(groups, groupNames);
+    final searchTags = _collectSearchTags(groups, groupNames, query);
+
     return Wrap(
       spacing: 10,
       runSpacing: 10,
@@ -232,6 +305,44 @@ class _NodesScreenState extends State<NodesScreen> {
               ),
             ),
           ),
+        ),
+        // 测速拆分 + 隐藏超时节点：与搜索 / 排序同处一条工具带。
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _LatencyTestButton(
+              key: const ValueKey('latency-test-all'),
+              icon: Icons.speed_rounded,
+              label: '全部测速',
+              tooltip: '测试订阅内全部真实节点',
+              busy: busy,
+              showProgress: true,
+              onTap: () => ctrl.testAllNodesDelay(),
+            ),
+            _LatencyTestButton(
+              key: const ValueKey('latency-test-expanded'),
+              icon: Icons.unfold_more_rounded,
+              label: '展开组测速',
+              tooltip: expandedTags.isEmpty ? '当前没有展开的策略组' : '仅测当前展开策略组内的节点',
+              busy: busy,
+              onTap: expandedTags.isEmpty
+                  ? null
+                  : () => ctrl.testAllNodesDelay(expandedTags),
+            ),
+            _LatencyTestButton(
+              key: const ValueKey('latency-test-search'),
+              icon: Icons.manage_search_rounded,
+              label: '搜索结果测速',
+              tooltip: searchTags.isEmpty ? '先输入搜索关键词' : '仅测当前搜索命中的节点',
+              busy: busy,
+              onTap: searchTags.isEmpty
+                  ? null
+                  : () => ctrl.testAllNodesDelay(searchTags),
+            ),
+            _buildHideUnavailableToggle(mc),
+          ],
         ),
         MouseRegion(
           cursor: SystemMouseCursors.click,
@@ -291,6 +402,262 @@ class _NodesScreenState extends State<NodesScreen> {
       ],
     );
   }
+
+  Widget _buildHideUnavailableToggle(MeridianColors mc) {
+    final active = _hideUnavailable;
+    return Tooltip(
+      message: '隐藏已测速超时 / 不可用的节点；未测速的节点保持可见',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          key: const ValueKey('toggle-hide-unavailable'),
+          onTap: () => setState(() => _hideUnavailable = !_hideUnavailable),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            decoration: BoxDecoration(
+              color: active ? mc.accentSoft : mc.surface,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: active ? mc.accent.withValues(alpha: 0.5) : mc.border,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  active
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  size: 15,
+                  color: active ? mc.accent : mc.inkSecondary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '隐藏超时',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: active ? mc.accent : mc.inkPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 当前展开组内可作为测速目标的真实节点 tag（排除组名与 direct）。
+  List<String> _collectExpandedTags(
+    List<ProxyGroup> groups,
+    Set<String> groupNames,
+  ) {
+    final tags = <String>{};
+    for (final group in groups) {
+      if (!_expandedGroups.contains(group.name)) continue;
+      for (final tag in group.all) {
+        if (tag == 'direct' || groupNames.contains(tag)) continue;
+        tags.add(tag);
+      }
+    }
+    return tags.toList();
+  }
+
+  /// 当前搜索命中的真实节点 tag；关键词为空时不提供该操作。
+  List<String> _collectSearchTags(
+    List<ProxyGroup> groups,
+    Set<String> groupNames,
+    String query,
+  ) {
+    if (query.isEmpty) return const <String>[];
+    final tags = <String>{};
+    for (final group in groups) {
+      for (final tag in group.all) {
+        if (tag == 'direct' || groupNames.contains(tag)) continue;
+        if (_matchesQuery(widget.controller.findNodeByTag(tag), tag, query)) {
+          tags.add(tag);
+        }
+      }
+    }
+    return tags.toList();
+  }
+}
+
+/// 工具带里的测速按钮：批量测速进行中时统一禁用，主按钮显示进度圈。
+class _LatencyTestButton extends StatelessWidget {
+  const _LatencyTestButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.busy,
+    required this.onTap,
+    this.showProgress = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final bool busy;
+  final VoidCallback? onTap;
+  final bool showProgress;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final enabled = !busy && onTap != null;
+
+    return Tooltip(
+      message: tooltip,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(9),
+            onTap: enabled ? onTap : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: mc.surface,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: mc.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (busy && showProgress)
+                    SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.6,
+                        valueColor: AlwaysStoppedAnimation<Color>(mc.accent),
+                      ),
+                    )
+                  else
+                    Icon(
+                      icon,
+                      size: 15,
+                      color: enabled ? mc.accent : mc.inkMuted,
+                    ),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: enabled ? mc.inkPrimary : mc.inkMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 策略组折叠标题栏里的当前出口延迟徽章。
+class _GroupLatencyBadge extends StatelessWidget {
+  const _GroupLatencyBadge({
+    super.key,
+    required this.delay,
+    required this.testing,
+  });
+
+  final int? delay;
+  final bool testing;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final hasDelay = delay != null && delay! > 0;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: mc.latencyBg(delay),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: hasDelay
+              ? mc.latencyColor(delay).withValues(alpha: 0.3)
+              : mc.borderSubtle,
+        ),
+      ),
+      child: testing
+          ? SizedBox(
+              width: 11,
+              height: 11,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.6,
+                valueColor: AlwaysStoppedAnimation<Color>(mc.accent),
+              ),
+            )
+          : Text(
+              hasDelay ? '$delay ms' : '未测速',
+              style: MeridianTheme.mono(
+                size: 10.5,
+                weight: FontWeight.w600,
+                color: mc.latencyColor(delay),
+              ),
+            ),
+    );
+  }
+}
+
+/// 节点卡片上的协议 / 安全 / 传输角标条。
+class _NodeBadgeStrip extends StatelessWidget {
+  const _NodeBadgeStrip({required this.badges});
+
+  final List<NodeBadge> badges;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Wrap(
+      spacing: 4,
+      runSpacing: 3,
+      children: [
+        for (final badge in badges)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            decoration: BoxDecoration(
+              color: switch (badge.kind) {
+                NodeBadgeKind.protocol => mc.accentSoft,
+                NodeBadgeKind.security => mc.signalUpSoft,
+                NodeBadgeKind.transport => mc.surface,
+              },
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(
+                color: switch (badge.kind) {
+                  NodeBadgeKind.protocol => mc.accent.withValues(alpha: 0.3),
+                  NodeBadgeKind.security => mc.signalUp.withValues(alpha: 0.3),
+                  NodeBadgeKind.transport => mc.borderSubtle,
+                },
+              ),
+            ),
+            child: Text(
+              badge.label,
+              style: MeridianTheme.mono(
+                size: 8.5,
+                weight: FontWeight.w600,
+                color: switch (badge.kind) {
+                  NodeBadgeKind.protocol => mc.accent,
+                  NodeBadgeKind.security => mc.signalUp,
+                  NodeBadgeKind.transport => mc.inkSecondary,
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 /// 单个策略组卡片：头部可展开/收起，展开区列出成员小块。
@@ -323,7 +690,6 @@ class _GroupCardState extends State<_GroupCard> {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final group = widget.group;
-    final delay = widget.controller.latencyForTag(group.now);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -339,7 +705,7 @@ class _GroupCardState extends State<_GroupCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildHeader(mc, group, delay),
+            _buildHeader(mc, group),
             if (widget.expanded) ...[
               Divider(height: 1, thickness: 1, color: mc.borderSubtle),
               Padding(
@@ -360,9 +726,8 @@ class _GroupCardState extends State<_GroupCard> {
     );
   }
 
-  Widget _buildHeader(MeridianColors mc, ProxyGroup group, int? delay) {
+  Widget _buildHeader(MeridianColors mc, ProxyGroup group) {
     final isSelector = group.isSelectable;
-    final delayText = delay != null ? '$delay ms' : '未测速';
 
     return Material(
       type: MaterialType.transparency,
@@ -406,6 +771,8 @@ class _GroupCardState extends State<_GroupCard> {
                       ),
                     ),
                     const SizedBox(height: 3),
+                    // 折叠态也直接给出「当前选中节点 + 延迟徽章」，
+                    // 移动端无需展开即可确认当前出口与连通性。
                     Row(
                       children: [
                         Flexible(
@@ -420,20 +787,21 @@ class _GroupCardState extends State<_GroupCard> {
                             ),
                           ),
                         ),
-                        Text(
-                          ' · ',
-                          style: MeridianTheme.mono(
-                            size: 11.5,
-                            color: mc.inkMuted,
-                          ),
-                        ),
-                        Text(
-                          delayText,
-                          style: MeridianTheme.mono(
-                            size: 11.5,
-                            weight: FontWeight.w600,
-                            color: mc.latencyColor(delay),
-                          ),
+                        const SizedBox(width: 6),
+                        ListenableBuilder(
+                          listenable: widget.controller.nodeLatency,
+                          builder: (context, _) {
+                            final delay = widget.controller.latencyForTag(
+                              group.now,
+                            );
+                            return _GroupLatencyBadge(
+                              key: ValueKey('group-latency-${group.name}'),
+                              delay: delay,
+                              testing: widget.controller.isTestingTag(
+                                group.now,
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -618,6 +986,10 @@ class _MemberTileState extends State<_MemberTile> {
     final selectable = widget.group.isSelectable;
     final delay = ctrl.latencyForTag(tag);
     final testing = ctrl.isTestingTag(tag);
+    final node = widget.node;
+    final badges = (node != null && !widget.isGroupTag)
+        ? NodeBadgeExtractor.extract(node)
+        : const <NodeBadge>[];
 
     return MouseRegion(
       cursor: selectable ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -678,6 +1050,10 @@ class _MemberTileState extends State<_MemberTile> {
                       overflow: TextOverflow.ellipsis,
                       style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
                     ),
+                    if (badges.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      _NodeBadgeStrip(badges: badges),
+                    ],
                   ],
                 ),
               ),

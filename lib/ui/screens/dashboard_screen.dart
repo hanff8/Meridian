@@ -8,6 +8,7 @@ import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/traffic_oscilloscope.dart';
+import 'routing_screen.dart';
 
 /// 首页总览：主控双联舱（状态与实时速率 + 快捷开关）、出站节点 IP 检测、
 /// 运行遥测指标矩阵，以及实时流量波形。
@@ -19,6 +20,7 @@ class DashboardScreen extends StatelessWidget {
     required this.onOpenProfiles,
     this.onOpenConnections,
     this.onOpenDns,
+    this.onOpenRouting,
   });
 
   final AppController controller;
@@ -28,6 +30,10 @@ class DashboardScreen extends StatelessWidget {
   /// 遥测卡片跳转回调：为 null 时卡片保持纯展示（例如测试或精简外壳）。
   final VoidCallback? onOpenConnections;
   final VoidCallback? onOpenDns;
+
+  /// 移动端「分应用代理」快捷入口。为 null 时自行压栈打开路由页，
+  /// 兼容现有调用方与测试。
+  final VoidCallback? onOpenRouting;
 
   @override
   Widget build(BuildContext context) {
@@ -48,15 +54,19 @@ class DashboardScreen extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 900;
+              // 移动端在侧栏多出「VPN 保活 / 分应用代理」一行，给主控区多留
+              // 一点高度，避免 360dp 窄屏下快捷块被压到溢出。
+              final panelHeight = AppSettings.isMobileHost ? 286.0 : 236.0;
               final hero = _TrafficHeroCard(controller: controller);
               final side = _SideStack(
                 controller: controller,
                 onOpenProfiles: onOpenProfiles,
+                onOpenRouting: onOpenRouting,
               );
 
               if (wide) {
                 return SizedBox(
-                  height: 236,
+                  height: panelHeight,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -70,9 +80,9 @@ class DashboardScreen extends StatelessWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(height: 236, child: hero),
+                  SizedBox(height: panelHeight, child: hero),
                   const SizedBox(height: 14),
-                  SizedBox(height: 236, child: side),
+                  SizedBox(height: panelHeight, child: side),
                 ],
               );
             },
@@ -375,6 +385,63 @@ class _OutboundIpCard extends StatefulWidget {
 class _OutboundIpCardState extends State<_OutboundIpCard> {
   bool _masked = false;
 
+  /// 自动探测只跟随「连接状态变化 / 主出站切换」这两个事件；页面重建
+  /// （切回控制台 Tab）不算事件，已探测过同一出站时绝不重复请求外部 IP。
+  bool _lastAutoConnected = false;
+  String? _lastAutoTag;
+
+  @override
+  void initState() {
+    super.initState();
+    // 记录挂载时的基线，但不在这里探测：测试和「切回控制台」都只应看到
+    // 手动触发的行为。
+    final controller = widget.controller;
+    _lastAutoConnected = controller.isConnected;
+    _lastAutoTag = controller.currentPrimaryOutboundTag;
+  }
+
+  @override
+  void didUpdateWidget(covariant _OutboundIpCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _maybeAutoDetect();
+  }
+
+  /// 仅在「刚连接到内核」或「主出站 tag 变化」且当前 tag 还没有检测结果时
+  /// 自动探测一次。探测本身会 notifyListeners，因此调度到帧后执行。
+  void _maybeAutoDetect() {
+    final controller = widget.controller;
+    final connected = controller.isConnected;
+    final tag = controller.currentPrimaryOutboundTag;
+    final info = controller.outboundIpInfo;
+    final detectedForTag = info != null && info.outboundTag == tag;
+
+    final newlyConnected = connected && !_lastAutoConnected;
+    final tagChanged =
+        connected &&
+        _lastAutoTag != null &&
+        _lastAutoTag != tag &&
+        !detectedForTag;
+
+    _lastAutoConnected = connected;
+    _lastAutoTag = tag;
+
+    if (!connected || controller.isDetectingOutboundIp) return;
+    if (!newlyConnected && !tagChanged) return;
+    if (detectedForTag) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final current = widget.controller;
+      if (!current.isConnected || current.isDetectingOutboundIp) return;
+      final currentInfo = current.outboundIpInfo;
+      if (currentInfo != null &&
+          currentInfo.outboundTag == current.currentPrimaryOutboundTag) {
+        return;
+      }
+      current.detectOutboundIp();
+    });
+  }
+
   Future<void> _copyIp() async {
     final info = widget.controller.outboundIpInfo;
     if (info == null) return;
@@ -495,11 +562,25 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
       detecting: detecting,
     );
 
+    // 明确标注探测走的是代理出口还是直连出口，避免「全局直连」模式下
+    // 把本机公网 IP 误认为节点 IP。
+    final directEgress =
+        controller.settings.routingMode == RoutingMode.direct ||
+        tag.trim().toLowerCase() == 'direct';
+    final egressFg = directEgress ? mc.warning : mc.accent;
+    final egressBg = directEgress ? mc.warningSoft : mc.accentSoft;
+
     final badges = Wrap(
       spacing: 8,
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        MeridianPill(
+          icon: directEgress ? Icons.link_rounded : Icons.shield_outlined,
+          text: directEgress ? '直连出口' : '代理出口',
+          fg: egressFg,
+          bg: egressBg,
+        ),
         MeridianPill(
           icon: Icons.bolt_rounded,
           text: tag,
@@ -1156,54 +1237,81 @@ class _PrimaryPowerButton extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 class _SideStack extends StatelessWidget {
-  const _SideStack({required this.controller, required this.onOpenProfiles});
+  const _SideStack({
+    required this.controller,
+    required this.onOpenProfiles,
+    this.onOpenRouting,
+  });
 
   final AppController controller;
   final VoidCallback onOpenProfiles;
+  final VoidCallback? onOpenRouting;
+
+  /// 移动端没有「系统代理」概念，分应用代理入口统一落到路由页。
+  void _openRouting(BuildContext context) {
+    final callback = onOpenRouting;
+    if (callback != null) {
+      callback();
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          backgroundColor: context.mc.canvas,
+          body: SafeArea(child: RoutingScreen(controller: controller)),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final settings = controller.settings;
-    final mobile = settings.isMobilePlatform;
+    // 移动端的宿主能力由 VPN 服务接管：系统代理开关完全不渲染，替换为
+    // 「VPN 保活」与「分应用代理」两个移动端专属入口。
+    final mobile = AppSettings.isMobileHost;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _QuickToggleTile(
-                  icon: Icons.public_rounded,
-                  title: '系统代理',
-                  caption: mobile
-                      ? 'VPN 自动注入'
-                      : 'HTTP / SOCKS5 :${controller.effectiveMixedPort}',
-                  value: mobile
-                      ? controller.isConnected
-                      : settings.systemProxyEnabled,
-                  readOnly: mobile,
-                  onChanged: (v) => controller.toggleSystemProxy(v),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _QuickToggleTile(
+          child: mobile
+              ? _QuickToggleTile(
                   icon: Icons.vpn_lock_rounded,
                   title: 'TUN 网卡',
-                  caption: mobile
-                      ? '三层隧道接管'
-                      : '${settings.tunStack.label} · MTU ${settings.tunMtu}',
-                  value: mobile ? true : settings.tunEnabled,
-                  readOnly: mobile,
+                  caption: '三层隧道接管',
+                  value: true,
+                  readOnly: true,
                   onChanged: (v) => controller.toggleTunMode(v),
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _QuickToggleTile(
+                        icon: Icons.public_rounded,
+                        title: '系统代理',
+                        caption:
+                            'HTTP / SOCKS5 :${controller.effectiveMixedPort}',
+                        value: settings.systemProxyEnabled,
+                        onChanged: (v) => controller.toggleSystemProxy(v),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _QuickToggleTile(
+                        icon: Icons.vpn_lock_rounded,
+                        title: 'TUN 网卡',
+                        caption:
+                            '${settings.tunStack.label} · MTU ${settings.tunMtu}',
+                        value: settings.tunEnabled,
+                        onChanged: (v) => controller.toggleTunMode(v),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Expanded(
           child: _QuickToggleTile(
             icon: Icons.alt_route_rounded,
@@ -1217,9 +1325,309 @@ class _SideStack extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
+        if (mobile)
+          SizedBox(
+            // 两行文案（连接状态 + 电池优化）需要约 58dp，留 2dp 余量。
+            height: 60,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _MobileKeepAliveTile(controller: controller)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _MobilePerAppTile(
+                    mode: settings.perAppProxyMode,
+                    packageCount: settings.perAppProxyPackages.length,
+                    onTap: () => _openRouting(context),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          // 桌面端把托盘 / 自启做成紧凑状态条，避免像主快捷块一样占高度。
+          SizedBox(
+            height: 34,
+            child: Row(
+              children: [
+                Expanded(
+                  child: _MiniToggleTile(
+                    icon: Icons.minimize_rounded,
+                    title: '最小化到托盘',
+                    value: settings.minimizeToTrayOnClose,
+                    onChanged: (v) => controller.updateSettings(
+                      settings.copyWith(minimizeToTrayOnClose: v),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _MiniToggleTile(
+                    icon: Icons.power_settings_new_rounded,
+                    title: '开机自启',
+                    value: settings.launchAtStartup,
+                    onChanged: (v) => controller.updateSettings(
+                      settings.copyWith(launchAtStartup: v),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 8),
         _CurrentOutboundBar(controller: controller, onTap: onOpenProfiles),
       ],
+    );
+  }
+}
+
+/// 桌面端紧凑单行开关：图标 + 标题 + 小号开关。
+class _MiniToggleTile extends StatelessWidget {
+  const _MiniToggleTile({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String title;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: value
+            ? Color.alphaBlend(mc.accent.withValues(alpha: 0.06), mc.surface)
+            : mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(
+          color: value ? mc.accent.withValues(alpha: 0.34) : mc.borderSubtle,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 13, color: value ? mc.accent : mc.inkMuted),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: mc.inkSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          _CompactSwitch(value: value, enabled: true, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+}
+
+/// 移动端「VPN 权限 / 保活状态」：展示连接与电池优化状态，点击可申请
+/// 忽略电池优化（原生桥接在不支持的平台上安全降级）。
+class _MobileKeepAliveTile extends StatefulWidget {
+  const _MobileKeepAliveTile({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_MobileKeepAliveTile> createState() => _MobileKeepAliveTileState();
+}
+
+class _MobileKeepAliveTileState extends State<_MobileKeepAliveTile> {
+  bool _ignoringBatteryOptimizations = false;
+  bool _requesting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshBatteryStatus();
+  }
+
+  Future<void> _refreshBatteryStatus() async {
+    final ignoring = await widget.controller.mobileEngine
+        .getBatteryOptimizationStatus();
+    if (!mounted) return;
+    setState(() => _ignoringBatteryOptimizations = ignoring);
+  }
+
+  Future<void> _requestIgnoreBatteryOptimizations() async {
+    if (_requesting) return;
+    setState(() => _requesting = true);
+    await widget.controller.mobileEngine.requestIgnoreBatteryOptimizations();
+    await _refreshBatteryStatus();
+    if (!mounted) return;
+    setState(() => _requesting = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final connected = widget.controller.isConnected;
+    final accent = connected ? mc.signalUp : mc.inkMuted;
+
+    return Tooltip(
+      message: _ignoringBatteryOptimizations
+          ? '已忽略电池优化，后台保活更稳定'
+          : '点击申请忽略电池优化，避免后台被系统回收',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: _requesting ? null : _requestIgnoreBatteryOptimizations,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+            decoration: BoxDecoration(
+              color: mc.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: mc.borderSubtle),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.battery_saver_rounded, size: 13, color: accent),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        'VPN 保活',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: mc.inkPrimary,
+                        ),
+                      ),
+                    ),
+                    if (_requesting)
+                      SizedBox(
+                        width: 10,
+                        height: 10,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.4,
+                          valueColor: AlwaysStoppedAnimation<Color>(mc.accent),
+                        ),
+                      )
+                    else
+                      Icon(
+                        _ignoringBatteryOptimizations
+                            ? Icons.verified_rounded
+                            : Icons.touch_app_rounded,
+                        size: 13,
+                        color: _ignoringBatteryOptimizations
+                            ? mc.signalUp
+                            : mc.inkMuted,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'VPN 自动注入 · ${connected ? '已连接' : '待机'} · '
+                  '${_ignoringBatteryOptimizations ? '已忽略电池优化' : '建议忽略电池优化'}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    height: 1.25,
+                    color: mc.inkMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 移动端「分应用代理」快捷入口：显示当前模式摘要，点击进入路由页。
+class _MobilePerAppTile extends StatelessWidget {
+  const _MobilePerAppTile({
+    required this.mode,
+    required this.packageCount,
+    required this.onTap,
+  });
+
+  final PerAppProxyMode mode;
+  final int packageCount;
+  final VoidCallback onTap;
+
+  String get _summary => switch (mode) {
+    PerAppProxyMode.all => '全部应用',
+    PerAppProxyMode.allowlist => '白名单 $packageCount',
+    PerAppProxyMode.disallowlist => '黑名单 $packageCount',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
+          decoration: BoxDecoration(
+            color: mc.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: mc.borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.apps_rounded, size: 13, color: mc.accent),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      '分应用代理',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: mc.inkPrimary,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 15,
+                    color: mc.inkMuted,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _summary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 9.5, color: mc.inkMuted),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1254,7 +1662,9 @@ class _QuickToggleTile extends StatelessWidget {
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 160),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      // 桌面侧栏在 236 高度内要塞下两行快捷块 + 托盘/自启状态条 + 当前出站，
+      // 收紧纵向内边距避免 3px 级溢出。
+      padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
       decoration: BoxDecoration(
         color: on
             ? Color.alphaBlend(mc.accent.withValues(alpha: 0.06), mc.surface)
@@ -1435,7 +1845,6 @@ class _CurrentOutboundBar extends StatelessWidget {
     final mc = context.mc;
     final tag = controller.currentPrimaryOutboundTag;
     final node = controller.currentPrimaryNode;
-    final delay = controller.latencyForTag(tag);
     final connected = controller.isConnected;
 
     return Material(
@@ -1500,34 +1909,89 @@ class _CurrentOutboundBar extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              if (delay != null && delay > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: mc.latencyBg(delay),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    '$delay ms',
-                    style: MeridianTheme.mono(
-                      size: 10,
-                      weight: FontWeight.w600,
-                      color: mc.latencyColor(delay),
-                    ),
-                  ),
-                )
-              else
-                Text(
-                  '未测速',
-                  style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+              // 延迟只跟随 NodeLatencyNotifier，测速高频刷新不会牵动整张卡片。
+              ListenableBuilder(
+                listenable: controller.nodeLatency,
+                builder: (context, _) => _ActiveLatencyChip(
+                  controller: controller,
+                  tag: tag,
+                  delay: controller.latencyForTag(tag),
+                  testing: controller.isTestingTag(tag),
                 ),
-              const SizedBox(width: 4),
+              ),
+              const SizedBox(width: 2),
               Icon(Icons.chevron_right_rounded, size: 16, color: mc.inkMuted),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 当前主出站的真实 HTTP 连通性延迟胶囊，点击用设置里的测速 URL 重测。
+class _ActiveLatencyChip extends StatelessWidget {
+  const _ActiveLatencyChip({
+    required this.controller,
+    required this.tag,
+    required this.delay,
+    required this.testing,
+  });
+
+  final AppController controller;
+  final String tag;
+  final int? delay;
+  final bool testing;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final hasDelay = delay != null && delay! > 0;
+
+    return Tooltip(
+      message: '使用 ${controller.settings.latencyTestUrl} 重测当前出口 HTTP 延迟',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: testing ? null : () => controller.testNodeDelay(tag),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            color: mc.latencyBg(delay),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: hasDelay
+                  ? mc.latencyColor(delay).withValues(alpha: 0.32)
+                  : mc.borderSubtle,
+            ),
+          ),
+          child: testing
+              ? SizedBox(
+                  width: 11,
+                  height: 11,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.6,
+                    valueColor: AlwaysStoppedAnimation<Color>(mc.accent),
+                  ),
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.speed_rounded,
+                      size: 11,
+                      color: mc.latencyColor(delay),
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      hasDelay ? 'HTTP $delay ms' : '测速',
+                      style: MeridianTheme.mono(
+                        size: 10,
+                        weight: FontWeight.w600,
+                        color: mc.latencyColor(delay),
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
     );
