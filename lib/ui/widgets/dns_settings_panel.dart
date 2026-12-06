@@ -40,6 +40,10 @@ class DnsSettingsPanel extends StatefulWidget {
 }
 
 class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
+  /// 混合模式下回读服务器地址需要合成整份运行配置（遍历全部节点并序列化
+  /// JSON）。按 controller 通知失效缓存，避免每次 build / 焦点变化都重算。
+  String? _cachedActiveConfigJson;
+
   @override
   void initState() {
     super.initState();
@@ -53,8 +57,12 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
   }
 
   void _onControllerChanged() {
+    _cachedActiveConfigJson = null;
     if (mounted) setState(() {});
   }
+
+  String _activeConfigJson() =>
+      _cachedActiveConfigJson ??= widget.controller.buildActiveConfigJson();
 
   AppSettings get _settings => widget.controller.settings;
 
@@ -71,7 +79,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
   /// 混合模式下从运行配置里按真实 tag 回读服务器地址。
   String _dnsAddressFor(String tag, String fallback) {
     if (!_isHybrid) return fallback;
-    final raw = widget.controller.buildActiveConfigJson();
+    final raw = _activeConfigJson();
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return '';
@@ -93,10 +101,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
     return ListView(
       padding: const EdgeInsets.all(22),
       children: [
-        if (locked) ...[
-          const _HybridNotice(),
-          const SizedBox(height: 12),
-        ],
+        if (locked) ...[const _HybridNotice(), const SizedBox(height: 12)],
         _SectionCard(
           title: '原配置的 DNS 与路由',
           children: [
@@ -166,13 +171,19 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
             if (locked) ...[
               _ReadOnlyField(
                 label: '远程代理 DNS（生成配置）',
-                value: _dnsAddressFor(s.effectiveDnsRemoteServerTag, s.remoteDns),
+                value: _dnsAddressFor(
+                  s.effectiveDnsRemoteServerTag,
+                  s.remoteDns,
+                ),
                 muted: true,
               ),
               const SizedBox(height: 10),
               _ReadOnlyField(
                 label: '国内直连 DNS（生成配置）',
-                value: _dnsAddressFor(s.effectiveDnsDirectServerTag, s.directDns),
+                value: _dnsAddressFor(
+                  s.effectiveDnsDirectServerTag,
+                  s.directDns,
+                ),
                 muted: true,
               ),
               const SizedBox(height: 10),
@@ -297,10 +308,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
     await _persist(_settings.copyWith(customDnsServers: servers));
   }
 
-  Future<void> _toggleCustomServer(
-    CustomDnsServer server,
-    bool enabled,
-  ) async {
+  Future<void> _toggleCustomServer(CustomDnsServer server, bool enabled) async {
     final servers = [
       for (final item in _settings.customDnsServers)
         item.id == server.id ? item.copyWith(enabled: enabled) : item,
@@ -315,17 +323,13 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
     // 最终出口指向被删服务器时会变成悬空引用，顺手回退到直连。
     var updated = _settings.copyWith(customDnsServers: servers);
     if (updated.dnsFinal == server.tag) {
-      updated = updated.copyWith(
-        dnsFinal: updated.effectiveDnsDirectServerTag,
-      );
+      updated = updated.copyWith(dnsFinal: updated.effectiveDnsDirectServerTag);
     }
     await _persist(updated);
   }
 
   /// 编辑对话框。[initial] 为 null 表示新增。
-  Future<CustomDnsServer?> _showCustomServerDialog({
-    CustomDnsServer? initial,
-  }) {
+  Future<CustomDnsServer?> _showCustomServerDialog({CustomDnsServer? initial}) {
     final s = _settings;
     final tagCtrl = TextEditingController(text: initial?.tag ?? '');
     final serverCtrl = TextEditingController(text: initial?.server ?? '');
@@ -387,8 +391,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
                       DropdownButtonFormField<CustomDnsServerType>(
                         isExpanded: true,
                         initialValue: type,
-                        decoration:
-                            const InputDecoration(labelText: '协议类型'),
+                        decoration: const InputDecoration(labelText: '协议类型'),
                         items: CustomDnsServerType.values
                             .map(
                               (t) => DropdownMenuItem(
@@ -428,7 +431,8 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
                           ),
                         ),
                       ],
-                      if (type.usesPath || type == CustomDnsServerType.hosts) ...[
+                      if (type.usesPath ||
+                          type == CustomDnsServerType.hosts) ...[
                         const SizedBox(height: 10),
                         TextField(
                           controller: pathCtrl,
@@ -550,7 +554,8 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
                       return;
                     }
                     final duplicated = s.customDnsServers.any(
-                      (item) => item.id != initial?.id && item.tag.trim() == tag,
+                      (item) =>
+                          item.id != initial?.id && item.tag.trim() == tag,
                     );
                     if (duplicated) {
                       setDialogState(() => error = 'tag 已存在');
@@ -561,14 +566,16 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
                       return;
                     }
                     final portText = portCtrl.text.trim();
-                    final port =
-                        portText.isEmpty ? null : int.tryParse(portText);
+                    final port = portText.isEmpty
+                        ? null
+                        : int.tryParse(portText);
                     if (portText.isNotEmpty && (port == null || port <= 0)) {
                       setDialogState(() => error = '端口必须是正整数');
                       return;
                     }
                     final server = CustomDnsServer(
-                      id: initial?.id ??
+                      id:
+                          initial?.id ??
                           'dns-${DateTime.now().millisecondsSinceEpoch}',
                       tag: tag,
                       type: type,

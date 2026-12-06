@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_windows/webview_windows.dart';
 
+import '../../core/models/app_settings.dart';
 import '../../core/substore/substore_service.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
@@ -163,9 +164,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
       await action();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -197,9 +196,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
         if (!freed && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(
-                '无法终止占用端口 ${occupant.port} 的进程（可能需要以管理员权限运行）',
-              ),
+              content: Text('无法终止占用端口 ${occupant.port} 的进程（可能需要以管理员权限运行）'),
             ),
           );
         }
@@ -208,19 +205,19 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
   }
 
   Future<void> _start() => _run(() async {
-        final ready = await _ensurePortAvailableBeforeStart();
-        if (!ready) return;
-        await widget.controller.startSubstore();
-      });
+    final ready = await _ensurePortAvailableBeforeStart();
+    if (!ready) return;
+    await widget.controller.startSubstore();
+  });
 
   Future<void> _stop() => _run(widget.controller.stopSubstore);
 
   Future<void> _restart() => _run(() async {
-        await widget.controller.stopSubstore();
-        final ready = await _ensurePortAvailableBeforeStart();
-        if (!ready) return;
-        await widget.controller.startSubstore();
-      });
+    await widget.controller.stopSubstore();
+    final ready = await _ensurePortAvailableBeforeStart();
+    if (!ready) return;
+    await widget.controller.startSubstore();
+  });
 
   Future<void> _openInBrowser() async {
     final url = _service.frontendUrl;
@@ -234,9 +231,9 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('无法打开浏览器：$e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('无法打开浏览器：$e')));
     }
   }
 
@@ -247,9 +244,9 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
       await wv.reload();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('刷新页面失败：$e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('刷新页面失败：$e')));
     }
   }
 
@@ -257,17 +254,17 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
     if (_logs.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: _logs.join('\n')));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已复制 Sub-Store 进程日志')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('已复制 Sub-Store 进程日志')));
   }
 
   Future<void> _copyBaseUrl() async {
     await Clipboard.setData(ClipboardData(text: _service.baseUrl));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已复制 ${_service.baseUrl}')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('已复制 ${_service.baseUrl}')));
   }
 
   Future<void> _openSettings() async {
@@ -282,12 +279,14 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
       ),
     );
     if (result == null) return;
-    await _run(() => widget.controller.updateSubstoreSettings(
-          nodeBinary: result.nodeBinary,
-          port: result.port,
-          dataDir: result.dataDir,
-          autoStart: result.autoStart,
-        ));
+    await _run(
+      () => widget.controller.updateSubstoreSettings(
+        nodeBinary: result.nodeBinary,
+        port: result.port,
+        dataDir: result.dataDir,
+        autoStart: result.autoStart,
+      ),
+    );
   }
 
   void _switchTab(int index) {
@@ -320,7 +319,8 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
   Widget _buildTopBar(MeridianColors mc) {
     final running = _status == SubStoreStatus.running;
     final starting = _status == SubStoreStatus.starting;
-    final hasIssue = _status == SubStoreStatus.unhealthy ||
+    final hasIssue =
+        _status == SubStoreStatus.unhealthy ||
         _status == SubStoreStatus.unavailable;
 
     return MeridianPageHeader(
@@ -341,14 +341,24 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
             _CompactIconAction(
               icon: Icons.refresh_rounded,
               tooltip: '刷新页面',
-              onPressed:
-                  (_shouldShowWebview && _webview != null) ? _reloadWebview : null,
+              onPressed: (_shouldShowWebview && _webview != null)
+                  ? _reloadWebview
+                  : null,
             ),
-          _CompactIconAction(
-            icon: Icons.open_in_new_rounded,
-            tooltip: '在浏览器打开',
-            onPressed: _openInBrowser,
-          ),
+          if (Platform.isWindows)
+            _CompactIconAction(
+              icon: Icons.open_in_new_rounded,
+              tooltip: '在浏览器打开',
+              onPressed: _openInBrowser,
+            )
+          else if (!AppSettings.isMobileHost)
+            // 非 Windows 桌面没有内嵌面板，外部浏览器就是主操作。
+            _ToolButton(
+              label: '在外部浏览器打开',
+              icon: Icons.open_in_new_rounded,
+              filled: true,
+              onPressed: _openInBrowser,
+            ),
           PopupMenuButton<_SubStoreMenuAction>(
             tooltip: '服务操作',
             onSelected: (action) {
@@ -380,11 +390,16 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                 enabled: !_busy,
                 child: Row(
                   children: [
-                    Icon(Icons.stop_circle_outlined,
-                        size: 16, color: mc.danger),
+                    Icon(
+                      Icons.stop_circle_outlined,
+                      size: 16,
+                      color: mc.danger,
+                    ),
                     const SizedBox(width: 8),
-                    Text('停止服务',
-                        style: TextStyle(fontSize: 13, color: mc.danger)),
+                    Text(
+                      '停止服务',
+                      style: TextStyle(fontSize: 13, color: mc.danger),
+                    ),
                   ],
                 ),
               ),
@@ -488,6 +503,42 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
         ),
       );
     }
+    // 内嵌 WebView 只有 Windows 支持。macOS / Linux 把「在外部浏览器打开」
+    // 作为主操作；移动端没有可用的外部浏览器，保持不展示入口。
+    if (!Platform.isWindows) {
+      if (AppSettings.isMobileHost) {
+        return MeridianCard(
+          radius: 12,
+          padding: EdgeInsets.zero,
+          child: MeridianEmptyState(
+            icon: Icons.desktop_windows_outlined,
+            title: 'Sub-Store 面板需要桌面浏览器',
+            subtitle:
+                '移动端不提供内嵌 WebView。请在同一局域网的电脑上访问 '
+                '${_service.frontendUrl} 管理订阅。',
+          ),
+        );
+      }
+      final url = _service.frontendUrl;
+      return MeridianCard(
+        radius: 12,
+        padding: EdgeInsets.zero,
+        child: MeridianEmptyState(
+          icon: Icons.open_in_new_rounded,
+          tone: mc.accent,
+          title: 'Sub-Store 已在本地运行',
+          subtitle:
+              '当前桌面平台不提供内嵌 WebView。点击下方按钮，'
+              '用系统默认浏览器打开管理面板。\n$url',
+          action: _ToolButton(
+            label: '在外部浏览器打开',
+            icon: Icons.open_in_new_rounded,
+            filled: true,
+            onPressed: _openInBrowser,
+          ),
+        ),
+      );
+    }
     return _buildWebviewPanel(mc);
   }
 
@@ -523,9 +574,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
           ],
         ),
       );
-    } else if (_webview != null &&
-        _webviewInitialized &&
-        _shouldShowWebview) {
+    } else if (_webview != null && _webviewInitialized && _shouldShowWebview) {
       child = Webview(_webview!);
     } else {
       child = Center(
@@ -553,10 +602,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
         border: Border.all(color: mc.border),
         boxShadow: MeridianTheme.cardShadowFor(mc),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(11),
-        child: child,
-      ),
+      child: ClipRRect(borderRadius: BorderRadius.circular(11), child: child),
     );
   }
 
@@ -724,8 +770,10 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                 const SizedBox(width: 4),
                 TextButton.icon(
                   onPressed: _logs.isEmpty ? null : _scrollLogsToEnd,
-                  icon: const Icon(Icons.vertical_align_bottom_rounded,
-                      size: 15),
+                  icon: const Icon(
+                    Icons.vertical_align_bottom_rounded,
+                    size: 15,
+                  ),
                   label: const Text('底部', style: TextStyle(fontSize: 11.5)),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -946,8 +994,7 @@ class _CompactIconActionState extends State<_CompactIconAction> {
     return Tooltip(
       message: widget.tooltip,
       child: MouseRegion(
-        cursor:
-            enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: Material(
@@ -983,11 +1030,7 @@ class _CompactIconActionState extends State<_CompactIconAction> {
 }
 
 class _StatusBadge extends StatefulWidget {
-  const _StatusBadge({
-    required this.status,
-    this.port,
-    this.onTap,
-  });
+  const _StatusBadge({required this.status, this.port, this.onTap});
 
   final SubStoreStatus status;
   final int? port;
@@ -1078,17 +1121,12 @@ class _InfoPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: hovered ? mc.surfaceHover : mc.surfaceRecessed,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: hovered ? mc.borderStrong : mc.borderSubtle,
-        ),
+        border: Border.all(color: hovered ? mc.borderStrong : mc.borderSubtle),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-          ),
+          Text(label, style: TextStyle(fontSize: 11.5, color: mc.inkMuted)),
           const SizedBox(width: 6),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 260),
@@ -1196,9 +1234,7 @@ class _MenuTriggerBoxState extends State<_MenuTriggerBox> {
         decoration: BoxDecoration(
           color: _hovered ? mc.surfaceHover : mc.surface,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: _hovered ? mc.borderStrong : mc.border,
-          ),
+          border: Border.all(color: _hovered ? mc.borderStrong : mc.border),
         ),
         child: Icon(
           widget.icon,
@@ -1391,12 +1427,15 @@ class _SubStoreSettingsDialog extends StatefulWidget {
 }
 
 class _SubStoreSettingsDialogState extends State<_SubStoreSettingsDialog> {
-  late final TextEditingController _nodeCtrl =
-      TextEditingController(text: widget.nodeBinary);
-  late final TextEditingController _portCtrl =
-      TextEditingController(text: widget.port.toString());
-  late final TextEditingController _dataCtrl =
-      TextEditingController(text: widget.dataDir);
+  late final TextEditingController _nodeCtrl = TextEditingController(
+    text: widget.nodeBinary,
+  );
+  late final TextEditingController _portCtrl = TextEditingController(
+    text: widget.port.toString(),
+  );
+  late final TextEditingController _dataCtrl = TextEditingController(
+    text: widget.dataDir,
+  );
   late bool _autoStart = widget.autoStart;
   String? _error;
 
@@ -1415,12 +1454,14 @@ class _SubStoreSettingsDialogState extends State<_SubStoreSettingsDialog> {
       setState(() => _error = '端口必须是 1-65535 之间的整数');
       return;
     }
-    Navigator.of(context).pop(_SubStoreSettingsResult(
-      nodeBinary: _nodeCtrl.text.trim(),
-      port: port,
-      dataDir: _dataCtrl.text.trim(),
-      autoStart: _autoStart,
-    ));
+    Navigator.of(context).pop(
+      _SubStoreSettingsResult(
+        nodeBinary: _nodeCtrl.text.trim(),
+        port: port,
+        dataDir: _dataCtrl.text.trim(),
+        autoStart: _autoStart,
+      ),
+    );
   }
 
   @override

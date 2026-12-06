@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -23,12 +24,14 @@ class RouteConfigEditor extends StatefulWidget {
 class _RouteConfigEditorState extends State<RouteConfigEditor> {
   Map<String, dynamic>? _config;
   String? _parseError;
+  Timer? _parseDebounce;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_syncFromController);
-    _syncFromController();
+    // 首次进入必须立即解析，否则页面会先闪一下「暂无可编辑的配置」。
+    _parseNow();
   }
 
   @override
@@ -37,17 +40,25 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_syncFromController);
       widget.controller.addListener(_syncFromController);
-      _syncFromController();
+      _parseNow();
     }
   }
 
   @override
   void dispose() {
+    _parseDebounce?.cancel();
     widget.controller.removeListener(_syncFromController);
     super.dispose();
   }
 
+  /// 编辑器每次按键都会改 TextEditingController；逐键 jsonDecode 大配置会
+  /// 卡输入。100ms 内的连续输入合并成一次解析。
   void _syncFromController() {
+    _parseDebounce?.cancel();
+    _parseDebounce = Timer(const Duration(milliseconds: 100), _parseNow);
+  }
+
+  void _parseNow() {
     final text = widget.controller.text.trim();
     Map<String, dynamic>? parsed;
     String? error;
@@ -93,9 +104,9 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
         ),
       );
     } catch (e) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('操作失败：$e')),
-      );
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text('操作失败：$e')));
     }
   }
 
@@ -180,11 +191,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
     );
   }
 
-  Widget _buildGroupCard(
-    BuildContext context,
-    StrategyGroup group,
-    int index,
-  ) {
+  Widget _buildGroupCard(BuildContext context, StrategyGroup group, int index) {
     final mc = context.mc;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -327,8 +334,9 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
           _EditorIconButton(
             icon: Icons.arrow_upward,
             tooltip: '上移',
-            onPressed:
-                index == 0 ? null : () => _apply((c) => moveRuleUp(c, index)),
+            onPressed: index == 0
+                ? null
+                : () => _apply((c) => moveRuleUp(c, index)),
           ),
           _EditorIconButton(
             icon: Icons.arrow_downward,
@@ -460,10 +468,7 @@ class _EditorCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (action != null) ...[
-                const SizedBox(width: 12),
-                action!,
-              ],
+              if (action != null) ...[const SizedBox(width: 12), action!],
             ],
           ),
           const SizedBox(height: 12),
@@ -516,10 +521,7 @@ class _EditorChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: mc.border),
       ),
-      child: Text(
-        label,
-        style: MeridianTheme.mono(size: 11, color: tone),
-      ),
+      child: Text(label, style: MeridianTheme.mono(size: 11, color: tone)),
     );
   }
 }
@@ -602,8 +604,9 @@ class _GroupDialog extends StatefulWidget {
 }
 
 class _GroupDialogState extends State<_GroupDialog> {
-  late final TextEditingController _tagController =
-      TextEditingController(text: widget.group?.tag ?? '');
+  late final TextEditingController _tagController = TextEditingController(
+    text: widget.group?.tag ?? '',
+  );
   late String _type = widget.group?.type ?? 'selector';
   late final Set<String> _selectedMembers =
       (widget.group?.members ?? const <String>[]).toSet();
@@ -742,21 +745,24 @@ class _RuleDialogState extends State<_RuleDialog> {
   void initState() {
     super.initState();
     final rule = widget.rule;
-    final conditions =
-        rule == null ? <String, dynamic>{} : ruleMatchConditions(rule);
+    final conditions = rule == null
+        ? <String, dynamic>{}
+        : ruleMatchConditions(rule);
     final existingKey = conditions.keys.isNotEmpty
         ? conditions.keys.first
         : addableMatchKeys.first;
     _matchKey = addableMatchKeys.contains(existingKey)
         ? existingKey
         : addableMatchKeys.first;
-    final existingValue = conditions.isNotEmpty ? conditions[existingKey] : null;
+    final existingValue = conditions.isNotEmpty
+        ? conditions[existingKey]
+        : null;
     _valueController = TextEditingController(
       text: existingValue == null
           ? ''
           : (existingValue is List
-              ? existingValue.join(', ')
-              : existingValue.toString()),
+                ? existingValue.join(', ')
+                : existingValue.toString()),
     );
     final ob = rule == null ? null : ruleOutbound(rule);
     _outbound = ob ?? (widget.tags.isNotEmpty ? widget.tags.first : null);
@@ -874,8 +880,9 @@ class _RuleDialogState extends State<_RuleDialog> {
                 'protocol',
                 'process_name',
               };
-              rule[_matchKey] =
-                  scalarKeys.contains(_matchKey) ? values.first : values;
+              rule[_matchKey] = scalarKeys.contains(_matchKey)
+                  ? values.first
+                  : values;
             }
             // `route` 用 outbound 表达（sing-box 默认省略 action 字段）；
             // 其余动作写出官方英文 action，bypass 可附带 outbound。
