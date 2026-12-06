@@ -450,7 +450,7 @@ class _DesktopSidebar extends StatelessWidget {
                         border: Border.all(color: mc.borderSubtle),
                       ),
                       child: Text(
-                        ':${controller.settings.mixedPort}',
+                        ':${controller.effectiveMixedPort}',
                         style: MeridianTheme.mono(
                           size: 10.5,
                           color: mc.inkMuted,

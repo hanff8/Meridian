@@ -3,11 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/models/telemetry_snapshot.dart';
-import '../../core/net/port_inspector.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_components.dart';
-import 'port_conflict_dialog.dart';
 
 class SignalConduitCard extends StatefulWidget {
   const SignalConduitCard({
@@ -64,64 +62,15 @@ class _SignalConduitCardState extends State<SignalConduitCard>
     super.dispose();
   }
 
-  final PortInspector _portInspector = PortInspector();
-  bool _checkingPorts = false;
-
+  /// 两处电源按钮（控制台 hero 与本卡片）共用的启动入口。
+  ///
+  /// 端口占用现在由 AppController 在启动前自动回退到相邻端口，所以这里不再
+  /// 弹窗问「要不要杀掉占用进程」——杀掉别人的进程不该是唯一出路，也不该
+  /// 要求提权。两个入口共用同一个方法，避免一边回退一边弹窗的行为分裂。
   Future<void> _handlePowerPressed() async {
     final ctrl = widget.controller;
-    if (ctrl.isConnected || ctrl.lifecycleState.isBusy || _checkingPorts) {
-      if (!ctrl.lifecycleState.isBusy && !_checkingPorts) {
-        await ctrl.toggleTunnel();
-      }
-      return;
-    }
-
-    setState(() => _checkingPorts = true);
-    try {
-      final settings = ctrl.settings;
-      final portsToCheck = <(int, String)>[
-        (settings.mixedPort, 'Mixed 代理入站'),
-        if (settings.clashApiPort != settings.mixedPort)
-          (settings.clashApiPort, 'Clash API 控制端口'),
-      ];
-
-      for (final (port, label) in portsToCheck) {
-        final occupant = await _portInspector.inspectPort(port);
-        if (occupant == null) continue;
-        if (!mounted) return;
-
-        final choice = await showPortConflictDialog(
-          context,
-          occupant: occupant,
-          serviceName: label,
-        );
-        if (!mounted) return;
-        if (choice != PortConflictChoice.killAndStart || !occupant.canKill) {
-          return;
-        }
-        final killed = await _portInspector.killProcess(occupant.pid!);
-        final freed =
-            killed && await _portInspector.waitPortFree(occupant.port);
-        if (!freed) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '无法释放端口 ${occupant.port}，请手动关闭占用进程或以管理员权限重试',
-                ),
-              ),
-            );
-          }
-          return;
-        }
-      }
-    } finally {
-      if (mounted) setState(() => _checkingPorts = false);
-    }
-
-    if (mounted) {
-      await ctrl.toggleTunnel();
-    }
+    if (ctrl.lifecycleState.isBusy) return;
+    await ctrl.toggleTunnel();
   }
 
   String _formatUptime() {
@@ -229,7 +178,7 @@ class _SignalConduitCardState extends State<SignalConduitCard>
           final stageInbound = _ConduitStageBox(
             icon: Icons.login_rounded,
             label: '本地入站',
-            title: 'Mixed :${settings.mixedPort}',
+            title: 'Mixed :${ctrl.effectiveMixedPort}',
             subtitle: [
               if (settings.systemProxyEnabled) '系统代理已接管' else '仅监听端口',
               if (settings.tunEnabled || settings.isMobilePlatform) 'TUN 已挂载',

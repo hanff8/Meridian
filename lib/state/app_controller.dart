@@ -22,6 +22,8 @@ import '../core/models/dns_query_result.dart';
 import '../core/models/telemetry_snapshot.dart';
 import '../core/util/log_text.dart';
 import '../core/net/outbound_ip_detector.dart';
+import '../core/net/port_fallback.dart';
+import '../core/net/port_inspector.dart';
 import '../core/parser/share_uri_parser.dart';
 import '../core/parser/subscription_fetcher.dart';
 import '../core/storage/storage_service.dart';
@@ -102,6 +104,89 @@ class AppController extends ChangeNotifier {
 
   AppSettings _settings = const AppSettings();
   AppSettings get settings => _settings;
+
+  /// 本次运行实际生效的端口覆盖。
+  ///
+  /// 设置里的端口被占用时，启动流程会回退到相邻端口。覆盖只存在于内存：
+  /// 用户设置的端口是「他想要的那个」，回退是本次运行的事实，不该被写回
+  /// settings.json——否则下次那个占用进程不在了，用户却再也回不到原端口。
+  int? _effectiveMixedPort;
+  int? _effectiveClashApiPort;
+
+  /// 合成运行配置时实际使用的设置。
+  ///
+  /// 所有 `ConfigSynthesizer.synthesize` 调用都必须走这里而不是 [_settings]，
+  /// 否则回退后的端口不会写进 inbound 的 listen_port 与
+  /// `external_controller`，内核会仍然去绑被占用的端口。
+  AppSettings get effectiveSettings => _settings.copyWith(
+        mixedPort: _effectiveMixedPort ?? _settings.mixedPort,
+        clashApiPort: _effectiveClashApiPort ?? _settings.clashApiPort,
+      );
+
+  /// 实际生效的 Mixed 入站端口。
+  int get effectiveMixedPort => _effectiveMixedPort ?? _settings.mixedPort;
+
+  /// 实际生效的 Clash API 端口。
+  int get effectiveClashApiPort =>
+      _effectiveClashApiPort ?? _settings.clashApiPort;
+
+  /// 本次运行是否发生了端口回退（用于界面提示）。
+  bool get hasPortFallback =>
+      _effectiveMixedPort != null || _effectiveClashApiPort != null;
+
+  /// 端口回退的说明文案；未回退时为 null。
+  String? get portFallbackNotice {
+    final parts = <String>[];
+    if (_effectiveMixedPort != null) {
+      parts.add('Mixed 入站 ${_settings.mixedPort} → $_effectiveMixedPort');
+    }
+    if (_effectiveClashApiPort != null) {
+      parts.add(
+        'Clash API ${_settings.clashApiPort} → $_effectiveClashApiPort',
+      );
+    }
+    if (parts.isEmpty) return null;
+    return '端口被占用，本次运行改用：${parts.join('；')}';
+  }
+
+  void _clearPortFallback() {
+    _effectiveMixedPort = null;
+    _effectiveClashApiPort = null;
+  }
+
+  /// 探测两个端口的占用情况并回退。
+  ///
+  /// 必须在合成配置之前调用：端口写进配置后内核启动时才能绑定。
+  /// 探测失败（拿不到占用进程）时按「未占用」处理，交给内核自己报错，
+  /// 不因为探测失败而阻止启动。
+  Future<void> _resolvePortFallback() async {
+    _clearPortFallback();
+
+    final mixed = await resolvePortWithFallback(
+      requestedPort: _settings.mixedPort,
+      serviceName: 'Mixed 代理入站',
+    );
+    if (mixed.fellBack) {
+      _effectiveMixedPort = mixed.effectivePort;
+      _pushAppLog('warn', describePortFallback('Mixed 代理入站', mixed));
+    }
+
+    // Clash API 回退后不能撞上回退后的 Mixed 端口。
+    final clash = await resolvePortWithFallback(
+      requestedPort: _settings.clashApiPort,
+      serviceName: 'Clash API 控制面',
+      inspectPort: (port) async {
+        if (port == (mixed.effectivePort)) {
+          return PortOccupant(port: port, localAddress: '127.0.0.1:$port');
+        }
+        return PortInspector().inspectPort(port);
+      },
+    );
+    if (clash.fellBack) {
+      _effectiveClashApiPort = clash.effectivePort;
+      _pushAppLog('warn', describePortFallback('Clash API 控制面', clash));
+    }
+  }
 
   List<ProfileEntry> _profiles = const [];
   List<ProfileEntry> get profiles => List.unmodifiable(_profiles);
@@ -834,7 +919,7 @@ class AppController extends ChangeNotifier {
   String buildActiveConfigJson() {
     final profile = activeProfile;
     if (profile == null) return '{}';
-    return ConfigSynthesizer.synthesize(profile: profile, settings: _settings);
+    return ConfigSynthesizer.synthesize(profile: profile, settings: effectiveSettings);
   }
 
   List<ProxyNode> get activeNodes => activeProfile?.nodes ?? const [];
@@ -900,7 +985,7 @@ class AppController extends ChangeNotifier {
     try {
       final configJson = ConfigSynthesizer.synthesize(
         profile: profile,
-        settings: _settings,
+        settings: effectiveSettings,
       );
       final decoded = jsonDecode(configJson);
       if (decoded is Map) {
@@ -1013,13 +1098,17 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // 端口必须在合成配置之前定下来：listen_port 与 external_controller 都
+      // 写进配置，内核启动时就绑定了。
+      await _resolvePortFallback();
+
       final engine = await _resolveEngine();
       _activeEngine = engine;
       _tunHelperActive = false;
       final workDir = await _storage.getRuntimeWorkDir();
       final configJson = ConfigSynthesizer.synthesize(
         profile: profile,
-        settings: _settings,
+        settings: effectiveSettings,
       );
 
       final useMacosHelper = Platform.isMacOS && _settings.tunEnabled;
@@ -1046,7 +1135,7 @@ class AppController extends ChangeNotifier {
 
       // Connect Clash API control plane
       final api = ClashApiClient(
-        address: _settings.clashApiAddress,
+        address: effectiveSettings.clashApiAddress,
         secret: _settings.clashApiSecret,
       );
       _clashApi = api;
@@ -1073,7 +1162,8 @@ class AppController extends ChangeNotifier {
         // 或连到了另一个占用同端口的实例。继续当成功会让界面显示「已连接」
         // 而控制面完全不可用。
         throw Exception(
-          'Clash API 鉴权失败：控制面在 ${_settings.clashApiAddress} 拒绝了本机凭据。'
+          'Clash API 鉴权失败：控制面在 ${effectiveSettings.clashApiAddress} '
+          '拒绝了本机凭据。'
           '请确认没有其他 sing-box 实例占用该端口，或在「核心设置」里重新生成控制面凭据。',
         );
       }
@@ -1081,8 +1171,8 @@ class AppController extends ChangeNotifier {
       if (_settings.systemProxyEnabled &&
           _systemProxy.isSupportedOnCurrentPlatform) {
         try {
-          await _systemProxy.enable(port: _settings.mixedPort);
-          _pushAppLog('info', '已启用系统代理 -> 127.0.0.1:${_settings.mixedPort}');
+          await _systemProxy.enable(port: effectiveMixedPort);
+          _pushAppLog('info', '已启用系统代理 -> 127.0.0.1:$effectiveMixedPort');
         } catch (proxyErr) {
           _pushAppLog('warn', '系统代理设置未生效: $proxyErr');
         }
@@ -1092,8 +1182,13 @@ class AppController extends ChangeNotifier {
       _startTelemetryPolling(useMacosHelper ? null : engine);
       _pushAppLog(
         'info',
-        '隧道已就绪 · Mixed 入站 :${_settings.mixedPort} · 控制面 ${_settings.clashApiAddress}',
+        '隧道已就绪 · Mixed 入站 :$effectiveMixedPort · 控制面 ${effectiveSettings.clashApiAddress}',
       );
+      if (hasPortFallback) {
+        // 回退是本次运行的事实，不写回 settings.json：用户设置的端口是他
+        // 想要的那个，占用进程消失后应当能回到原端口。
+        _infoBanner = portFallbackNotice;
+      }
       notifyListeners();
     } catch (e) {
       if (_tunHelperActive) {
@@ -1104,6 +1199,8 @@ class AppController extends ChangeNotifier {
       }
       _lifecycleState = TunnelLifecycleState.error;
       _errorBanner = '$e'.replaceFirst('Exception: ', '');
+      // 启动失败时端口覆盖已无意义：下次启动会重新探测。
+      _clearPortFallback();
       _pushAppLog('error', '启动失败: $_errorBanner');
       notifyListeners();
     }
@@ -1146,6 +1243,7 @@ class AppController extends ChangeNotifier {
       _endSessionTelemetry();
       _connections = const [];
       _runtimeGroups = const [];
+      _clearPortFallback();
       _lifecycleState = TunnelLifecycleState.disconnected;
       _pushAppLog('info', '隧道已断开，系统网络状态已恢复');
       notifyListeners();
@@ -1162,7 +1260,7 @@ class AppController extends ChangeNotifier {
       final workDir = await _storage.getRuntimeWorkDir();
       final configJson = ConfigSynthesizer.synthesize(
         profile: profile,
-        settings: _settings,
+        settings: effectiveSettings,
       );
 
       await _clashApi?.closeStreams();
@@ -1191,7 +1289,7 @@ class AppController extends ChangeNotifier {
       }
 
       final api = ClashApiClient(
-        address: _settings.clashApiAddress,
+        address: effectiveSettings.clashApiAddress,
         secret: _settings.clashApiSecret,
       );
       _clashApi = api;
@@ -1645,12 +1743,12 @@ class AppController extends ChangeNotifier {
       final workDir = await _storage.getRuntimeWorkDir();
       final configJson = ConfigSynthesizer.synthesize(
         profile: activeProfile!,
-        settings: _settings,
+        settings: effectiveSettings,
       );
       await _clashApi?.closeStreams();
       await engine.reload(configJson, workDir: workDir);
       final api = ClashApiClient(
-        address: _settings.clashApiAddress,
+        address: effectiveSettings.clashApiAddress,
         secret: _settings.clashApiSecret,
       );
       _clashApi = api;
@@ -1695,7 +1793,7 @@ class AppController extends ChangeNotifier {
         await engine.stop();
         final configJson = ConfigSynthesizer.synthesize(
           profile: activeProfile!,
-          settings: _settings,
+          settings: effectiveSettings,
         );
         await _ensureTunHelperInstalled();
         _pushAppLog('info', '正在以特权（setuid root）方式启动 TUN 内核...');
@@ -1716,7 +1814,7 @@ class AppController extends ChangeNotifier {
         }
         final configJson = ConfigSynthesizer.synthesize(
           profile: activeProfile!,
-          settings: _settings,
+          settings: effectiveSettings,
         );
         await engine.start(configJson, workDir: workDir);
         _engineStatus = await engine.getStatus();
@@ -1724,7 +1822,7 @@ class AppController extends ChangeNotifier {
       }
 
       final api = ClashApiClient(
-        address: _settings.clashApiAddress,
+        address: effectiveSettings.clashApiAddress,
         secret: _settings.clashApiSecret,
       );
       _clashApi = api;
@@ -1760,7 +1858,7 @@ class AppController extends ChangeNotifier {
       if (wasHelperActive && !enabled) {
         // User declined the stop prompt; the helper is still the live core.
         final api = ClashApiClient(
-          address: _settings.clashApiAddress,
+          address: effectiveSettings.clashApiAddress,
           secret: _settings.clashApiSecret,
         );
         _clashApi = api;
@@ -1776,11 +1874,11 @@ class AppController extends ChangeNotifier {
           await engine.stop();
           final restoreJson = ConfigSynthesizer.synthesize(
             profile: activeProfile!,
-            settings: _settings,
+            settings: effectiveSettings,
           );
           await engine.start(restoreJson, workDir: workDir);
           final api = ClashApiClient(
-            address: _settings.clashApiAddress,
+            address: effectiveSettings.clashApiAddress,
             secret: _settings.clashApiSecret,
           );
           _clashApi = api;
@@ -1971,7 +2069,7 @@ class AppController extends ChangeNotifier {
         rawSingBoxJson: parsed.rawSingBoxJson,
         nodes: parsed.nodes,
       ),
-      settings: _settings,
+      settings: effectiveSettings,
     );
     if (await engine.isAvailable()) {
       await engine.checkConfig(patched, workDir: workDir);

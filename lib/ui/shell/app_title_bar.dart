@@ -129,7 +129,7 @@ class AppTitleBar extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          '${state.label} · :${ctrl.settings.mixedPort}',
+                          '${state.label} · :${ctrl.effectiveMixedPort}',
                           style: MeridianTheme.mono(
                             size: 10.5,
                             weight: FontWeight.w600,

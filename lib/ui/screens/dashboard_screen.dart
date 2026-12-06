@@ -934,7 +934,7 @@ class _TrafficHeroCard extends StatelessWidget {
             fullWidth: true,
             hint: settings.isMobilePlatform
                 ? 'VPN 隧道'
-                : 'Mixed :${settings.mixedPort}',
+                : 'Mixed :${controller.effectiveMixedPort}',
           ),
         ],
       ),
@@ -1155,7 +1155,7 @@ class _SideStack extends StatelessWidget {
                   title: '系统代理',
                   caption: mobile
                       ? 'VPN 自动注入'
-                      : 'HTTP / SOCKS5 :${settings.mixedPort}',
+                      : 'HTTP / SOCKS5 :${controller.effectiveMixedPort}',
                   value: mobile
                       ? controller.isConnected
                       : settings.systemProxyEnabled,
@@ -1533,7 +1533,7 @@ class _FooterPills extends StatelessWidget {
       children: [
         MeridianPill(
           icon: Icons.lan_outlined,
-          text: 'Mixed 127.0.0.1:${settings.mixedPort}',
+          text: 'Mixed 127.0.0.1:${controller.effectiveMixedPort}',
           fg: mc.inkMuted,
         ),
         MeridianPill(
