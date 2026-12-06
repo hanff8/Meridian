@@ -2,7 +2,7 @@
 
 本文件面向在本仓库工作的编码智能体（Claude Code、Codex 等）与协作者，记录项目的真实技术栈、模块边界、硬性约束和验证命令。改代码前先读本文件；它与代码冲突时以代码为准，并顺手更新本文件。
 
-最后核对：2026-12-05。本文只描述当前代码中真实存在的结构与命令；未合入的改造不写入。
+最后核对：2026-12-06。本文只描述当前代码中真实存在的结构与命令；未合入的改造不写入。
 
 ---
 
@@ -167,7 +167,12 @@ lib/
 │   ├── substore/                      Sub-Store Node 子进程托管
 │   ├── system_proxy/                  macOS/Windows/Linux 系统代理
 │   └── tun/                           macOS setuid TUN 助手安装与启停
-├── state/app_controller.dart          全局状态编排（ChangeNotifier）
+├── state/
+│   ├── app_controller.dart            全局低频状态编排（ChangeNotifier）
+│   ├── telemetry_notifier.dart        高频遥测：流量/连接/请求计数/内存
+│   ├── core_log_notifier.dart         内核日志流（600 条上限）
+│   ├── node_latency_notifier.dart     节点延迟、测速中标记与批量测速开关
+│   └── template_config_store.dart     模板生成与路由编辑共享的配置草稿
 └── ui/
     ├── shell/                         响应式主框架：≥820px 桌面侧边栏，<820px 移动底部导航
     ├── screens/                       11 个页面（控制台、策略组、订阅与配置、实时连接、内核日志、DNS 查询、路由与 DNS、核心设置、模板与部署、Sub-Store、核心管理）
@@ -266,8 +271,11 @@ native/                                各平台生成的核心动态库与 macO
 
 ### 4.3 状态与存储
 
-- `AppController` 是全局状态的单一事实源：设置、订阅、活动配置、内核状态、流量/连接/日志、`StorageService` 实例都在这里。
-- **页面不要直接 `StorageService()`**。必须用 `controller.storage`，否则会丢掉测试注入的 `overrideBaseDir`，读写宿主机真实用户目录。`TemplateDeployScreen` 已按这个方式实现。
+- `AppController` 是全局低频状态的单一事实源：设置、订阅、活动配置、内核状态、生命周期与横幅都在这里。
+- **高频状态分层，根节点不得监听 `AppController`**：`lib/main.dart` 只用 `ValueListenableBuilder<bool>` 监听 `darkModeListenable`；`MeridianShell` 的页面容器监听 `AppController` 处理设置 / 配置文件 / 生命周期变化；页面内的实时块再监听各自的子 Notifier。不要恢复「`ListenableBuilder` 包住整个 `MaterialApp`」的写法。
+- 高频数据（流量波形、活动连接、请求 / DNS 计数、内存）归 `TelemetryNotifier`，内核日志归 `CoreLogNotifier`，节点延迟归 `NodeLatencyNotifier`。`AppController` 只保留门面 getter（`trafficHistory`、`connections`、`logs`、`latencyForTag` 等）。轮询、日志追加、测速**不得**调用 `AppController.notifyListeners()`；新增页面需要实时数据时监听对应子 Notifier，而不是扩大 `AppController` 的通知范围。
+- 高频读数必须放在最小 `ListenableBuilder` 内，并在 `builder` 内部读取数据；在外层 build 读完再套监听会捕获旧值。列表 / 波形等大块再加 `RepaintBoundary`，把重绘限制在局部。
+- 页面不要直接 `StorageService()`。必须用 `controller.storage`，否则会丢掉测试注入的 `overrideBaseDir`，读写宿主机真实用户目录。`TemplateDeployScreen` 已按这个方式实现。
 - 持久化文件位于应用数据目录（macOS `~/Library/Application Support/dev.meridian.singbox`、Windows `%APPDATA%\dev.meridian.singbox`、Linux `$XDG_DATA_HOME/dev.meridian.singbox`、移动端由原生 `getDataDir` 提供）：`settings.json`、`profiles.json`、`active_profile.txt`、`templates.json`、`template_variables.json`、`deploy_settings.json`、`system_proxy_journal.json`，运行目录为 `<base>/runtime`。
 - 写 JSON 用「临时文件 + rename」的原子写法（`*.tmp`），新增持久化文件时沿用。
 - 落盘失败不再向上抛：`StorageService` 的目录创建与所有 `save*` 只记录 `lastWriteError`（受管环境/杀软会拦截未签名程序写 `%APPDATA%`）。`main` 用 try/catch 兜住 `initialize`，异常时仍 `runApp` 并在主界面顶部显示可关闭的启动告警条，避免白屏。

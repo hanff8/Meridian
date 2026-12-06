@@ -135,6 +135,20 @@ void main() {
       expect(controllerNotifications, 0);
       expect(controller.latencyForTag('JP-01'), 88);
     });
+
+    test('根节点依赖的 darkModeListenable 不被高频遥测触发', () async {
+      var rebuilds = 0;
+      controller.darkModeListenable.addListener(() => rebuilds++);
+
+      controller.debugRecordTrafficSample(4096, 8192);
+      controller.debugAppendLog('高频日志行');
+      controller.nodeLatency.setDelay('JP-01', 120);
+      expect(rebuilds, 0, reason: '高频路径不应让根节点重建');
+
+      await controller.toggleDarkMode();
+      expect(rebuilds, 1);
+      expect(controller.darkModeListenable.value, isTrue);
+    });
   });
 
   group('子 Notifier 自身契约', () {

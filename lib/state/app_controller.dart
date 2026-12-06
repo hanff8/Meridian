@@ -1470,6 +1470,9 @@ class AppController extends ChangeNotifier {
             _recordTrafficSample(0, 0);
           }
 
+          // 轮询期间隧道可能已停止或热重载换了一代；此时不要再写入。
+          if (generation != _telemetryGeneration) return;
+
           // 轮询只通知遥测子 Notifier。AppController 的监听者（生命周期、
           // 设置、侧边栏徽章等）与这次刷新无关，不再整页重建。
           _telemetry.applyPollingSnapshot(
