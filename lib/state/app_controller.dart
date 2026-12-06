@@ -16,6 +16,7 @@ import '../core/engine/core_download_service.dart';
 import '../core/engine/core_watchdog.dart';
 import '../core/engine/subprocess_engine.dart';
 import '../core/models/app_settings.dart';
+import '../core/models/dns_connection_record.dart';
 import '../core/models/profile_entry.dart';
 import '../core/models/proxy_node.dart';
 import '../core/models/dns_query_result.dart';
@@ -394,6 +395,14 @@ class AppController extends ChangeNotifier {
   int get totalRequests => _telemetry.totalRequests;
   int get totalDnsQueries => _telemetry.totalDnsQueries;
 
+  /// 运行期间产生的 DNS 解析 / DNS 连接（最新在前）。
+  ///
+  /// 数据归 [TelemetryNotifier]：日志行与连接轮询都是高频来源，页面必须
+  /// 监听 `controller.telemetry` 而不是本对象，避免整棵界面树重建。
+  List<DnsConnectionRecord> get dnsRecords => _telemetry.dnsRecords;
+
+  void clearDnsRecords() => _telemetry.clearDnsRecords();
+
   OutboundIpInfo? _outboundIpInfo;
   OutboundIpInfo? get outboundIpInfo => _outboundIpInfo;
 
@@ -538,6 +547,16 @@ class AppController extends ChangeNotifier {
       } else {
         _telemetry.incrementDnsQuery();
       }
+    }
+
+    // 「DNS 查询」页的数据源：把 dns: / router: 行解析成结构化记录。
+    // 只消费已经到手的文本，不改变日志页的可见内容；Clash API 的 /logs 流
+    // 本身按 settings.logLevel 过滤，FFI 环形日志包含各等级。sing-box
+    // v1.14 的逐条记录与 lookup succeed 都是 info 级，默认级别下也能看到
+    // 域名、类型与解析结果。
+    final dnsEvent = DnsLogParser.parse(text);
+    if (dnsEvent != null) {
+      _telemetry.recordDnsEvent(dnsEvent);
     }
   }
 
@@ -1549,6 +1568,10 @@ class AppController extends ChangeNotifier {
 
           // 轮询期间隧道可能已停止或热重载换了一代；此时不要再写入。
           if (generation != _telemetryGeneration) return;
+
+          // 先把 DNS 连接并入 DNS 记录（不单独通知），再统一由
+          // applyPollingSnapshot 通知一次，避免每个轮询重建两遍页面。
+          _telemetry.syncDnsConnections(connections, notify: false);
 
           // 轮询只通知遥测子 Notifier。AppController 的监听者（生命周期、
           // 设置、侧边栏徽章等）与这次刷新无关，不再整页重建。

@@ -50,9 +50,10 @@ void main() {
     await tester.pump();
 
     expect(find.byType(DnsQueryScreen), findsOneWidget);
+    expect(find.text('DNS 查询'), findsOneWidget);
+    expect(find.text('手动解析'), findsOneWidget);
+    expect(find.text('隧道尚未启动'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
-    expect(find.text('输入域名开始查询'), findsWidgets);
-    expect(find.text('请先启动代理后再查询 DNS'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -62,22 +63,22 @@ void main() {
     await tester.pumpWidget(_wrap(controller, dark: true));
     await tester.pump();
 
-    expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
-    expect(find.text('查询'), findsWidgets);
+    expect(find.byType(DnsQueryScreen), findsOneWidget);
+    expect(find.text('手动解析'), findsOneWidget);
+    expect(find.text('清空'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('未连接时输入域名并点击查询不抛异常', (tester) async {
-    final controller = _controller('dns_query_submit');
+  testWidgets('未连接时打开手动解析弹窗不抛异常', (tester) async {
+    final controller = _controller('dns_query_manual');
     _setSize(tester, const Size(800, 900));
     await tester.pumpWidget(_wrap(controller));
     await tester.pump();
 
-    await tester.enterText(find.byType(TextField), 'example.com');
-    await tester.pump();
-    await tester.tap(find.text('查询'), warnIfMissed: false);
-    await tester.pump();
+    await tester.tap(find.text('手动解析'));
+    await tester.pumpAndSettle();
 
+    expect(find.text('手动 DNS 解析'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

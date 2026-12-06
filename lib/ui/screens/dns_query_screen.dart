@@ -1,16 +1,37 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 
+import '../../core/models/dns_connection_record.dart';
 import '../../core/models/dns_query_result.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 
+// 行内栅格常量：表头与数据行共用，保证各列纵向对齐轴一致。
+const double _kColGap = 8;
+const double _kRowInset = 8;
+const double _kTimeWidth = 64;
+const double _kTypeWidth = 58;
+const double _kStatusWidth = 72;
+const double _kServerWidth = 108;
+const double _kSourceWidth = 88;
+const double _kLatencyWidth = 60;
+
+/// 表格最小宽度。窄屏（360×800）靠横向滚动完整展示每一列，绝不合并字段。
+const double _kTableMinWidth = 940;
+
 /// DNS 查询页。
 ///
-/// 职责：接收域名与记录类型，调用 [AppController.runDnsQuery] 经当前内核的
-/// Clash API /dns/query 接口发起查询，并把答案 / 授权 / 附加记录渲染成可复制的表格。
-/// 所有状态由 [AppController] 持有，本页只做展示与交互编排。
+/// 主体是 sing-box 运行期间产生的实时 DNS 解析 / DNS 连接列表：日志行由
+/// [DnsLogParser] 解析、Clash API `/connections` 的 DNS 连接由
+/// `TelemetryNotifier.syncDnsConnections` 并入，二者都归 `TelemetryNotifier`
+/// 持有。本页只监听 `controller.telemetry`，不扩大 AppController 的通知范围。
+///
+/// 手动 `dig` 式查询保留为「手动解析」弹窗，继续复用
+/// [AppController.runDnsQuery]，不再占用主视图。
 class DnsQueryScreen extends StatefulWidget {
   const DnsQueryScreen({super.key, required this.controller});
 
@@ -21,7 +42,1066 @@ class DnsQueryScreen extends StatefulWidget {
 }
 
 class _DnsQueryScreenState extends State<DnsQueryScreen> {
-  /// 支持的记录类型：与 sing-box DNS 查询常见类型保持一致，默认 A。
+  final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _horizontal = ScrollController();
+  final DateFormat _timeFmt = DateFormat('HH:mm:ss');
+
+  String _query = '';
+  _DnsFilter _filter = _DnsFilter.all;
+  _DnsSortColumn _sortColumn = _DnsSortColumn.time;
+  bool _sortAsc = false;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _horizontal.dispose();
+    super.dispose();
+  }
+
+  void _toggleSort(_DnsSortColumn column) {
+    setState(() {
+      if (_sortColumn == column) {
+        _sortAsc = !_sortAsc;
+      } else {
+        _sortColumn = column;
+        // 时间 / 耗时默认倒序（最新、最慢在前），文本列默认升序。
+        const descending = {_DnsSortColumn.time, _DnsSortColumn.latency};
+        _sortAsc = !descending.contains(column);
+      }
+    });
+  }
+
+  bool _matchesFilter(DnsConnectionRecord record) {
+    return switch (_filter) {
+      _DnsFilter.all => true,
+      _DnsFilter.resolved => record.status == DnsRecordStatus.resolved,
+      _DnsFilter.cached => record.status == DnsRecordStatus.cached,
+      _DnsFilter.failed => record.isFailure,
+      _DnsFilter.active =>
+        record.status == DnsRecordStatus.active ||
+            record.status == DnsRecordStatus.querying,
+    };
+  }
+
+  bool _matchesQuery(DnsConnectionRecord record, String query) {
+    if (query.isEmpty) return true;
+    final haystack = <String>[
+      record.domain,
+      record.queryType,
+      record.status.label,
+      record.answers.join(' '),
+      record.server,
+      record.rule,
+      record.source,
+      record.network,
+    ].join(' ').toLowerCase();
+    return haystack.contains(query);
+  }
+
+  int _compare(DnsConnectionRecord a, DnsConnectionRecord b) {
+    final result = switch (_sortColumn) {
+      _DnsSortColumn.time => a.timestamp.compareTo(b.timestamp),
+      _DnsSortColumn.domain =>
+        a.domain.toLowerCase().compareTo(b.domain.toLowerCase()),
+      _DnsSortColumn.type => a.queryType.compareTo(b.queryType),
+      _DnsSortColumn.status => a.status.index.compareTo(b.status.index),
+      _DnsSortColumn.answers => a.answers
+          .join(',')
+          .toLowerCase()
+          .compareTo(b.answers.join(',').toLowerCase()),
+      _DnsSortColumn.server =>
+        a.server.toLowerCase().compareTo(b.server.toLowerCase()),
+      _DnsSortColumn.rule =>
+        a.rule.toLowerCase().compareTo(b.rule.toLowerCase()),
+      _DnsSortColumn.source =>
+        a.source.toLowerCase().compareTo(b.source.toLowerCase()),
+      _DnsSortColumn.latency =>
+        (a.latencyMs ?? -1).compareTo(b.latencyMs ?? -1),
+    };
+    return _sortAsc ? result : -result;
+  }
+
+  Future<void> _openManualQuery() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _ManualQueryDialog(controller: widget.controller),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = widget.controller;
+    // DNS 记录随日志 / 连接轮询高频变化；只让本页跟随遥测通知。
+    return ListenableBuilder(
+      listenable: ctrl.telemetry,
+      builder: (context, _) {
+        final all = ctrl.dnsRecords;
+        final query = _query.trim().toLowerCase();
+        final filtered = all
+            .where(
+              (record) =>
+                  _matchesFilter(record) && _matchesQuery(record, query),
+            )
+            .toList()
+          ..sort(_compare);
+
+        return Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MeridianPageHeader(
+                title: 'DNS 查询',
+                subtitle: '实时追踪 sing-box 运行期间产生的 DNS 连接与域名解析详情',
+                badge: MeridianPill(
+                  text: '记录 ${filtered.length} / 总计 ${ctrl.totalDnsQueries}',
+                ),
+                actions: [
+                  _HeaderAction(
+                    icon: Icons.travel_explore_rounded,
+                    label: '手动解析',
+                    onPressed: _openManualQuery,
+                  ),
+                  _HeaderAction(
+                    icon: Icons.delete_sweep_outlined,
+                    label: '清空',
+                    onPressed: all.isEmpty ? null : ctrl.clearDnsRecords,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _DnsToolbar(
+                searchController: _searchCtrl,
+                filter: _filter,
+                onFilterChanged: (value) => setState(() => _filter = value),
+                onQueryChanged: (value) => setState(() => _query = value),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: RepaintBoundary(
+                  child: MeridianCard(
+                    radius: 12,
+                    padding: const EdgeInsets.all(16),
+                    child: all.isEmpty
+                        ? MeridianEmptyState(
+                            icon: Icons.dns_outlined,
+                            title: ctrl.isConnected ? '暂无 DNS 解析记录' : '隧道尚未启动',
+                            subtitle: ctrl.isConnected
+                                ? '有网络域名解析或 DNS 连接产生时将实时展示在此处'
+                                : '启动 sing-box 后将实时显示产生的 DNS 连接与域名解析详情',
+                          )
+                        : filtered.isEmpty
+                        ? const MeridianEmptyState(
+                            icon: Icons.search_off_rounded,
+                            title: '没有匹配的 DNS 记录',
+                            subtitle: '调整状态筛选或搜索关键字后重试',
+                          )
+                        : _DnsTable(
+                            items: filtered,
+                            timeFormatter: _timeFmt.format,
+                            horizontalController: _horizontal,
+                            sortColumn: _sortColumn,
+                            sortAsc: _sortAsc,
+                            onSort: _toggleSort,
+                            onTap: (record) =>
+                                _showDnsDetail(context, record),
+                          ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 顶部紧凑工具条：状态筛选 + 搜索
+// -----------------------------------------------------------------------------
+
+class _DnsToolbar extends StatelessWidget {
+  const _DnsToolbar({
+    required this.searchController,
+    required this.filter,
+    required this.onFilterChanged,
+    required this.onQueryChanged,
+  });
+
+  final TextEditingController searchController;
+  final _DnsFilter filter;
+  final ValueChanged<_DnsFilter> onFilterChanged;
+  final ValueChanged<String> onQueryChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+
+    final chips = Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final option in _DnsFilter.values)
+          _FilterPill(
+            label: option.label,
+            selected: filter == option,
+            onSelected: () => onFilterChanged(option),
+          ),
+      ],
+    );
+
+    final search = TextField(
+      controller: searchController,
+      onChanged: onQueryChanged,
+      style: TextStyle(fontSize: 13, color: mc.inkPrimary),
+      cursorHeight: 14,
+      decoration: InputDecoration(
+        hintText: '过滤域名 / 解析结果 / 服务器 / 规则...',
+        hintStyle: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+        prefixIcon: Icon(
+          Icons.filter_list_rounded,
+          size: 15,
+          color: mc.inkMuted,
+        ),
+        prefixIconConstraints: const BoxConstraints(
+          minWidth: 30,
+          minHeight: 30,
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: mc.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: mc.border),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 700) {
+            return Row(
+              children: [
+                Expanded(
+                  child: Align(alignment: Alignment.centerLeft, child: chips),
+                ),
+                const SizedBox(width: _kColGap),
+                SizedBox(width: 260, child: search),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(alignment: Alignment.centerLeft, child: chips),
+              const SizedBox(height: _kColGap),
+              search,
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 实时 DNS 表：固定列宽 + 表头与数据行同步横向滚动
+// -----------------------------------------------------------------------------
+
+class _DnsTable extends StatelessWidget {
+  const _DnsTable({
+    required this.items,
+    required this.timeFormatter,
+    required this.horizontalController,
+    required this.sortColumn,
+    required this.sortAsc,
+    required this.onSort,
+    required this.onTap,
+  });
+
+  final List<DnsConnectionRecord> items;
+  final String Function(DateTime) timeFormatter;
+  final ScrollController horizontalController;
+  final _DnsSortColumn sortColumn;
+  final bool sortAsc;
+  final ValueChanged<_DnsSortColumn> onSort;
+  final ValueChanged<DnsConnectionRecord> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 窄屏把整张表放进横向滚动：表头与数据行在同一个滚动视图里，
+        // 因此左右滚动天然同步，任何一列都不会被压缩或溢出。
+        final width = math.max(constraints.maxWidth, _kTableMinWidth);
+        final needsScroll = width > constraints.maxWidth + 0.5;
+
+        final table = SizedBox(
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _DnsTableHeader(
+                sortColumn: sortColumn,
+                sortAsc: sortAsc,
+                onSort: onSort,
+              ),
+              Divider(height: 1, thickness: 1, color: mc.borderSubtle),
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.only(top: 4),
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final record = items[index];
+                    return _DnsRow(
+                      record: record,
+                      timeText: timeFormatter(record.timestamp),
+                      onTap: () => onTap(record),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+
+        if (!needsScroll) return table;
+        return Scrollbar(
+          controller: horizontalController,
+          thumbVisibility: true,
+          notificationPredicate: (notification) =>
+              notification.metrics.axis == Axis.horizontal,
+          child: SingleChildScrollView(
+            controller: horizontalController,
+            scrollDirection: Axis.horizontal,
+            child: table,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DnsTableHeader extends StatelessWidget {
+  const _DnsTableHeader({
+    required this.sortColumn,
+    required this.sortAsc,
+    required this.onSort,
+  });
+
+  final _DnsSortColumn sortColumn;
+  final bool sortAsc;
+  final ValueChanged<_DnsSortColumn> onSort;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: _kRowInset,
+        vertical: 6,
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _kTimeWidth,
+            child: _SortHeader(
+              label: '时间',
+              column: _DnsSortColumn.time,
+              activeColumn: sortColumn,
+              ascending: sortAsc,
+              onSort: onSort,
+            ),
+          ),
+          const SizedBox(width: _kColGap),
+          Expanded(
+            flex: 3,
+            child: _SortHeader(
+              label: '域名 / 目标',
+              column: _DnsSortColumn.domain,
+              activeColumn: sortColumn,
+              ascending: sortAsc,
+              onSort: onSort,
+            ),
+          ),
+          const SizedBox(width: _kColGap),
+          SizedBox(
+            width: _kTypeWidth,
+            child: _SortHeader(
+              label: '类型',
+              column: _DnsSortColumn.type,
+              activeColumn: sortColumn,
+              ascending: sortAsc,
+              onSort: onSort,
+            ),
+          ),
+          const SizedBox(width: _kColGap),
+          SizedBox(
+            width: _kStatusWidth,
+            child: _SortHeader(
+              label: '状态',
+              column: _DnsSortColumn.status,
+              activeColumn: sortColumn,
+              ascending: sortAsc,
+              onSort: onSort,
+            ),
+          ),
+          const SizedBox(width: _kColGap),
+          Expanded(
+            flex: 3,
+            child: _SortHeader(
+              label: '解析结果',
+              column: _DnsSortColumn.answers,
+              activeColumn: sortColumn,
+              ascending: sortAsc,
+              onSort: onSort,
+            ),
+          ),
+          const SizedBox(width: _kColGap),
+          SizedBox(
+            width: _kServerWidth,
+            child: _SortHeader(
+              label: 'DNS 服务器',
+              column: _DnsSortColumn.server,
+              activeColumn: sortColumn,
+              ascending: sortAsc,
+              onSort: onSort,
+            ),
+          ),
+          const SizedBox(width: _kColGap),
+          Expanded(
+            flex: 2,
+            child: _SortHeader(
+              label: '规则',
+              column: _DnsSortColumn.rule,
+              activeColumn: sortColumn,
+              ascending: sortAsc,
+              onSort: onSort,
+            ),
+          ),
+          const SizedBox(width: _kColGap),
+          SizedBox(
+            width: _kSourceWidth,
+            child: _SortHeader(
+              label: '来源',
+              column: _DnsSortColumn.source,
+              activeColumn: sortColumn,
+              ascending: sortAsc,
+              onSort: onSort,
+            ),
+          ),
+          const SizedBox(width: _kColGap),
+          SizedBox(
+            width: _kLatencyWidth,
+            child: _SortHeader(
+              label: '耗时',
+              column: _DnsSortColumn.latency,
+              activeColumn: sortColumn,
+              ascending: sortAsc,
+              onSort: onSort,
+              textAlign: TextAlign.right,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DnsRow extends StatefulWidget {
+  const _DnsRow({
+    required this.record,
+    required this.timeText,
+    required this.onTap,
+  });
+
+  final DnsConnectionRecord record;
+  final String timeText;
+  final VoidCallback onTap;
+
+  @override
+  State<_DnsRow> createState() => _DnsRowState();
+}
+
+class _DnsRowState extends State<_DnsRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final record = widget.record;
+    final answersText = record.answers.isEmpty
+        ? '—'
+        : record.answers.join(', ');
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.symmetric(
+            horizontal: _kRowInset,
+            vertical: 6,
+          ),
+          decoration: BoxDecoration(
+            color: _hovered ? mc.surfaceHover : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: _kTimeWidth,
+                child: Text(
+                  widget.timeText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: MeridianTheme.mono(
+                    size: 11.5,
+                    color: mc.inkMuted,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+              const SizedBox(width: _kColGap),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  record.domain.isEmpty ? '—' : record.domain,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: MeridianTheme.mono(
+                    size: 12.5,
+                    weight: FontWeight.w600,
+                    color: mc.inkPrimary,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+              const SizedBox(width: _kColGap),
+              SizedBox(
+                width: _kTypeWidth,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _TypePill(text: record.queryType),
+                ),
+              ),
+              const SizedBox(width: _kColGap),
+              SizedBox(
+                width: _kStatusWidth,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _StatusPill(status: record.status),
+                ),
+              ),
+              const SizedBox(width: _kColGap),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  answersText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: MeridianTheme.mono(
+                    size: 11.5,
+                    color: record.isFailure ? mc.danger : mc.inkSecondary,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+              const SizedBox(width: _kColGap),
+              SizedBox(
+                width: _kServerWidth,
+                child: Text(
+                  record.server.isEmpty ? '—' : record.server,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: MeridianTheme.mono(
+                    size: 11.5,
+                    color: mc.inkSecondary,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+              const SizedBox(width: _kColGap),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  record.rule.isEmpty ? '—' : record.rule,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: mc.inkMuted,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+              const SizedBox(width: _kColGap),
+              SizedBox(
+                width: _kSourceWidth,
+                child: Text(
+                  record.source.isEmpty ? '—' : record.source,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: mc.inkMuted,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+              const SizedBox(width: _kColGap),
+              SizedBox(
+                width: _kLatencyWidth,
+                child: Text(
+                  record.latencyMs == null ? '—' : '${record.latencyMs}ms',
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  style: MeridianTheme.mono(
+                    size: 11.5,
+                    weight: FontWeight.w600,
+                    color: record.latencyMs == null
+                        ? mc.inkMuted
+                        : mc.latencyColor(record.latencyMs),
+                    height: 1.25,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 表头排序按钮：当前排序列追加 ▲/▼ 指示并可点击切换升降序。
+class _SortHeader extends StatelessWidget {
+  const _SortHeader({
+    required this.label,
+    required this.column,
+    required this.activeColumn,
+    required this.ascending,
+    required this.onSort,
+    this.textAlign = TextAlign.left,
+  });
+
+  final String label;
+  final _DnsSortColumn column;
+  final _DnsSortColumn activeColumn;
+  final bool ascending;
+  final ValueChanged<_DnsSortColumn> onSort;
+  final TextAlign textAlign;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final active = column == activeColumn;
+    final arrow = active ? (ascending ? ' ▲' : ' ▼') : '';
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onSort(column),
+        child: Text(
+          '$label$arrow',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: textAlign,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+            letterSpacing: 0.3,
+            color: active ? mc.accent : mc.inkMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 局部徽章 / 筛选胶囊 / 页头按钮
+// -----------------------------------------------------------------------------
+
+class _TypePill extends StatelessWidget {
+  const _TypePill({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final label = text.isEmpty ? 'DNS' : text;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: mc.borderSubtle),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: MeridianTheme.mono(
+          size: 10.5,
+          weight: FontWeight.w700,
+          color: mc.inkSecondary,
+          height: 1.2,
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.status});
+
+  final DnsRecordStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final (tone, background) = switch (status) {
+      DnsRecordStatus.resolved => (mc.signalUp, mc.signalUpSoft),
+      DnsRecordStatus.cached => (mc.accent, mc.accentSoft),
+      DnsRecordStatus.rejected => (mc.warning, mc.warningSoft),
+      DnsRecordStatus.failed => (mc.danger, mc.dangerSoft),
+      DnsRecordStatus.active => (mc.accent, mc.accentSoft),
+      DnsRecordStatus.querying => (mc.warning, mc.warningSoft),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 5,
+            height: 5,
+            decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              status.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: MeridianTheme.mono(
+                size: 10.5,
+                weight: FontWeight.w700,
+                color: tone,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 筛选胶囊：基于 ChoiceChip，选中用 accentSoft，悬停用 surfaceHover。
+class _FilterPill extends StatelessWidget {
+  const _FilterPill({
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: ChoiceChip(
+        label: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: selected ? mc.accent : mc.inkSecondary,
+          ),
+        ),
+        selected: selected,
+        onSelected: (_) => onSelected(),
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        mouseCursor: SystemMouseCursors.click,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        color: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) return mc.surfaceRecessed;
+          if (states.contains(WidgetState.selected)) return mc.accentSoft;
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.focused)) {
+            return mc.surfaceHover;
+          }
+          return mc.surfaceRecessed;
+        }),
+      ),
+    );
+  }
+}
+
+/// 页头操作按钮：紧凑高度 + 悬停态。
+class _HeaderAction extends StatefulWidget {
+  const _HeaderAction({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  State<_HeaderAction> createState() => _HeaderActionState();
+}
+
+class _HeaderActionState extends State<_HeaderAction> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final enabled = widget.onPressed != null;
+    final fg = enabled ? mc.inkSecondary : mc.inkMuted;
+    final bg = !enabled
+        ? mc.surfaceRecessed
+        : _hovered
+        ? mc.surfaceHover
+        : mc.surface;
+    final borderColor = enabled && _hovered ? mc.borderStrong : mc.border;
+
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onPressed,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(widget.icon, size: 15, color: fg),
+              const SizedBox(width: 6),
+              Text(
+                widget.label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 详情弹窗
+// -----------------------------------------------------------------------------
+
+String _formatDateTime(DateTime time) {
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${time.year}-${two(time.month)}-${two(time.day)} '
+      '${two(time.hour)}:${two(time.minute)}:${two(time.second)}';
+}
+
+void _showDnsDetail(BuildContext context, DnsConnectionRecord record) {
+  final mc = context.mc;
+  final messenger = ScaffoldMessenger.of(context);
+  final fields = <(String, String)>[
+    ('时间', _formatDateTime(record.timestamp)),
+    ('域名 / 目标', record.domain.isEmpty ? '—' : record.domain),
+    ('类型', record.queryType.isEmpty ? '—' : record.queryType),
+    ('状态', record.status.label),
+    (
+      '解析结果',
+      record.answers.isEmpty ? '—' : record.answers.join(', '),
+    ),
+    ('DNS 服务器', record.server.isEmpty ? '—' : record.server),
+    ('命中规则', record.rule.isEmpty ? '—' : record.rule),
+    ('来源', record.source.isEmpty ? '—' : record.source),
+    ('网络', record.network.isEmpty ? '—' : record.network),
+    ('耗时', record.latencyMs == null ? '—' : '${record.latencyMs}ms'),
+    ('原始日志', record.rawDetail.isEmpty ? '—' : record.rawDetail),
+  ];
+
+  showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return AlertDialog(
+        backgroundColor: mc.surfaceElevated,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+        contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        title: Text(
+          'DNS 解析详情',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: mc.inkPrimary,
+          ),
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final field in fields)
+                  _DetailField(
+                    label: field.$1,
+                    value: field.$2,
+                    onCopy: () {
+                      Clipboard.setData(ClipboardData(text: field.$2));
+                      messenger
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text('已复制 ${field.$1}'),
+                            duration: const Duration(seconds: 1),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(
+              '关闭',
+              style: TextStyle(color: mc.accent, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// 弹窗内的单个字段行：标签 + 可点击复制的值。
+class _DetailField extends StatelessWidget {
+  const _DetailField({
+    required this.label,
+    required this.value,
+    required this.onCopy,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: SizedBox(
+              width: 78,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: mc.inkMuted,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(7),
+              onTap: onCopy,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: mc.surfaceRecessed,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        value,
+                        style: MeridianTheme.mono(
+                          size: 12,
+                          color: mc.inkPrimary,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(Icons.copy_rounded, size: 13, color: mc.inkMuted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 手动解析弹窗：保留原有 dig 式诊断能力，不再占用主视图
+// -----------------------------------------------------------------------------
+
+class _ManualQueryDialog extends StatefulWidget {
+  const _ManualQueryDialog({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_ManualQueryDialog> createState() => _ManualQueryDialogState();
+}
+
+class _ManualQueryDialogState extends State<_ManualQueryDialog> {
   static const List<String> _recordTypes = <String>[
     'A',
     'AAAA',
@@ -42,698 +1122,312 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onChange);
-    // 恢复上一次查询的输入，便于对同一域名重复查询不同类型。
     final lastDomain = widget.controller.dnsQueryLastDomain;
-    if (lastDomain.isNotEmpty) {
-      _domainCtrl.text = lastDomain;
-    }
+    if (lastDomain.isNotEmpty) _domainCtrl.text = lastDomain;
     final lastType = widget.controller.dnsQueryLastType;
-    if (_recordTypes.contains(lastType)) {
-      _recordType = lastType;
-    }
+    if (_recordTypes.contains(lastType)) _recordType = lastType;
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onChange);
     _domainCtrl.dispose();
     super.dispose();
   }
 
-  void _onChange() {
-    if (mounted) setState(() {});
-  }
-
   Future<void> _submit() async {
     final domain = _domainCtrl.text.trim();
-    if (domain.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请输入要查询的域名')));
-      return;
-    }
+    if (domain.isEmpty) return;
     FocusScope.of(context).unfocus();
     await widget.controller.runDnsQuery(name: domain, type: _recordType);
   }
 
-  Future<void> _copy(String text) async {
-    if (text.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('已复制：${_ellipsis(text, 40)}')));
-  }
-
-  static String _ellipsis(String value, int max) {
-    if (value.length <= max) return value;
-    return '${value.substring(0, max)}…';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final ctrl = widget.controller;
-    final hasResult = ctrl.dnsQueryResult != null;
-    final hasError = ctrl.dnsQueryError != null;
+    final controller = widget.controller;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final mc = context.mc;
+        final connected = controller.isConnected;
+        final querying = controller.isQueryingDns;
+        final result = controller.dnsQueryResult;
+        final error = controller.dnsQueryError;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MeridianPageHeader(
-            title: 'DNS 查询',
-            subtitle: '通过当前内核的 Clash API 发起 DNS 解析，支持多种记录类型',
-            badge: ctrl.isQueryingDns ? const MeridianPill(text: '查询中') : null,
-            actions: [
-              if (hasResult || hasError)
-                OutlinedButton.icon(
-                  onPressed: ctrl.isQueryingDns ? null : ctrl.clearDnsQuery,
-                  icon: const Icon(Icons.clear_all_rounded, size: 16),
-                  label: const Text('清空'),
-                ),
-            ],
+        return AlertDialog(
+          backgroundColor: mc.surfaceElevated,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
           ),
-          const SizedBox(height: 14),
-          _QueryCard(
-            domainController: _domainCtrl,
-            recordType: _recordType,
-            recordTypes: _recordTypes,
-            onRecordTypeChanged: (value) => setState(() => _recordType = value),
-            isQuerying: ctrl.isQueryingDns,
-            isConnected: ctrl.isConnected,
-            onSubmit: _submit,
-          ),
-          const SizedBox(height: 14),
-          _ResultArea(controller: ctrl, onCopy: _copy),
-        ],
-      ),
-    );
-  }
-}
-
-// -----------------------------------------------------------------------------
-// 输入卡：域名 + 记录类型 + 查询按钮
-// -----------------------------------------------------------------------------
-
-class _QueryCard extends StatelessWidget {
-  const _QueryCard({
-    required this.domainController,
-    required this.recordType,
-    required this.recordTypes,
-    required this.onRecordTypeChanged,
-    required this.isQuerying,
-    required this.isConnected,
-    required this.onSubmit,
-  });
-
-  final TextEditingController domainController;
-  final String recordType;
-  final List<String> recordTypes;
-  final ValueChanged<String> onRecordTypeChanged;
-  final bool isQuerying;
-  final bool isConnected;
-  final VoidCallback onSubmit;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    final canSubmit = !isQuerying && isConnected;
-
-    final field = TextField(
-      controller: domainController,
-      enabled: !isQuerying,
-      textInputAction: TextInputAction.search,
-      autocorrect: false,
-      enableSuggestions: false,
-      onSubmitted: (_) {
-        if (canSubmit) onSubmit();
-      },
-      style: TextStyle(fontSize: 13, color: mc.inkPrimary),
-      decoration: InputDecoration(
-        labelText: '域名',
-        hintText: '例如 example.com',
-        prefixIcon: Icon(
-          Icons.travel_explore_rounded,
-          size: 16,
-          color: mc.inkMuted,
-        ),
-      ),
-    );
-
-    final dropdown = DropdownButtonFormField<String>(
-      isExpanded: true,
-      initialValue: recordType,
-      decoration: const InputDecoration(labelText: '记录类型'),
-      icon: Icon(Icons.expand_more_rounded, size: 18, color: mc.inkMuted),
-      items: [
-        for (final type in recordTypes)
-          DropdownMenuItem<String>(
-            value: type,
-            child: Text(
-              type,
-              style: TextStyle(
-                fontSize: 13,
-                color: mc.inkPrimary,
-                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-              ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+          contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          title: Text(
+            '手动 DNS 解析',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: mc.inkPrimary,
             ),
           ),
-      ],
-      onChanged: isQuerying
-          ? null
-          : (value) {
-              if (value != null) onRecordTypeChanged(value);
-            },
-    );
-
-    final button = FilledButton.icon(
-      onPressed: canSubmit ? onSubmit : null,
-      icon: isQuerying
-          ? SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: mc.accent,
-              ),
-            )
-          : const Icon(Icons.search_rounded, size: 16),
-      label: Text(isQuerying ? '查询中' : '查询'),
-    );
-
-    return MeridianCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const MeridianSectionHeader(title: '查询条件', icon: Icons.tune_rounded),
-          const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth >= 560) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(flex: 3, child: field),
-                    const SizedBox(width: 10),
-                    SizedBox(width: 132, child: dropdown),
-                    const SizedBox(width: 10),
-                    button,
-                  ],
-                );
-              }
-              return Column(
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  field,
+                  Text(
+                    '通过当前内核的 Clash API /dns/query 发起一次查询，'
+                    '结果只显示在本弹窗，不影响实时 DNS 记录。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: mc.inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _domainCtrl,
+                    enabled: !querying,
+                    textInputAction: TextInputAction.search,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    onSubmitted: (_) {
+                      if (connected && !querying) _submit();
+                    },
+                    style: TextStyle(fontSize: 13, color: mc.inkPrimary),
+                    decoration: InputDecoration(
+                      labelText: '域名',
+                      hintText: '例如 example.com',
+                      prefixIcon: Icon(
+                        Icons.travel_explore_rounded,
+                        size: 16,
+                        color: mc.inkMuted,
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 10),
-                  dropdown,
-                  const SizedBox(height: 10),
-                  Align(alignment: Alignment.centerRight, child: button),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _recordType,
+                    decoration: const InputDecoration(labelText: '记录类型'),
+                    icon: Icon(
+                      Icons.expand_more_rounded,
+                      size: 18,
+                      color: mc.inkMuted,
+                    ),
+                    items: [
+                      for (final type in _recordTypes)
+                        DropdownMenuItem<String>(
+                          value: type,
+                          child: Text(
+                            type,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: mc.inkPrimary,
+                              fontFeatures: const <FontFeature>[
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                    onChanged: querying
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              setState(() => _recordType = value);
+                            }
+                          },
+                  ),
+                  if (!connected) ...[
+                    const SizedBox(height: 10),
+                    _InlineNotice(
+                      icon: Icons.power_settings_new_rounded,
+                      message: '请先启动代理后再查询 DNS',
+                      tone: mc.warning,
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: connected && !querying ? _submit : null,
+                      icon: querying
+                          ? SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: mc.accent,
+                              ),
+                            )
+                          : const Icon(Icons.search_rounded, size: 16),
+                      label: Text(querying ? '查询中' : '查询'),
+                    ),
+                  ),
+                  if (querying) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: mc.accent,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          '正在查询…',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: mc.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (error != null) ...[
+                    const SizedBox(height: 12),
+                    _InlineNotice(
+                      icon: Icons.error_outline_rounded,
+                      message: error,
+                      tone: mc.danger,
+                    ),
+                  ],
+                  if (!querying && error == null && result == null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      '输入域名后点击「查询」，解析结果会显示在这里。',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.45,
+                        color: mc.inkMuted,
+                      ),
+                    ),
+                  ],
+                  if (!querying && result != null) ...[
+                    const SizedBox(height: 12),
+                    _ManualResult(result: result),
+                  ],
                 ],
-              );
-            },
-          ),
-          if (!isConnected) ...[
-            const SizedBox(height: 12),
-            _InlineNotice(
-              icon: Icons.power_settings_new_rounded,
-              message: '请先启动代理后再查询 DNS',
-              tone: mc.warning,
+              ),
             ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// -----------------------------------------------------------------------------
-// 结果区：加载 / 错误 / 空态 / 结果
-// -----------------------------------------------------------------------------
-
-class _ResultArea extends StatelessWidget {
-  const _ResultArea({required this.controller, required this.onCopy});
-
-  final AppController controller;
-  final ValueChanged<String> onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    final result = controller.dnsQueryResult;
-    final error = controller.dnsQueryError;
-
-    if (controller.isQueryingDns) {
-      return MeridianCard(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 30),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(
+                '关闭',
+                style: TextStyle(
                   color: mc.accent,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(width: 12),
-              Text(
-                '正在查询…',
-                style: TextStyle(fontSize: 13, color: mc.inkSecondary),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (error != null) {
-      return MeridianCard(
-        highlighted: true,
-        highlightColor: mc.danger,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            MeridianSectionHeader(
-              title: '查询失败',
-              icon: Icons.error_outline_rounded,
-              iconColor: mc.danger,
-            ),
-            const SizedBox(height: 12),
-            _InlineNotice(
-              icon: Icons.error_outline_rounded,
-              message: error,
-              tone: mc.danger,
             ),
           ],
-        ),
-      );
-    }
-
-    if (result == null) {
-      return const MeridianCard(
-        child: MeridianEmptyState(
-          icon: Icons.dns_outlined,
-          title: '输入域名开始查询',
-          subtitle: '选择记录类型后点击「查询」，解析结果会显示在这里',
-        ),
-      );
-    }
-
-    final hasRecords =
-        result.answers.isNotEmpty ||
-        result.authority.isNotEmpty ||
-        result.additional.isNotEmpty;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _ResultSummary(result: result),
-        const SizedBox(height: 12),
-        if (!hasRecords)
-          const MeridianCard(
-            child: MeridianEmptyState(
-              icon: Icons.inbox_outlined,
-              title: '无解析记录',
-              subtitle: '该域名在当前记录类型下没有返回任何记录',
-            ),
-          )
-        else ...[
-          if (result.answers.isNotEmpty)
-            _AnswerTable(
-              title: '解析答案',
-              icon: Icons.format_list_bulleted_rounded,
-              answers: result.answers,
-              onCopy: onCopy,
-            ),
-          if (result.authority.isNotEmpty) ...[
-            if (result.answers.isNotEmpty) const SizedBox(height: 12),
-            _AnswerTable(
-              title: '授权记录（Authority）',
-              icon: Icons.account_tree_outlined,
-              answers: result.authority,
-              onCopy: onCopy,
-            ),
-          ],
-          if (result.additional.isNotEmpty) ...[
-            if (result.answers.isNotEmpty || result.authority.isNotEmpty)
-              const SizedBox(height: 12),
-            _AnswerTable(
-              title: '附加记录（Additional）',
-              icon: Icons.add_circle_outline_rounded,
-              answers: result.additional,
-              onCopy: onCopy,
-            ),
-          ],
-        ],
-      ],
+        );
+      },
     );
   }
 }
 
-class _ResultSummary extends StatelessWidget {
-  const _ResultSummary({required this.result});
+class _ManualResult extends StatelessWidget {
+  const _ManualResult({required this.result});
 
   final DnsQueryResult result;
 
   @override
   Widget build(BuildContext context) {
+    final mc = context.mc;
     final question = <String>[
       if (result.questionName.isNotEmpty) result.questionName,
       if (result.questionType.isNotEmpty) result.questionType,
     ].join(' ');
+    final tone = switch (result.status.toUpperCase()) {
+      'NOERROR' => mc.signalUp,
+      'NXDOMAIN' => mc.warning,
+      _ => mc.danger,
+    };
 
-    return MeridianCard(
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          _StatusBadge(status: result.status),
-          MeridianPill(
-            icon: Icons.help_outline_rounded,
-            text: question.isEmpty ? '问题 -' : '问题 $question',
-          ),
-          MeridianPill(
-            icon: Icons.dns_outlined,
-            text: result.server.isEmpty ? '服务器 -' : '服务器 ${result.server}',
-          ),
-          MeridianPill(text: '答案 ${result.answers.length} 条'),
-          if (result.authority.isNotEmpty)
-            MeridianPill(text: '授权 ${result.authority.length} 条'),
-          if (result.additional.isNotEmpty)
-            MeridianPill(text: '附加 ${result.additional.length} 条'),
-        ],
-      ),
-    );
-  }
-}
-
-/// 状态徽章：NOERROR 用成功色，NXDOMAIN 用告警色，其余异常码用危险色。
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
-
-  final String status;
-
-  Color _tone(MeridianColors mc) {
-    final s = status.toUpperCase();
-    if (s == 'NOERROR') return mc.signalUp;
-    if (s == 'NXDOMAIN') return mc.warning;
-    if (s.isEmpty) return mc.inkMuted;
-    return mc.danger;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    final tone = _tone(mc);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: tone.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: tone.withValues(alpha: 0.30)),
+        color: mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: mc.borderSubtle),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            status.isEmpty ? 'UNKNOWN' : status,
-            maxLines: 1,
-            style: MeridianTheme.mono(
-              size: 11,
-              weight: FontWeight.w700,
-              color: tone,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// -----------------------------------------------------------------------------
-// 答案表：宽屏表格 / 窄屏卡片，数据可点击复制
-// -----------------------------------------------------------------------------
-
-class _AnswerTable extends StatelessWidget {
-  const _AnswerTable({
-    required this.title,
-    required this.icon,
-    required this.answers,
-    required this.onCopy,
-  });
-
-  final String title;
-  final IconData icon;
-  final List<DnsQueryAnswer> answers;
-  final ValueChanged<String> onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return MeridianCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MeridianSectionHeader(
-            title: title,
-            icon: icon,
-            trailing: Text(
-              '${answers.length} 条',
-              style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-            ),
-          ),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth >= 560) {
-                return _WideTable(answers: answers, onCopy: onCopy);
-              }
-              return _NarrowList(answers: answers, onCopy: onCopy);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _WideTable extends StatelessWidget {
-  const _WideTable({required this.answers, required this.onCopy});
-
-  final List<DnsQueryAnswer> answers;
-  final ValueChanged<String> onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    final headerStyle = TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.w600,
-      color: mc.inkMuted,
-      letterSpacing: 0.2,
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SizedBox(width: 72, child: Text('类型', style: headerStyle)),
-              const SizedBox(width: 10),
-              Expanded(flex: 3, child: Text('名称', style: headerStyle)),
-              const SizedBox(width: 10),
-              SizedBox(
-                width: 64,
-                child: Text(
-                  'TTL',
-                  style: headerStyle,
-                  textAlign: TextAlign.right,
-                ),
+              MeridianPill(
+                text: result.status.isEmpty ? 'UNKNOWN' : result.status,
+                fg: tone,
+                bg: tone.withValues(alpha: 0.10),
+                borderColor: tone.withValues(alpha: 0.30),
               ),
-              const SizedBox(width: 10),
-              Expanded(flex: 4, child: Text('数据', style: headerStyle)),
-              const SizedBox(width: 20),
+              MeridianPill(
+                text: question.isEmpty ? '问题 -' : '问题 $question',
+              ),
+              MeridianPill(
+                text: result.server.isEmpty ? '服务器 -' : result.server,
+              ),
+              MeridianPill(text: '答案 ${result.answers.length} 条'),
             ],
           ),
-        ),
-        Divider(height: 1, thickness: 1, color: mc.borderSubtle),
-        for (var i = 0; i < answers.length; i++)
-          _WideRow(answer: answers[i], striped: i.isOdd, onCopy: onCopy),
-      ],
-    );
-  }
-}
-
-class _WideRow extends StatelessWidget {
-  const _WideRow({
-    required this.answer,
-    required this.striped,
-    required this.onCopy,
-  });
-
-  final DnsQueryAnswer answer;
-  final bool striped;
-  final ValueChanged<String> onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return Tooltip(
-      message: '点击复制该条数据',
-      waitDuration: const Duration(milliseconds: 500),
-      child: InkWell(
-        onTap: () => onCopy(answer.data),
-        borderRadius: BorderRadius.circular(6),
-        child: Container(
-          color: striped ? mc.surfaceRecessed : Colors.transparent,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: 72,
-                child: MeridianPill(
-                  text: answer.type.isEmpty ? '-' : answer.type,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 3,
-                child: Text(
-                  answer.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, color: mc.inkPrimary),
-                ),
-              ),
-              const SizedBox(width: 10),
-              SizedBox(
-                width: 64,
-                child: Text(
-                  '${answer.ttl}',
-                  textAlign: TextAlign.right,
-                  style: MeridianTheme.tabular(size: 12, color: mc.inkSecondary),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 4,
-                child: Text(
-                  answer.data.isEmpty ? '-' : answer.data,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(Icons.copy_rounded, size: 13, color: mc.inkMuted),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NarrowList extends StatelessWidget {
-  const _NarrowList({required this.answers, required this.onCopy});
-
-  final List<DnsQueryAnswer> answers;
-  final ValueChanged<String> onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < answers.length; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          _NarrowCard(answer: answers[i], onCopy: onCopy),
-        ],
-      ],
-    );
-  }
-}
-
-class _NarrowCard extends StatelessWidget {
-  const _NarrowCard({required this.answer, required this.onCopy});
-
-  final DnsQueryAnswer answer;
-  final ValueChanged<String> onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return Material(
-      color: mc.surfaceRecessed,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: () => onCopy(answer.data),
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: mc.borderSubtle),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  MeridianPill(text: answer.type.isEmpty ? '-' : answer.type),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      answer.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: mc.inkPrimary,
+          if (result.answers.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (final answer in result.answers)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 58,
+                      child: Text(
+                        answer.type.isEmpty ? '—' : answer.type,
+                        style: MeridianTheme.mono(
+                          size: 11,
+                          weight: FontWeight.w700,
+                          color: mc.accent,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(Icons.copy_rounded, size: 13, color: mc.inkMuted),
-                ],
+                    Expanded(
+                      child: Text(
+                        answer.data.isEmpty ? '—' : answer.data,
+                        style: MeridianTheme.mono(
+                          size: 11.5,
+                          color: mc.inkPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'TTL ${answer.ttl}',
+                      style: MeridianTheme.mono(
+                        size: 10.5,
+                        color: mc.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                answer.data.isEmpty ? '-' : answer.data,
-                style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'TTL ${answer.ttl}s',
-                style: TextStyle(fontSize: 11, color: mc.inkMuted),
-              ),
-            ],
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }
 }
-
-// -----------------------------------------------------------------------------
-// 行内提示条
-// -----------------------------------------------------------------------------
 
 class _InlineNotice extends StatelessWidget {
   const _InlineNotice({
@@ -775,4 +1469,32 @@ class _InlineNotice extends StatelessWidget {
       ),
     );
   }
+}
+
+// -----------------------------------------------------------------------------
+// 枚举
+// -----------------------------------------------------------------------------
+
+enum _DnsFilter {
+  all('全部'),
+  resolved('成功'),
+  cached('缓存'),
+  failed('失败'),
+  active('连接');
+
+  const _DnsFilter(this.label);
+
+  final String label;
+}
+
+enum _DnsSortColumn {
+  time,
+  domain,
+  type,
+  status,
+  answers,
+  server,
+  rule,
+  source,
+  latency,
 }

@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/models/dns_connection_record.dart';
 import '../core/models/telemetry_snapshot.dart';
 
 /// 高频运行遥测：实时流量、会话累计、请求 / DNS 计数、内存与活动连接。
@@ -20,6 +21,10 @@ class TelemetryNotifier extends ChangeNotifier {
 
   static const int maxTrafficSamples = 60;
   static const int _maxTrackedIds = 10000;
+
+  /// DNS 记录环形上限。DNS 解析远高于连接数，但界面只需要近期样本；
+  /// 500 条足够覆盖一次排障会话，又不会无限增长。
+  static const int maxDnsRecords = 500;
 
   final List<TrafficSample> _trafficHistory = [];
   List<TrafficSample> get trafficHistory => List.unmodifiable(_trafficHistory);
@@ -67,6 +72,15 @@ class TelemetryNotifier extends ChangeNotifier {
   final LinkedHashSet<String> _seenConnectionIds = LinkedHashSet<String>();
   final LinkedHashSet<String> _seenDnsContexts = LinkedHashSet<String>();
 
+  /// DNS 解析记录：按时间正序保存，对外按「最新在前」返回。
+  /// 同一上下文 id 的多行日志合并到同一条记录，避免界面出现碎片行。
+  final List<DnsConnectionRecord> _dnsRecords = <DnsConnectionRecord>[];
+  final Map<String, int> _dnsRecordIndex = <String, int>{};
+  int _dnsEventSeq = 0;
+
+  List<DnsConnectionRecord> get dnsRecords =>
+      List.unmodifiable(_dnsRecords.reversed);
+
   void _seedZeroTraffic() {
     _trafficHistory.clear();
     final now = DateTime.now();
@@ -87,6 +101,9 @@ class TelemetryNotifier extends ChangeNotifier {
     _totalDnsQueries = 0;
     _seenConnectionIds.clear();
     _seenDnsContexts.clear();
+    _dnsRecords.clear();
+    _dnsRecordIndex.clear();
+    _dnsEventSeq = 0;
     _peakDownBps = 0;
     _peakUpBps = 0;
     _currentUpBps = 0;
@@ -187,6 +204,76 @@ class TelemetryNotifier extends ChangeNotifier {
   /// 没有上下文 id 的 DNS 日志逐条计数。
   void incrementDnsQuery() {
     _totalDnsQueries++;
+  }
+
+  /// 记录一条由内核日志解析出的 DNS 事件。
+  ///
+  /// 有上下文 id 的事件按 id 合并（一次解析的 match / exchanged /
+  /// lookup succeed 多行归一）；没有 id 的日志（应用自身或旧格式）各自
+  /// 生成独立 id，避免不同查询互相覆盖。
+  void recordDnsEvent(DnsConnectionRecord event) {
+    var record = event;
+    if (record.id.trim().isEmpty) {
+      record = record.copyWith(id: 'log-${++_dnsEventSeq}');
+    }
+    final index = _dnsRecordIndex[record.id];
+    if (index != null) {
+      final merged = _dnsRecords[index].mergeUpdate(record);
+      if (merged == _dnsRecords[index]) return;
+      _dnsRecords[index] = merged;
+      notifyListeners();
+      return;
+    }
+    _dnsRecords.add(record);
+    _dnsRecordIndex[record.id] = _dnsRecords.length - 1;
+    _trimDnsRecords();
+    notifyListeners();
+  }
+
+  /// 把 Clash API `/connections` 里的 DNS 连接并入记录列表。
+  ///
+  /// 轮询期间调用方传 `notify: false`，由同一次
+  /// [applyPollingSnapshot] 统一通知，避免每 1.2 秒重建两遍页面。
+  void syncDnsConnections(
+    List<ActiveConnection> connections, {
+    bool notify = true,
+  }) {
+    var changed = false;
+    for (final connection in connections) {
+      if (!looksLikeDnsConnection(connection)) continue;
+      final record = DnsConnectionRecord.fromActiveConnection(connection);
+      if (record.id.isEmpty) continue;
+      final index = _dnsRecordIndex[record.id];
+      if (index != null) {
+        final merged = _dnsRecords[index].mergeUpdate(record);
+        if (merged == _dnsRecords[index]) continue;
+        _dnsRecords[index] = merged;
+      } else {
+        _dnsRecords.add(record);
+        _dnsRecordIndex[record.id] = _dnsRecords.length - 1;
+      }
+      changed = true;
+    }
+    if (!changed) return;
+    _trimDnsRecords();
+    if (notify) notifyListeners();
+  }
+
+  void clearDnsRecords() {
+    if (_dnsRecords.isEmpty) return;
+    _dnsRecords.clear();
+    _dnsRecordIndex.clear();
+    notifyListeners();
+  }
+
+  void _trimDnsRecords() {
+    if (_dnsRecords.length <= maxDnsRecords) return;
+    final excess = _dnsRecords.length - maxDnsRecords;
+    _dnsRecords.removeRange(0, excess);
+    _dnsRecordIndex.clear();
+    for (var i = 0; i < _dnsRecords.length; i++) {
+      _dnsRecordIndex[_dnsRecords[i].id] = i;
+    }
   }
 
   void _trim(LinkedHashSet<String> seen) {
