@@ -193,6 +193,16 @@ func (m *Manager) startLocked(configJSON string, workDir string) error {
 		return err
 	}
 
+	// check config 不校验控制面暴露面，这里做 start 前的最后一道闸：
+	// 拒绝空 secret 与非回环监听，并收紧默认放开为 "*" 的 CORS。
+	if err := validateClashAPI(&opts); err != nil {
+		m.lastError = err.Error()
+		m.logger.AppendInternal("error", "拒绝不安全的 Clash API 配置: "+err.Error())
+		return err
+	}
+	applyClashAPIHardening(&opts)
+	m.logger.AppendInternal("info", describeClashAPI(&opts))
+
 	if opts.Log == nil {
 		opts.Log = &option.LogOptions{}
 	}
