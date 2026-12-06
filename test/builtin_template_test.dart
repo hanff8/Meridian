@@ -3,16 +3,16 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/config/app_grouper.dart';
-import 'package:merdian/core/config/builtin_template.dart';
-import 'package:merdian/core/config/config_synthesizer.dart';
-import 'package:merdian/core/config/dns_route_builder.dart';
-import 'package:merdian/core/config/node_grouper.dart';
-import 'package:merdian/core/config/outbound_graph.dart';
-import 'package:merdian/core/engine/ffi_engine.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/models/proxy_node.dart';
+import 'package:meridian/core/config/app_grouper.dart';
+import 'package:meridian/core/config/builtin_template.dart';
+import 'package:meridian/core/config/config_synthesizer.dart';
+import 'package:meridian/core/config/dns_route_builder.dart';
+import 'package:meridian/core/config/node_grouper.dart';
+import 'package:meridian/core/config/outbound_graph.dart';
+import 'package:meridian/core/engine/ffi_engine.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
 
 /// 内置模板的结构与合法性测试。
 ///
@@ -449,7 +449,7 @@ void main() {
       () async {
         final engine = FfiSingBoxEngine();
         if (!await engine.isAvailable()) return;
-        // 避开默认端口，防止与本机正在运行的 Merdian 实例冲突。
+        // 避开默认端口，防止与本机正在运行的 Meridian 实例冲突。
         const settings = AppSettings(
           mixedPort: 47890,
           clashApiPort: 49090,
@@ -520,7 +520,7 @@ void main() {
       () async {
         final engine = FfiSingBoxEngine();
         if (!await engine.isAvailable()) return;
-        // 避开默认端口，防止与本机正在运行的 Merdian 实例冲突。
+        // 避开默认端口，防止与本机正在运行的 Meridian 实例冲突。
         const settings = AppSettings(mixedPort: 47890, clashApiPort: 49090);
         // 内核启动后会 chdir 到 workDir 且 stop 后不切回，目录在本进程内
         // 无法删除；复用固定目录，交给系统临时目录清理。

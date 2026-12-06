@@ -2,11 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/config/subscribe_template.dart';
-import 'package:merdian/core/config/subscribe_template_synthesizer.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/models/proxy_node.dart';
+import 'package:meridian/core/config/subscribe_template.dart';
+import 'package:meridian/core/config/subscribe_template_synthesizer.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
 
 String _template(Map<String, dynamic> config) => jsonEncode(config);
 

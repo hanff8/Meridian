@@ -2,13 +2,13 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/config/builtin_template.dart';
-import 'package:merdian/core/config/outbound_graph.dart';
-import 'package:merdian/core/config/subscribe_template.dart';
-import 'package:merdian/core/config/subscribe_template_synthesizer.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/models/proxy_node.dart';
+import 'package:meridian/core/config/builtin_template.dart';
+import 'package:meridian/core/config/outbound_graph.dart';
+import 'package:meridian/core/config/subscribe_template.dart';
+import 'package:meridian/core/config/subscribe_template_synthesizer.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
 
 /// 出站引用图测试：内置模板与订阅模板不能出现悬空引用或策略回环。
 ///

@@ -30,7 +30,7 @@ class SubscriptionFetcher {
     final response = await _client.get(
       uri,
       headers: const {
-        'User-Agent': 'sing-box/1.14.6 Merdian/1.0',
+        'User-Agent': 'sing-box/1.14.6 Meridian/1.0',
         'Accept': 'application/json, text/plain, */*',
       },
     ).timeout(const Duration(seconds: 20));

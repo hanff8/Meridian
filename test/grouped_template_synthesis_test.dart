@@ -3,14 +3,14 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/config/outbound_graph.dart';
-import 'package:merdian/core/config/subscribe_template.dart';
-import 'package:merdian/core/engine/ffi_engine.dart';
-import 'package:merdian/core/config/subscribe_template_synthesizer.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/models/proxy_node.dart';
-import 'package:merdian/core/storage/storage_service.dart';
+import 'package:meridian/core/config/outbound_graph.dart';
+import 'package:meridian/core/config/subscribe_template.dart';
+import 'package:meridian/core/engine/ffi_engine.dart';
+import 'package:meridian/core/config/subscribe_template_synthesizer.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
+import 'package:meridian/core/storage/storage_service.dart';
 
 /// 分组增强模板在「模板与部署」页的接入测试。
 ///

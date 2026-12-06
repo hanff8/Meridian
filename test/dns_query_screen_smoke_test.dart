@@ -3,10 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/storage/storage_service.dart';
-import 'package:merdian/state/app_controller.dart';
-import 'package:merdian/ui/screens/dns_query_screen.dart';
-import 'package:merdian/ui/theme/merdian_theme.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/screens/dns_query_screen.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
 
 String _tmpDir(String name) {
   final dir = Directory('${Directory.systemTemp.path}/merdian_test_$name');
@@ -23,7 +23,7 @@ AppController _controller(String name) {
 Widget _wrap(AppController controller, {bool dark = false}) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: MerdianTheme.build(dark: dark),
+    theme: MeridianTheme.build(dark: dark),
     home: Scaffold(
       body: ListenableBuilder(
         listenable: controller,

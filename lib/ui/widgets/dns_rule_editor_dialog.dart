@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/config/dns_route_builder.dart';
-import '../theme/merdian_theme.dart';
+import '../theme/meridian_theme.dart';
 
 /// 新增 / 编辑 DNS 规则的对话框。
 ///
@@ -322,7 +322,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
           if (_active.contains(spec.key)) spec.key,
       ];
 
-  Widget _sectionTitle(MerdianColors mc, String text) {
+  Widget _sectionTitle(MeridianColors mc, String text) {
     return Text(
       text,
       style: TextStyle(
@@ -333,7 +333,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
     );
   }
 
-  Widget _buildActionPanel(MerdianColors mc) {
+  Widget _buildActionPanel(MeridianColors mc) {
     final children = <Widget>[];
     switch (_action) {
       case DnsRuleAction.route:
@@ -435,13 +435,13 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
     );
   }
 
-  TextStyle _labelStyle(MerdianColors mc) => TextStyle(
+  TextStyle _labelStyle(MeridianColors mc) => TextStyle(
         fontSize: 11.5,
         fontWeight: FontWeight.w600,
         color: mc.inkSecondary,
       );
 
-  Widget _serverSelector(MerdianColors mc, String label) {
+  Widget _serverSelector(MeridianColors mc, String label) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -474,7 +474,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
     );
   }
 
-  Widget _strategySelector(MerdianColors mc) {
+  Widget _strategySelector(MeridianColors mc) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -528,7 +528,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
   }
 
   Widget _switchRow(
-    MerdianColors mc,
+    MeridianColors mc,
     String label,
     bool value,
     ValueChanged<bool>? onChanged, {
@@ -561,7 +561,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
     );
   }
 
-  Widget _buildField(MerdianColors mc, _MatchField spec) {
+  Widget _buildField(MeridianColors mc, _MatchField spec) {
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 6, 10),
       decoration: BoxDecoration(
@@ -599,7 +599,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
     );
   }
 
-  Widget _fieldInput(MerdianColors mc, _MatchField spec) {
+  Widget _fieldInput(MeridianColors mc, _MatchField spec) {
     switch (spec.kind) {
       case _FieldKind.boolValue:
         return Row(

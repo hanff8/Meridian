@@ -3,12 +3,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/config/config_synthesizer.dart';
-import 'package:merdian/core/config/outbound_graph.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/storage/storage_service.dart';
-import 'package:merdian/state/app_controller.dart';
+import 'package:meridian/core/config/config_synthesizer.dart';
+import 'package:meridian/core/config/outbound_graph.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
 
 /// 接入点回归：「应用配置文件」的几个入口都要把配置里的 DNS / 路由
 /// 反向写回设置，否则「路由与 DNS」页展示的是一份和实际运行不一致的配置。

@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../core/models/telemetry_snapshot.dart';
-import '../theme/merdian_theme.dart';
-import 'merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import 'meridian_components.dart';
 
 class TrafficOscilloscope extends StatelessWidget {
   const TrafficOscilloscope({
@@ -81,16 +81,16 @@ class TrafficOscilloscope extends StatelessWidget {
       ),
     ];
 
-    return MerdianCard(
+    return MeridianCard(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianSectionHeader(
+          MeridianSectionHeader(
             icon: Icons.show_chart_rounded,
             iconColor: mc.accent,
             title: '实时流量',
-            badge: const MerdianPill(text: '最近 60 秒'),
+            badge: const MeridianPill(text: '最近 60 秒'),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -187,7 +187,7 @@ class _ScaleLabelPill extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: MerdianTheme.mono(size: 10, color: mc.inkMuted),
+        style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
       ),
     );
   }
@@ -284,7 +284,7 @@ class _MetricReadoutTile extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: MerdianTheme.mono(
+            style: MeridianTheme.mono(
               size: 13.5,
               weight: FontWeight.w600,
               color: accentColor ?? mc.inkPrimary,

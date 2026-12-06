@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../core/net/port_inspector.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import 'merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import 'meridian_components.dart';
 import 'port_conflict_dialog.dart';
 
 class SignalConduitCard extends StatefulWidget {
@@ -175,7 +175,7 @@ class _SignalConduitCardState extends State<SignalConduitCard>
       ],
     );
 
-    return MerdianCard(
+    return MeridianCard(
       highlighted: connected,
       highlightColor: mc.signalUp,
       backgroundGradient: backgroundGradient,
@@ -213,12 +213,12 @@ class _SignalConduitCardState extends State<SignalConduitCard>
                 ),
               ),
               const SizedBox(width: 10),
-              MerdianPill(
+              MeridianPill(
                 text: '${ctrl.engineStatus.driverName}'
                     '${version.isNotEmpty ? " · v$version" : ""}',
               ),
               const Spacer(),
-              MerdianPill(
+              MeridianPill(
                 icon: Icons.schedule_rounded,
                 text: '会话 ${_formatUptime()}',
                 fg: connected ? mc.inkPrimary : mc.inkMuted,
@@ -415,7 +415,7 @@ class _ConduitStageBoxState extends State<_ConduitStageBox> {
                 ),
                 child: Text(
                   widget.badgeText,
-                  style: MerdianTheme.mono(
+                  style: MeridianTheme.mono(
                     size: 10.5,
                     weight: FontWeight.w600,
                     color: widget.badgeColor ?? mc.inkSecondary,
@@ -432,7 +432,7 @@ class _ConduitStageBoxState extends State<_ConduitStageBox> {
                   widget.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: MerdianTheme.tabular(
+                  style: MeridianTheme.tabular(
                     size: 14.5,
                     weight: FontWeight.w700,
                     color: mc.inkPrimary,

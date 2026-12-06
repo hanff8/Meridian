@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/models/proxy_node.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import '../widgets/merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
 
 enum _NodeSortMode {
   original('默认顺序'),
@@ -89,7 +89,7 @@ class _NodesScreenState extends State<NodesScreen> {
     final groups = ctrl.displayGroups;
 
     if (groups.isEmpty) {
-      return const MerdianEmptyState(
+      return const MeridianEmptyState(
         icon: Icons.hub_outlined,
         title: '当前配置暂无可用节点组',
         subtitle: '请前往「订阅与配置」导入远程订阅或分享链接后重试',
@@ -117,10 +117,10 @@ class _NodesScreenState extends State<NodesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianPageHeader(
+          MeridianPageHeader(
             title: '策略组',
             subtitle: '按组展开查看节点与延迟，点击成员即可切换出站',
-            badge: MerdianPill(
+            badge: MeridianPill(
               text: query.isEmpty
                   ? '${groups.length} 个策略组'
                   : '${visibleGroups.length}/${groups.length} 组命中',
@@ -131,7 +131,7 @@ class _NodesScreenState extends State<NodesScreen> {
           const SizedBox(height: 12),
           Expanded(
             child: visibleGroups.isEmpty
-                ? const MerdianEmptyState(
+                ? const MeridianEmptyState(
                     icon: Icons.search_off_rounded,
                     title: '没有匹配的节点',
                     subtitle: '尝试清空搜索关键词，节点名称、协议与域名都会参与匹配',
@@ -184,7 +184,7 @@ class _NodesScreenState extends State<NodesScreen> {
     );
   }
 
-  Widget _buildToolbar(MerdianColors mc) {
+  Widget _buildToolbar(MeridianColors mc) {
     return Wrap(
       spacing: 10,
       runSpacing: 10,
@@ -324,7 +324,7 @@ class _GroupCardState extends State<_GroupCard> {
           color: mc.surface,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: _hovered ? mc.borderStrong : mc.border),
-          boxShadow: MerdianTheme.cardShadowFor(mc),
+          boxShadow: MeridianTheme.cardShadowFor(mc),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -350,7 +350,7 @@ class _GroupCardState extends State<_GroupCard> {
     );
   }
 
-  Widget _buildHeader(MerdianColors mc, ProxyGroup group, int? delay) {
+  Widget _buildHeader(MeridianColors mc, ProxyGroup group, int? delay) {
     final isSelector = group.isSelectable;
     final delayText = delay != null ? '$delay ms' : '未测速';
 
@@ -404,7 +404,7 @@ class _GroupCardState extends State<_GroupCard> {
                             key: ValueKey('group-now-${group.name}'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: MerdianTheme.mono(
+                            style: MeridianTheme.mono(
                               size: 11.5,
                               color: mc.inkSecondary,
                             ),
@@ -412,14 +412,14 @@ class _GroupCardState extends State<_GroupCard> {
                         ),
                         Text(
                           ' · ',
-                          style: MerdianTheme.mono(
+                          style: MeridianTheme.mono(
                             size: 11.5,
                             color: mc.inkMuted,
                           ),
                         ),
                         Text(
                           delayText,
-                          style: MerdianTheme.mono(
+                          style: MeridianTheme.mono(
                             size: 11.5,
                             weight: FontWeight.w600,
                             color: mc.latencyColor(delay),
@@ -443,7 +443,7 @@ class _GroupCardState extends State<_GroupCard> {
                 ),
                 child: Text(
                   group.type,
-                  style: MerdianTheme.mono(
+                  style: MeridianTheme.mono(
                     size: 10.5,
                     weight: FontWeight.w600,
                     color: mc.inkSecondary,
@@ -467,7 +467,7 @@ class _GroupCardState extends State<_GroupCard> {
     );
   }
 
-  Widget _buildMembers(MerdianColors mc) {
+  Widget _buildMembers(MeridianColors mc) {
     return LayoutBuilder(
       builder: (context, constraints) {
         // 卡片够宽时成员排两列，窄卡片单列，避免标签被挤成省略号。
@@ -496,7 +496,7 @@ class _GroupCardState extends State<_GroupCard> {
     );
   }
 
-  Widget _buildFooter(MerdianColors mc) {
+  Widget _buildFooter(MeridianColors mc) {
     final ctrl = widget.controller;
     final testing = ctrl.isBatchTesting;
     // 组名与 direct 不是可测速的真实 outbound，传进去会被内核跳过。
@@ -508,7 +508,7 @@ class _GroupCardState extends State<_GroupCard> {
       children: [
         Text(
           '共 ${widget.group.all.length} 个成员',
-          style: MerdianTheme.mono(size: 10.5, color: mc.inkMuted),
+          style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
         ),
         const Spacer(),
         Material(
@@ -666,7 +666,7 @@ class _MemberTileState extends State<_MemberTile> {
                       _subtitle(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: MerdianTheme.mono(size: 10, color: mc.inkMuted),
+                      style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
                     ),
                   ],
                 ),
@@ -710,7 +710,7 @@ class _MemberTileState extends State<_MemberTile> {
                           )
                         : Text(
                             delay != null ? '$delay ms' : '测速',
-                            style: MerdianTheme.mono(
+                            style: MeridianTheme.mono(
                               size: 10,
                               weight: FontWeight.w600,
                               color: mc.latencyColor(delay),

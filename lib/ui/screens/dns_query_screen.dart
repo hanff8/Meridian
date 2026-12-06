@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../../core/models/dns_query_result.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import '../widgets/merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
 
 /// DNS 查询页。
 ///
@@ -102,10 +102,10 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianPageHeader(
+          MeridianPageHeader(
             title: 'DNS 查询',
             subtitle: '通过当前内核的 Clash API 发起 DNS 解析，支持多种记录类型',
-            badge: ctrl.isQueryingDns ? const MerdianPill(text: '查询中') : null,
+            badge: ctrl.isQueryingDns ? const MeridianPill(text: '查询中') : null,
             actions: [
               if (hasResult || hasError)
                 OutlinedButton.icon(
@@ -223,11 +223,11 @@ class _QueryCard extends StatelessWidget {
       label: Text(isQuerying ? '查询中' : '查询'),
     );
 
-    return MerdianCard(
+    return MeridianCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const MerdianSectionHeader(title: '查询条件', icon: Icons.tune_rounded),
+          const MeridianSectionHeader(title: '查询条件', icon: Icons.tune_rounded),
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -286,7 +286,7 @@ class _ResultArea extends StatelessWidget {
     final error = controller.dnsQueryError;
 
     if (controller.isQueryingDns) {
-      return MerdianCard(
+      return MeridianCard(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 30),
           child: Row(
@@ -312,13 +312,13 @@ class _ResultArea extends StatelessWidget {
     }
 
     if (error != null) {
-      return MerdianCard(
+      return MeridianCard(
         highlighted: true,
         highlightColor: mc.danger,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MerdianSectionHeader(
+            MeridianSectionHeader(
               title: '查询失败',
               icon: Icons.error_outline_rounded,
               iconColor: mc.danger,
@@ -335,8 +335,8 @@ class _ResultArea extends StatelessWidget {
     }
 
     if (result == null) {
-      return const MerdianCard(
-        child: MerdianEmptyState(
+      return const MeridianCard(
+        child: MeridianEmptyState(
           icon: Icons.dns_outlined,
           title: '输入域名开始查询',
           subtitle: '选择记录类型后点击「查询」，解析结果会显示在这里',
@@ -355,8 +355,8 @@ class _ResultArea extends StatelessWidget {
         _ResultSummary(result: result),
         const SizedBox(height: 12),
         if (!hasRecords)
-          const MerdianCard(
-            child: MerdianEmptyState(
+          const MeridianCard(
+            child: MeridianEmptyState(
               icon: Icons.inbox_outlined,
               title: '无解析记录',
               subtitle: '该域名在当前记录类型下没有返回任何记录',
@@ -407,26 +407,26 @@ class _ResultSummary extends StatelessWidget {
       if (result.questionType.isNotEmpty) result.questionType,
     ].join(' ');
 
-    return MerdianCard(
+    return MeridianCard(
       child: Wrap(
         spacing: 8,
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           _StatusBadge(status: result.status),
-          MerdianPill(
+          MeridianPill(
             icon: Icons.help_outline_rounded,
             text: question.isEmpty ? '问题 -' : '问题 $question',
           ),
-          MerdianPill(
+          MeridianPill(
             icon: Icons.dns_outlined,
             text: result.server.isEmpty ? '服务器 -' : '服务器 ${result.server}',
           ),
-          MerdianPill(text: '答案 ${result.answers.length} 条'),
+          MeridianPill(text: '答案 ${result.answers.length} 条'),
           if (result.authority.isNotEmpty)
-            MerdianPill(text: '授权 ${result.authority.length} 条'),
+            MeridianPill(text: '授权 ${result.authority.length} 条'),
           if (result.additional.isNotEmpty)
-            MerdianPill(text: '附加 ${result.additional.length} 条'),
+            MeridianPill(text: '附加 ${result.additional.length} 条'),
         ],
       ),
     );
@@ -439,7 +439,7 @@ class _StatusBadge extends StatelessWidget {
 
   final String status;
 
-  Color _tone(MerdianColors mc) {
+  Color _tone(MeridianColors mc) {
     final s = status.toUpperCase();
     if (s == 'NOERROR') return mc.signalUp;
     if (s == 'NXDOMAIN') return mc.warning;
@@ -470,7 +470,7 @@ class _StatusBadge extends StatelessWidget {
           Text(
             status.isEmpty ? 'UNKNOWN' : status,
             maxLines: 1,
-            style: MerdianTheme.mono(
+            style: MeridianTheme.mono(
               size: 11,
               weight: FontWeight.w700,
               color: tone,
@@ -502,11 +502,11 @@ class _AnswerTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return MerdianCard(
+    return MeridianCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianSectionHeader(
+          MeridianSectionHeader(
             title: title,
             icon: icon,
             trailing: Text(
@@ -606,7 +606,7 @@ class _WideRow extends StatelessWidget {
             children: [
               SizedBox(
                 width: 72,
-                child: MerdianPill(
+                child: MeridianPill(
                   text: answer.type.isEmpty ? '-' : answer.type,
                 ),
               ),
@@ -626,7 +626,7 @@ class _WideRow extends StatelessWidget {
                 child: Text(
                   '${answer.ttl}',
                   textAlign: TextAlign.right,
-                  style: MerdianTheme.tabular(size: 12, color: mc.inkSecondary),
+                  style: MeridianTheme.tabular(size: 12, color: mc.inkSecondary),
                 ),
               ),
               const SizedBox(width: 10),
@@ -636,7 +636,7 @@ class _WideRow extends StatelessWidget {
                   answer.data.isEmpty ? '-' : answer.data,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: MerdianTheme.mono(size: 12, color: mc.inkPrimary),
+                  style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
                 ),
               ),
               const SizedBox(width: 6),
@@ -695,7 +695,7 @@ class _NarrowCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  MerdianPill(text: answer.type.isEmpty ? '-' : answer.type),
+                  MeridianPill(text: answer.type.isEmpty ? '-' : answer.type),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -716,7 +716,7 @@ class _NarrowCard extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 answer.data.isEmpty ? '-' : answer.data,
-                style: MerdianTheme.mono(size: 12, color: mc.inkPrimary),
+                style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
               ),
               const SizedBox(height: 4),
               Text(

@@ -39,7 +39,7 @@ class TemplateFetchException implements Exception {
 ///
 /// 兼容三种输入格式：
 ///  (a) 纯 sing-box 配置对象（根即为配置）；
-///  (b) Merdian 模板对象 {name, description, configJson}；
+///  (b) Meridian 模板对象 {name, description, configJson}；
 ///  (c) Sub-Store 导出格式（根对象含 configJson）。
 ///
 /// 注意：为避免泄露敏感信息，本类不记录任何 URL 或拉取内容到日志。
@@ -81,7 +81,7 @@ class TemplateFetcher {
       request.followRedirects = true;
       request.maxRedirects = 5;
       request.headers.set(
-          HttpHeaders.userAgentHeader, 'Merdian/1.0 TemplateFetcher');
+          HttpHeaders.userAgentHeader, 'Meridian/1.0 TemplateFetcher');
       request.headers.set(
           HttpHeaders.acceptHeader, 'application/json, text/plain, */*');
 
@@ -158,7 +158,7 @@ class TemplateFetcher {
     final fallbackName = _readString(map['name']);
     final fallbackDesc = _readString(map['description']);
 
-    // (b)/(c)：根对象含 configJson —— Merdian 模板对象或 Sub-Store 导出。
+    // (b)/(c)：根对象含 configJson —— Meridian 模板对象或 Sub-Store 导出。
     if (rawConfig is String) {
       final cfg = rawConfig.trim();
       if (cfg.isEmpty) {

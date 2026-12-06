@@ -221,7 +221,7 @@ class AppController extends ChangeNotifier {
   void reportStorageWarning(String detail) {
     _startupWarning =
         '无法写入应用数据目录，设置与订阅的改动不会被保存：$detail\n'
-        '请检查杀毒软件或系统策略是否拦截了 Merdian 对数据目录的写入。';
+        '请检查杀毒软件或系统策略是否拦截了 Meridian 对数据目录的写入。';
     _pushAppLog('error', '数据目录写入失败: $detail');
     notifyListeners();
   }
@@ -645,7 +645,7 @@ class AppController extends ChangeNotifier {
 
     _pushAppLog(
       'info',
-      'Merdian 控制台已就绪 · 驱动: ${engine.driverLabel}'
+      'Meridian 控制台已就绪 · 驱动: ${engine.driverLabel}'
           '${version.isNotEmpty ? " (sing-box $version)" : ""}',
     );
 

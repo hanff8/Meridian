@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/deploy/openwrt_deployer.dart';
-import 'package:merdian/core/models/deploy_settings.dart';
+import 'package:meridian/core/deploy/openwrt_deployer.dart';
+import 'package:meridian/core/models/deploy_settings.dart';
 
 class _FakeCall {
   const _FakeCall(

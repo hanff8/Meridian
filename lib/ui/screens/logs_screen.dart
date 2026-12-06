@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import '../widgets/merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
 
 // 行内栅格常量：时间戳 / 级别 / 来源列宽与间距统一，保证纵向对齐轴一致。
 const double _kColGap = 10;
@@ -26,7 +26,7 @@ class _LogsScreenState extends State<LogsScreen> {
   String _keyword = '';
   final DateFormat _timeFmt = DateFormat('HH:mm:ss');
 
-  Color _colorForLevel(String level, MerdianColors mc) {
+  Color _colorForLevel(String level, MeridianColors mc) {
     final l = level.toLowerCase();
     if (l.contains('err') || l.contains('fatal') || l.contains('panic')) {
       return mc.danger;
@@ -36,7 +36,7 @@ class _LogsScreenState extends State<LogsScreen> {
     return mc.signalUp;
   }
 
-  Color _bgForLevel(String level, MerdianColors mc) {
+  Color _bgForLevel(String level, MeridianColors mc) {
     final l = level.toLowerCase();
     if (l.contains('err') || l.contains('fatal') || l.contains('panic')) {
       return mc.dangerSoft;
@@ -77,10 +77,10 @@ class _LogsScreenState extends State<LogsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianPageHeader(
+          MeridianPageHeader(
             title: '内核日志',
             subtitle: '实时接收 sing-box 内核运行事件、连接告警与调度日志',
-            badge: MerdianPill(text: '${entries.length} 条记录'),
+            badge: MeridianPill(text: '${entries.length} 条记录'),
             actions: [
               _HeaderAction(
                 icon: Icons.copy_rounded,
@@ -114,12 +114,12 @@ class _LogsScreenState extends State<LogsScreen> {
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: MerdianCard(
+            child: MeridianCard(
               radius: 12,
               padding: const EdgeInsets.all(16),
               backgroundColor: mc.surfaceRecessed,
               child: entries.isEmpty
-                  ? const MerdianEmptyState(
+                  ? const MeridianEmptyState(
                       icon: Icons.terminal_rounded,
                       title: '暂无匹配的内核日志记录',
                       subtitle: '调整搜索关键字或等待核心输出新日志',
@@ -299,7 +299,7 @@ class _LogLineState extends State<_LogLine> {
               width: _kTimeWidth,
               child: Text(
                 widget.time,
-                style: MerdianTheme.mono(
+                style: MeridianTheme.mono(
                   size: 10.5,
                   weight: FontWeight.w400,
                   color: mc.inkMuted.withValues(alpha: 0.85),
@@ -324,7 +324,7 @@ class _LogLineState extends State<_LogLine> {
                   child: Text(
                     widget.level,
                     maxLines: 1,
-                    style: MerdianTheme.mono(
+                    style: MeridianTheme.mono(
                       size: 10.5,
                       weight: FontWeight.w700,
                       color: widget.levelColor,
@@ -338,7 +338,7 @@ class _LogLineState extends State<_LogLine> {
             Expanded(
               child: SelectableText(
                 widget.message,
-                style: MerdianTheme.mono(
+                style: MeridianTheme.mono(
                   size: 13,
                   weight: FontWeight.w400,
                   color: mc.inkPrimary,
@@ -355,7 +355,7 @@ class _LogLineState extends State<_LogLine> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.right,
-                  style: MerdianTheme.mono(
+                  style: MeridianTheme.mono(
                     size: 10.5,
                     color: mc.inkMuted,
                     height: 1.45,

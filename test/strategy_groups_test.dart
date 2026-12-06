@@ -3,12 +3,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/config/strategy_groups.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/models/proxy_node.dart';
-import 'package:merdian/core/storage/storage_service.dart';
-import 'package:merdian/state/app_controller.dart';
+import 'package:meridian/core/config/strategy_groups.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
 
 /// 构建一个不触碰真实内核的 AppController：注入临时目录，外部进程驱动
 /// 在没有核心二进制时 `getCoreVersion` 直接返回空串。

@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/storage/storage_service.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/storage/storage_service.dart';
 
 void main() {
   test('数据目录不可写时不抛异常，只记录 lastWriteError', () async {

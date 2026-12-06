@@ -3,17 +3,17 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/config/builtin_template.dart';
-import 'package:merdian/core/config/config_policy.dart';
-import 'package:merdian/core/config/config_synthesizer.dart';
-import 'package:merdian/core/config/dns_route_builder.dart';
-import 'package:merdian/core/config/outbound_graph.dart';
-import 'package:merdian/core/config/subscribe_template.dart';
-import 'package:merdian/core/engine/ffi_engine.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/dns_route_options.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/models/proxy_node.dart';
+import 'package:meridian/core/config/builtin_template.dart';
+import 'package:meridian/core/config/config_policy.dart';
+import 'package:meridian/core/config/config_synthesizer.dart';
+import 'package:meridian/core/config/dns_route_builder.dart';
+import 'package:meridian/core/config/outbound_graph.dart';
+import 'package:meridian/core/config/subscribe_template.dart';
+import 'package:meridian/core/engine/ffi_engine.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/dns_route_options.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
 
 /// 任务 4：配置单一真源与设置全覆盖。
 ///
@@ -1136,7 +1136,7 @@ void main() {
 
   group('混合模式 / DNS 关闭 / geosite-geoip 的真实内核回归', () {
     // 固定目录：Go 内核 start 会 chdir 到 workDir 且 stop 后不切回，
-    // 目录在本进程内删不掉，只能复用。端口避开本机正在运行的 Merdian。
+    // 目录在本进程内删不掉，只能复用。端口避开本机正在运行的 Meridian。
     const workDirPath = 'test/tmp_core_fix_start';
     const mixedPort = 47894;
     const clashApiPort = 49094;

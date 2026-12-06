@@ -24,7 +24,7 @@ enum SubStoreStatus {
 
 /// Sub-Store Node 后端的托管服务。
 ///
-/// Merdian 不内嵌 Node 运行时本体，而是托管一个随包/外部提供的 Sub-Store
+/// Meridian 不内嵌 Node 运行时本体，而是托管一个随包/外部提供的 Sub-Store
 /// 服务（官方 substore 包通过 node substore.js 或单文件产物启动）。
 /// 该类负责：
 ///   * 定位可执行的 Node（或 Sub-Store 自带的可执行产物）；

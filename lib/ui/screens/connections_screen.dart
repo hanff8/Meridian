@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../../core/models/telemetry_snapshot.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import '../widgets/merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
 
 // 列宽 / 间距常量：表头与数据行共用，保证左右对齐轴精确重合。
 const double _kProtoWidth = 40;
@@ -106,10 +106,10 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianPageHeader(
+          MeridianPageHeader(
             title: '活动会话追踪',
             subtitle: '实时监视通过 Clash API 捕获的 TCP / UDP 连接与规则命中链路',
-            badge: MerdianPill(text: '活动 ${filtered.length} / 总计 ${all.length}'),
+            badge: MeridianPill(text: '活动 ${filtered.length} / 总计 ${all.length}'),
           ),
           const SizedBox(height: 14),
           _ConnectionsToolbar(
@@ -120,17 +120,17 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: MerdianCard(
+            child: MeridianCard(
               radius: 12,
               padding: const EdgeInsets.all(16),
               child: !ctrl.isConnected
-                  ? const MerdianEmptyState(
+                  ? const MeridianEmptyState(
                       icon: Icons.swap_horiz_rounded,
                       title: '隧道尚未启动',
                       subtitle: '启动隧道后将通过 Clash API 实时展示活动连接与规则命中链路',
                     )
                   : filtered.isEmpty
-                      ? const MerdianEmptyState(
+                      ? const MeridianEmptyState(
                           icon: Icons.link_off_rounded,
                           title: '当前暂无活动连接',
                           subtitle: '网络请求发出后，实时会话将显示在此处',
@@ -549,7 +549,7 @@ class _ConnectionRowState extends State<_ConnectionRow> {
                     child: Text(
                       item.network,
                       textAlign: TextAlign.center,
-                      style: MerdianTheme.mono(
+                      style: MeridianTheme.mono(
                         size: 10.5,
                         weight: FontWeight.w700,
                         color: badgeFg,
@@ -570,7 +570,7 @@ class _ConnectionRowState extends State<_ConnectionRow> {
                       item.destination,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: MerdianTheme.mono(
+                      style: MeridianTheme.mono(
                         size: 13,
                         weight: FontWeight.w600,
                         color: mc.inkPrimary,
@@ -630,7 +630,7 @@ class _ConnectionRowState extends State<_ConnectionRow> {
                           ],
                         ),
                         maxLines: 1,
-                        style: MerdianTheme.mono(
+                        style: MeridianTheme.mono(
                           size: 11.5,
                           weight: FontWeight.w600,
                           color: mc.inkPrimary,
@@ -660,7 +660,7 @@ class _ConnectionRowState extends State<_ConnectionRow> {
                           ],
                         ),
                         maxLines: 1,
-                        style: MerdianTheme.mono(
+                        style: MeridianTheme.mono(
                           size: 10,
                           weight: FontWeight.w500,
                           color: mc.inkMuted,
@@ -674,7 +674,7 @@ class _ConnectionRowState extends State<_ConnectionRow> {
                       child: Text(
                         widget.ageText,
                         maxLines: 1,
-                        style: MerdianTheme.mono(
+                        style: MeridianTheme.mono(
                           size: 10.5,
                           color: mc.inkMuted,
                           height: 1.2,
@@ -755,7 +755,7 @@ class _DetailField extends StatelessWidget {
                     Expanded(
                       child: Text(
                         value,
-                        style: MerdianTheme.mono(
+                        style: MeridianTheme.mono(
                           size: 12,
                           color: mc.inkPrimary,
                           height: 1.35,

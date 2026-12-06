@@ -3,8 +3,8 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../core/models/telemetry_snapshot.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import '../widgets/merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
 
 /// 沉浸式桌面标题栏：承载品牌标识、核心状态与主题切换以及原生窗口控制按钮。
 class AppTitleBar extends StatelessWidget {
@@ -50,7 +50,7 @@ class AppTitleBar extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  const MerdianBrandMark(size: 22),
+                  const MeridianBrandMark(size: 22),
                   const SizedBox(width: 9),
                   Text(
                     title,
@@ -74,7 +74,7 @@ class AppTitleBar extends StatelessWidget {
                     ),
                     child: Text(
                       'sing-box',
-                      style: MerdianTheme.mono(
+                      style: MeridianTheme.mono(
                         size: 10,
                         weight: FontWeight.w600,
                         color: mc.inkMuted,
@@ -130,7 +130,7 @@ class AppTitleBar extends StatelessWidget {
                         const SizedBox(width: 6),
                         Text(
                           '${state.label} · :${ctrl.settings.mixedPort}',
-                          style: MerdianTheme.mono(
+                          style: MeridianTheme.mono(
                             size: 10.5,
                             weight: FontWeight.w600,
                             color: connected ? mc.signalUp : mc.inkSecondary,

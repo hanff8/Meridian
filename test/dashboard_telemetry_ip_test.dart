@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/models/telemetry_snapshot.dart';
-import 'package:merdian/core/net/outbound_ip_detector.dart';
-import 'package:merdian/core/storage/storage_service.dart';
-import 'package:merdian/state/app_controller.dart';
-import 'package:merdian/ui/screens/dashboard_screen.dart';
-import 'package:merdian/ui/theme/merdian_theme.dart';
+import 'package:meridian/core/models/telemetry_snapshot.dart';
+import 'package:meridian/core/net/outbound_ip_detector.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/screens/dashboard_screen.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
 
 String _tmpDir(String name) {
   final dir = Directory('${Directory.systemTemp.path}/merdian_test_$name');
@@ -49,7 +49,7 @@ OutboundIpDetector _fakeDetector({
 Widget _wrap(AppController controller, {bool dark = false}) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: MerdianTheme.build(dark: dark),
+    theme: MeridianTheme.build(dark: dark),
     home: Scaffold(
       body: ListenableBuilder(
         listenable: controller,
@@ -387,7 +387,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: MerdianTheme.build(dark: false),
+          theme: MeridianTheme.build(dark: false),
           home: Scaffold(
             body: ListenableBuilder(
               listenable: controller,

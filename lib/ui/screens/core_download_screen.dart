@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/engine/core_download_service.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import '../widgets/merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
 
 /// 核心下载页。
 ///
@@ -182,7 +182,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianPageHeader(
+          MeridianPageHeader(
             title: '核心管理',
             subtitle: '单独下载与更新 sing-box 核心，不依赖系统安装或 PATH 探测',
             badge: _statusBadge(mc),
@@ -254,35 +254,35 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
     );
   }
 
-  Widget? _statusBadge(MerdianColors mc) {
+  Widget? _statusBadge(MeridianColors mc) {
     if (_downloading) {
-      return MerdianPill(
+      return MeridianPill(
         text: '下载中',
         fg: mc.accent,
         bg: mc.accentSoft,
       );
     }
     if (_installed == null) {
-      return MerdianPill(
+      return MeridianPill(
         text: '未安装',
         fg: mc.inkMuted,
         dotColor: mc.inkMuted,
       );
     }
     return switch (_updateStatus) {
-      CoreUpdateStatus.upToDate => MerdianPill(
+      CoreUpdateStatus.upToDate => MeridianPill(
           text: '已是最新',
           fg: mc.signalUp,
           bg: mc.signalUpSoft,
           dotColor: mc.signalUp,
         ),
-      CoreUpdateStatus.updateAvailable => MerdianPill(
+      CoreUpdateStatus.updateAvailable => MeridianPill(
           text: '有新版本',
           fg: mc.warning,
           bg: mc.warningSoft,
           dotColor: mc.warning,
         ),
-      CoreUpdateStatus.unknown => MerdianPill(
+      CoreUpdateStatus.unknown => MeridianPill(
           text: '已安装',
           fg: mc.inkSecondary,
           dotColor: mc.inkSecondary,
@@ -384,7 +384,7 @@ class _InstalledCard extends StatelessWidget {
     final mc = context.mc;
     final hasCore = installed != null;
 
-    return MerdianCard(
+    return MeridianCard(
       radius: 12,
       padding: const EdgeInsets.all(16),
       highlighted: hasCore && status == CoreUpdateStatus.updateAvailable,
@@ -392,7 +392,7 @@ class _InstalledCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianSectionHeader(
+          MeridianSectionHeader(
             icon: Icons.memory_rounded,
             iconColor: mc.accent,
             title: '本地核心',
@@ -448,14 +448,14 @@ class _InstalledCard extends StatelessWidget {
                       installed!.version.isEmpty
                           ? '未知版本'
                           : 'v${installed!.version}',
-                      style: MerdianTheme.mono(
+                      style: MeridianTheme.mono(
                         size: 17,
                         weight: FontWeight.w600,
                         color: mc.inkPrimary,
                       ),
                     ),
                     const SizedBox(width: 10),
-                    MerdianPill(
+                    MeridianPill(
                       text: _formatSize(installed!.sizeBytes),
                       fg: mc.inkSecondary,
                     ),
@@ -465,7 +465,7 @@ class _InstalledCard extends StatelessWidget {
                 Text(
                   installed!.path,
                   maxLines: 2,
-                  style: MerdianTheme.mono(
+                  style: MeridianTheme.mono(
                     size: 11,
                     color: mc.inkMuted,
                   ),
@@ -536,7 +536,7 @@ class _ChannelCard extends StatelessWidget {
     final tint = isAlpha ? mc.warning : mc.accent;
     final rel = release;
 
-    return MerdianCard(
+    return MeridianCard(
       radius: 12,
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -568,7 +568,7 @@ class _ChannelCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              MerdianPill(
+              MeridianPill(
                 text: channel.description,
                 fg: mc.inkMuted,
                 mono: false,
@@ -588,7 +588,7 @@ class _ChannelCard extends StatelessWidget {
               children: [
                 Text(
                   rel.tag,
-                  style: MerdianTheme.mono(
+                  style: MeridianTheme.mono(
                     size: 15,
                     weight: FontWeight.w600,
                     color: mc.inkPrimary,
@@ -604,7 +604,7 @@ class _ChannelCard extends StatelessWidget {
                 if (installedVersion.isNotEmpty &&
                     downloader.compareVersion(installedVersion, rel) ==
                         CoreUpdateStatus.upToDate)
-                  MerdianPill(
+                  MeridianPill(
                     text: '当前版本',
                     fg: mc.signalUp,
                     bg: mc.signalUpSoft,
@@ -625,7 +625,7 @@ class _ChannelCard extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 progress!.label,
-                style: MerdianTheme.mono(size: 11, color: mc.inkMuted),
+                style: MeridianTheme.mono(size: 11, color: mc.inkMuted),
               ),
               const SizedBox(height: 10),
             ],
@@ -683,13 +683,13 @@ class _SourceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return MerdianCard(
+    return MeridianCard(
       radius: 12,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianSectionHeader(
+          MeridianSectionHeader(
             icon: Icons.link_rounded,
             iconColor: mc.accent,
             title: '核心来源',
@@ -710,7 +710,7 @@ class _SourceCard extends StatelessWidget {
               Expanded(
                 child: TextField(
                   controller: controller,
-                  style: MerdianTheme.mono(size: 12.5),
+                  style: MeridianTheme.mono(size: 12.5),
                   decoration: const InputDecoration(
                     hintText: 'SagerNet/sing-box',
                     isDense: true,

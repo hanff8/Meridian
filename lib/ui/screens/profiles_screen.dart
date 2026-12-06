@@ -5,9 +5,9 @@ import 'package:intl/intl.dart';
 import '../../core/models/profile_entry.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
+import '../theme/meridian_theme.dart';
 import '../widgets/json_code_viewer.dart';
-import '../widgets/merdian_components.dart';
+import '../widgets/meridian_components.dart';
 
 class ProfilesScreen extends StatefulWidget {
   const ProfilesScreen({super.key, required this.controller});
@@ -199,7 +199,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                   TextField(
                     controller: contentCtrl,
                     maxLines: 9,
-                    style: MerdianTheme.mono(size: 12, color: mc.inkPrimary),
+                    style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
                     decoration: const InputDecoration(
                       alignLabelWithHint: true,
                       labelText: '每行一条分享链接 (vless://, hy2://, vmess://, ss://, trojan://) 或完整 JSON',
@@ -317,7 +317,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                     TextField(
                       controller: editorCtrl,
                       maxLines: 16,
-                      style: MerdianTheme.mono(
+                      style: MeridianTheme.mono(
                         size: 11.8,
                         color: mc.inkPrimary,
                       ),
@@ -396,10 +396,10 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianPageHeader(
+          MeridianPageHeader(
             title: '订阅与配置文件管理',
             subtitle: '支持远程机场订阅、多协议分享链接自动合成与 sing-box v1.14 原生 JSON 托管',
-            badge: MerdianPill(text: '${profiles.length} 个配置'),
+            badge: MeridianPill(text: '${profiles.length} 个配置'),
             actions: [
               _HeaderActionButton(
                 icon: Icons.code_rounded,
@@ -564,7 +564,7 @@ class _ProfileCard extends StatelessWidget {
     final mc = context.mc;
     final quota = entry.quota;
 
-    return MerdianCard(
+    return MeridianCard(
       highlighted: isActive,
       highlightColor: mc.accent,
       radius: 12,
@@ -604,7 +604,7 @@ class _ProfileCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              MerdianPill(
+              MeridianPill(
                 text: isActive
                     ? '当前启用 · ${entry.kind.label}'
                     : entry.kind.label,
@@ -622,20 +622,20 @@ class _ProfileCard extends StatelessWidget {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              MerdianPill(
+              MeridianPill(
                 icon: Icons.hub_outlined,
                 text: '节点 ${entry.nodes.length}',
               ),
               Text(
                 '更新时间: $updatedLabel',
-                style: MerdianTheme.mono(size: 11.5, color: mc.inkMuted),
+                style: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
               ),
               if (entry.subscriptionUrl.isNotEmpty)
                 Text(
                   entry.subscriptionUrl,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: MerdianTheme.mono(size: 11.5, color: mc.inkMuted),
+                  style: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
                 ),
             ],
           ),
@@ -650,14 +650,14 @@ class _ProfileCard extends StatelessWidget {
                     '已用 ${formatBytes(quota.usedBytes)} / 总计 ${formatBytes(quota.totalBytes)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: MerdianTheme.mono(
+                    style: MeridianTheme.mono(
                       size: 11.5,
                       color: mc.inkSecondary,
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                MerdianPill(
+                MeridianPill(
                   text: '${(quota.usageRatio * 100).toStringAsFixed(0)}%',
                   fg: quota.usageRatio > 0.85 ? mc.warning : mc.accent,
                   bg: quota.usageRatio > 0.85 ? mc.warningSoft : mc.accentSoft,
@@ -672,7 +672,7 @@ class _ProfileCard extends StatelessWidget {
                   const SizedBox(width: 4),
                   Text(
                     '到期 ${DateFormat('yyyy-MM-dd').format(quota.expireDate!)}',
-                    style: MerdianTheme.mono(size: 11.5, color: mc.inkMuted),
+                    style: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
                   ),
                 ],
               ],
@@ -692,7 +692,7 @@ class _ProfileCard extends StatelessWidget {
                   filled: true,
                 )
               else
-                MerdianPill(
+                MeridianPill(
                   icon: Icons.check_circle_outline_rounded,
                   text: '已绑定到当前隧道',
                   fg: mc.signalUp,

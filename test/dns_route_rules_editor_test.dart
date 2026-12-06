@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/config/dns_route_builder.dart';
-import 'package:merdian/ui/theme/merdian_theme.dart';
-import 'package:merdian/ui/widgets/dns_rule_editor_dialog.dart';
-import 'package:merdian/ui/widgets/route_rule_editor_dialog.dart';
+import 'package:meridian/core/config/dns_route_builder.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
+import 'package:meridian/ui/widgets/dns_rule_editor_dialog.dart';
+import 'package:meridian/ui/widgets/route_rule_editor_dialog.dart';
 
 void main() {
   group('RouteRuleAction / DnsRuleAction 官方英文枚举', () {
@@ -623,7 +623,7 @@ Widget _dialogHost<T>({
 }) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: MerdianTheme.build(dark: false),
+    theme: MeridianTheme.build(dark: false),
     home: Builder(
       builder: (context) => Scaffold(
         body: Center(

@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/engine/core_download_service.dart';
-import 'package:merdian/core/engine/subprocess_engine.dart';
-import 'package:merdian/core/models/app_settings.dart';
+import 'package:meridian/core/engine/core_download_service.dart';
+import 'package:meridian/core/engine/subprocess_engine.dart';
+import 'package:meridian/core/models/app_settings.dart';
 
 /// 核心管理相关的纯逻辑测试。
 ///

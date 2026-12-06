@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/storage/storage_service.dart';
-import 'package:merdian/state/app_controller.dart';
-import 'package:merdian/ui/shell/merdian_shell.dart';
-import 'package:merdian/ui/theme/merdian_theme.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/shell/meridian_shell.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
 
 void main() {
   testWidgets('render dashboard golden', (WidgetTester tester) async {
@@ -23,8 +23,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: MerdianTheme.build(dark: false),
-        home: MerdianShell(controller: controller),
+        theme: MeridianTheme.build(dark: false),
+        home: MeridianShell(controller: controller),
       ),
     );
     await tester.pumpAndSettle();
@@ -51,8 +51,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: MerdianTheme.build(dark: true),
-        home: MerdianShell(controller: controller),
+        theme: MeridianTheme.build(dark: true),
+        home: MeridianShell(controller: controller),
       ),
     );
     await tester.pumpAndSettle();

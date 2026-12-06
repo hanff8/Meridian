@@ -7,8 +7,8 @@ import 'package:webview_windows/webview_windows.dart';
 
 import '../../core/substore/substore_service.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import '../widgets/merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
 import '../widgets/port_conflict_dialog.dart';
 
 /// Sub-Store 内嵌控制台界面。
@@ -317,13 +317,13 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
   }
 
   /// 单行紧凑工具条：页面标题 + 运行状态胶囊 + 视图切换 + 服务控制按钮。
-  Widget _buildTopBar(MerdianColors mc) {
+  Widget _buildTopBar(MeridianColors mc) {
     final running = _status == SubStoreStatus.running;
     final starting = _status == SubStoreStatus.starting;
     final hasIssue = _status == SubStoreStatus.unhealthy ||
         _status == SubStoreStatus.unavailable;
 
-    return MerdianPageHeader(
+    return MeridianPageHeader(
       title: 'Sub-Store',
       badge: _StatusBadge(
         status: _status,
@@ -430,13 +430,13 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
   }
 
   /// Tab 0：全画布 Sub-Store 前端界面。
-  Widget _buildMainPanel(MerdianColors mc) {
+  Widget _buildMainPanel(MeridianColors mc) {
     if (_status == SubStoreStatus.unavailable ||
         _status == SubStoreStatus.stopped) {
       return _buildEmptyState(mc);
     }
     if (_status == SubStoreStatus.starting) {
-      return MerdianCard(
+      return MeridianCard(
         radius: 12,
         padding: EdgeInsets.zero,
         child: Center(
@@ -459,10 +459,10 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
       );
     }
     if (_status == SubStoreStatus.unhealthy) {
-      return MerdianCard(
+      return MeridianCard(
         radius: 12,
         padding: EdgeInsets.zero,
-        child: MerdianEmptyState(
+        child: MeridianEmptyState(
           icon: Icons.warning_amber_rounded,
           tone: mc.warning,
           title: '服务已启动但健康检查失败',
@@ -491,10 +491,10 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
     return _buildWebviewPanel(mc);
   }
 
-  Widget _buildWebviewPanel(MerdianColors mc) {
+  Widget _buildWebviewPanel(MeridianColors mc) {
     Widget child;
     if (_webviewError != null) {
-      child = MerdianEmptyState(
+      child = MeridianEmptyState(
         icon: Icons.error_outline_rounded,
         tone: mc.danger,
         title: '无法加载内嵌页面',
@@ -551,7 +551,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
         color: mc.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: mc.border),
-        boxShadow: MerdianTheme.cardShadowFor(mc),
+        boxShadow: MeridianTheme.cardShadowFor(mc),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(11),
@@ -560,12 +560,12 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
     );
   }
 
-  Widget _buildEmptyState(MerdianColors mc) {
+  Widget _buildEmptyState(MeridianColors mc) {
     final unavailable = _status == SubStoreStatus.unavailable;
-    return MerdianCard(
+    return MeridianCard(
       radius: 12,
       padding: EdgeInsets.zero,
-      child: MerdianEmptyState(
+      child: MeridianEmptyState(
         icon: unavailable
             ? Icons.report_gmailerrorred_rounded
             : Icons.dns_outlined,
@@ -597,7 +597,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
   }
 
   /// Tab 1：独立的服务控制与全高进程日志页。
-  Widget _buildServiceAndLogsView(MerdianColors mc) {
+  Widget _buildServiceAndLogsView(MeridianColors mc) {
     final running = _status == SubStoreStatus.running;
     final starting = _status == SubStoreStatus.starting;
     final s = widget.controller.settings;
@@ -605,13 +605,13 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MerdianCard(
+        MeridianCard(
           radius: 12,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              MerdianSectionHeader(
+              MeridianSectionHeader(
                 icon: Icons.dns_outlined,
                 iconColor: running ? mc.signalUp : mc.accent,
                 title: '本地托管服务',
@@ -689,8 +689,8 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
     );
   }
 
-  Widget _buildLogConsole(MerdianColors mc) {
-    return MerdianCard(
+  Widget _buildLogConsole(MeridianColors mc) {
+    return MeridianCard(
       radius: 12,
       padding: EdgeInsets.zero,
       child: Column(
@@ -711,7 +711,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                MerdianPill(text: '${_logs.length} 行'),
+                MeridianPill(text: '${_logs.length} 行'),
                 const Spacer(),
                 TextButton.icon(
                   onPressed: _logs.isEmpty ? null : _copyLogs,
@@ -745,7 +745,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
               ),
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
               child: _logs.isEmpty
-                  ? const MerdianEmptyState(
+                  ? const MeridianEmptyState(
                       icon: Icons.terminal_rounded,
                       title: '暂无进程日志输出',
                       subtitle: '启动 Sub-Store 后将实时记录 stdout / stderr 输出',
@@ -770,7 +770,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                           ),
                           child: SelectableText(
                             line,
-                            style: MerdianTheme.mono(
+                            style: MeridianTheme.mono(
                               size: 11.5,
                               color: isErr ? mc.danger : mc.inkSecondary,
                             ),
@@ -1033,7 +1033,7 @@ class _StatusBadgeState extends State<_StatusBadge> {
           const SizedBox(width: 6),
           Text(
             widget.port != null ? '$label · :${widget.port}' : label,
-            style: MerdianTheme.mono(
+            style: MeridianTheme.mono(
               size: 11,
               weight: FontWeight.w600,
               color: fg,
@@ -1064,7 +1064,7 @@ class _InfoPill extends StatelessWidget {
 
   final String label;
   final String value;
-  final MerdianColors mc;
+  final MeridianColors mc;
   final bool mono;
   final IconData? trailingIcon;
   final bool hovered;
@@ -1097,12 +1097,12 @@ class _InfoPill extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: mono
-                  ? MerdianTheme.mono(
+                  ? MeridianTheme.mono(
                       size: 11.5,
                       weight: FontWeight.w600,
                       color: mc.inkPrimary,
                     )
-                  : MerdianTheme.tabular(
+                  : MeridianTheme.tabular(
                       size: 11.5,
                       weight: FontWeight.w600,
                       color: mc.inkPrimary,
@@ -1447,7 +1447,7 @@ class _SubStoreSettingsDialogState extends State<_SubStoreSettingsDialog> {
               const SizedBox(height: 16),
               TextField(
                 controller: _nodeCtrl,
-                style: MerdianTheme.mono(size: 12.5),
+                style: MeridianTheme.mono(size: 12.5),
                 decoration: const InputDecoration(
                   labelText: 'Node 可执行文件路径',
                   hintText: '例如 C:/Program Files/nodejs/node.exe',
@@ -1457,7 +1457,7 @@ class _SubStoreSettingsDialogState extends State<_SubStoreSettingsDialog> {
               TextField(
                 controller: _portCtrl,
                 keyboardType: TextInputType.number,
-                style: MerdianTheme.mono(size: 12.5),
+                style: MeridianTheme.mono(size: 12.5),
                 decoration: const InputDecoration(
                   labelText: '服务端口',
                   hintText: '3001',
@@ -1466,16 +1466,16 @@ class _SubStoreSettingsDialogState extends State<_SubStoreSettingsDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: _dataCtrl,
-                style: MerdianTheme.mono(size: 12.5),
+                style: MeridianTheme.mono(size: 12.5),
                 decoration: const InputDecoration(
                   labelText: '数据目录（留空使用默认）',
-                  hintText: '例如 D:/Merdian/substore-data',
+                  hintText: '例如 D:/Meridian/substore-data',
                 ),
               ),
               const SizedBox(height: 12),
               _SettingToggleRow(
                 title: '开机自动启动',
-                subtitle: '启动 Merdian 时自动拉起 Sub-Store 服务',
+                subtitle: '启动 Meridian 时自动拉起 Sub-Store 服务',
                 value: _autoStart,
                 onChanged: (v) => setState(() => _autoStart = v),
               ),

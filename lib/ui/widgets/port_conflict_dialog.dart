@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/net/port_inspector.dart';
-import '../theme/merdian_theme.dart';
-import 'merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import 'meridian_components.dart';
 
 /// 端口被占用时用户做出的处理选择。
 enum PortConflictChoice {
@@ -29,7 +29,7 @@ Future<PortConflictChoice> showPortConflictDialog(
     builder: (ctx) {
       final mc = ctx.mc;
       final procLabel = occupant.isCurrentProcess
-          ? '当前 Merdian 进程'
+          ? '当前 Meridian 进程'
           : (occupant.processName?.isNotEmpty == true
               ? occupant.processName!
               : '未知进程');
@@ -92,7 +92,7 @@ Future<PortConflictChoice> showPortConflictDialog(
                 occupant.canKill
                     ? '当前端口正被其他进程监听。你可以选择终止该占用进程后自动启动，或取消并改用其他端口。'
                     : (occupant.isCurrentProcess
-                        ? '该端口正被当前 Merdian 进程自身占用，请先停止对应服务或更换端口。'
+                        ? '该端口正被当前 Meridian 进程自身占用，请先停止对应服务或更换端口。'
                         : '未能获取可终止的进程 PID，请手动关闭占用该端口的程序，或在设置中更换端口。'),
                 style: TextStyle(
                   fontSize: 12.5,
@@ -188,7 +188,7 @@ class _DetailRow extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: MerdianPill(
+          child: MeridianPill(
             text: value,
             mono: mono,
             fg: mc.inkPrimary,

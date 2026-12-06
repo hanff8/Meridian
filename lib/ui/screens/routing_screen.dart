@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import '../../core/config/dns_route_builder.dart';
 import '../../core/models/app_settings.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
+import '../theme/meridian_theme.dart';
 import '../widgets/dns_rule_editor_dialog.dart';
 import '../widgets/dns_settings_panel.dart';
-import '../widgets/merdian_components.dart';
+import '../widgets/meridian_components.dart';
 import '../widgets/route_config_editor.dart';
 import '../widgets/route_rule_editor_dialog.dart';
 import '../widgets/route_strategy_panel.dart';
@@ -210,7 +210,7 @@ class _RoutingScreenState extends State<RoutingScreen>
       children: [
         const Padding(
           padding: EdgeInsets.fromLTRB(22, 22, 22, 0),
-          child: MerdianPageHeader(
+          child: MeridianPageHeader(
             title: 'DNS 与路由',
             subtitle: '分别配置域名解析策略与出站路由规则，未命中的流量由各自的最终出口承接',
           ),
@@ -559,7 +559,7 @@ class _SegmentedTabBarState extends State<_SegmentedTabBar> {
     );
   }
 
-  Widget _tab(MerdianColors mc, int index, bool selected) {
+  Widget _tab(MeridianColors mc, int index, bool selected) {
     final hovered = _hovered == index;
     return Semantics(
       button: true,
@@ -637,7 +637,7 @@ class _RulesToolbar extends StatelessWidget {
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        MerdianPill(
+        MeridianPill(
           icon: Icons.format_list_bulleted_rounded,
           text: '共 $count 条规则',
           fg: mc.inkSecondary,
@@ -751,10 +751,10 @@ class _EmptyHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MerdianCard(
+    return MeridianCard(
       radius: 12,
       padding: const EdgeInsets.all(16),
-      child: MerdianEmptyState(
+      child: MeridianEmptyState(
         icon: Icons.alt_route_rounded,
         title: text,
       ),
@@ -799,7 +799,7 @@ class _RuleCard extends StatelessWidget {
     // 只读态整卡压暗：规则内容照常可读，但一眼看出这里不能改。
     final active = enabled && !locked;
     final tint = active ? accentColor : mc.inkMuted;
-    return MerdianCard(
+    return MeridianCard(
       radius: 12,
       padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
       child: Row(
@@ -845,7 +845,7 @@ class _RuleCard extends StatelessWidget {
                       // 窄屏（360 宽）里标题列只剩几十像素，胶囊必须能一起省略，
                       // 否则它按固有宽度撑破这一行。
                       Flexible(
-                        child: MerdianPill(
+                        child: MeridianPill(
                           text: target,
                           fg: tint,
                           bg: active
@@ -864,7 +864,7 @@ class _RuleCard extends StatelessWidget {
                   criteria,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: MerdianTheme.mono(
+                  style: MeridianTheme.mono(
                     size: 11.5,
                     color: active ? mc.inkSecondary : mc.inkMuted,
                   ),

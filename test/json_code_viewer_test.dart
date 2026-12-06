@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/ui/theme/merdian_theme.dart';
-import 'package:merdian/ui/widgets/json_code_viewer.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
+import 'package:meridian/ui/widgets/json_code_viewer.dart';
 
 const String _sampleJson = '''{
   "log": {"level": "info", "timestamp": true},
@@ -17,7 +17,7 @@ const String _sampleJson = '''{
 
 Widget _app(Widget child) {
   return MaterialApp(
-    theme: MerdianTheme.build(dark: false),
+    theme: MeridianTheme.build(dark: false),
     home: Scaffold(
       body: Padding(padding: const EdgeInsets.all(16), child: child),
     ),

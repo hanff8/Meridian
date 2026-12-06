@@ -4,24 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/engine/ffi_engine.dart';
-import 'package:merdian/core/engine/subprocess_engine.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/models/proxy_node.dart';
-import 'package:merdian/core/storage/storage_service.dart';
-import 'package:merdian/state/app_controller.dart';
-import 'package:merdian/ui/screens/connections_screen.dart';
-import 'package:merdian/ui/screens/core_download_screen.dart';
-import 'package:merdian/ui/screens/dashboard_screen.dart';
-import 'package:merdian/ui/screens/logs_screen.dart';
-import 'package:merdian/ui/screens/nodes_screen.dart';
-import 'package:merdian/ui/screens/profiles_screen.dart';
-import 'package:merdian/ui/screens/routing_screen.dart';
-import 'package:merdian/ui/screens/settings_screen.dart';
-import 'package:merdian/ui/screens/substore_screen.dart';
-import 'package:merdian/ui/screens/template_deploy_screen.dart';
-import 'package:merdian/ui/theme/merdian_theme.dart';
+import 'package:meridian/core/engine/ffi_engine.dart';
+import 'package:meridian/core/engine/subprocess_engine.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/screens/connections_screen.dart';
+import 'package:meridian/ui/screens/core_download_screen.dart';
+import 'package:meridian/ui/screens/dashboard_screen.dart';
+import 'package:meridian/ui/screens/logs_screen.dart';
+import 'package:meridian/ui/screens/nodes_screen.dart';
+import 'package:meridian/ui/screens/profiles_screen.dart';
+import 'package:meridian/ui/screens/routing_screen.dart';
+import 'package:meridian/ui/screens/settings_screen.dart';
+import 'package:meridian/ui/screens/substore_screen.dart';
+import 'package:meridian/ui/screens/template_deploy_screen.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
 
 /// 页面视觉回归测试。
 ///
@@ -265,7 +265,7 @@ String _tmpDir(String name) {
 Widget _wrap(Widget page, {required bool dark}) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: MerdianTheme.build(dark: dark),
+    theme: MeridianTheme.build(dark: dark),
     home: Scaffold(body: page),
   );
 }

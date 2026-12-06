@@ -4,15 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/models/proxy_node.dart';
-import 'package:merdian/core/storage/storage_service.dart';
-import 'package:merdian/state/app_controller.dart';
-import 'package:merdian/ui/screens/dashboard_screen.dart';
-import 'package:merdian/ui/screens/settings_screen.dart';
-import 'package:merdian/ui/shell/merdian_shell.dart';
-import 'package:merdian/ui/theme/merdian_theme.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/screens/dashboard_screen.dart';
+import 'package:meridian/ui/screens/settings_screen.dart';
+import 'package:meridian/ui/shell/meridian_shell.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
 
 /// 安卓端 / 移动端适配测试。
 ///
@@ -102,7 +102,7 @@ ProfileEntry _demoProfile() => ProfileEntry(
 
 Widget _app(Widget child, {required bool dark}) => MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: MerdianTheme.build(dark: dark),
+      theme: MeridianTheme.build(dark: dark),
       home: child,
     );
 
@@ -160,7 +160,7 @@ void main() {
   group('移动断点判定', () {
     testWidgets('手机宽度走底部导航布局', (tester) async {
       _setSize(tester, _phone);
-      await tester.pumpWidget(_app(MerdianShell(controller: controller), dark: false));
+      await tester.pumpWidget(_app(MeridianShell(controller: controller), dark: false));
       await tester.pumpAndSettle();
 
       // 移动端标志：底部 NavigationBar 存在。
@@ -172,7 +172,7 @@ void main() {
 
     testWidgets('平板宽度同样落在移动布局（<820 断点）', (tester) async {
       _setSize(tester, _tablet);
-      await tester.pumpWidget(_app(MerdianShell(controller: controller), dark: false));
+      await tester.pumpWidget(_app(MeridianShell(controller: controller), dark: false));
       await tester.pumpAndSettle();
 
       expect(find.byType(NavigationBar), findsOneWidget);
@@ -181,7 +181,7 @@ void main() {
 
     testWidgets('桌面宽度不渲染底部导航', (tester) async {
       _setSize(tester, const Size(1280, 900));
-      await tester.pumpWidget(_app(MerdianShell(controller: controller), dark: false));
+      await tester.pumpWidget(_app(MeridianShell(controller: controller), dark: false));
       await tester.pumpAndSettle();
 
       expect(find.byType(NavigationBar), findsNothing);
@@ -193,7 +193,7 @@ void main() {
   group('移动布局不溢出', () {
     testWidgets('412x915 底部导航七项全部可达', (tester) async {
       _setSize(tester, _phone);
-      await tester.pumpWidget(_app(MerdianShell(controller: controller), dark: false));
+      await tester.pumpWidget(_app(MeridianShell(controller: controller), dark: false));
       await tester.pumpAndSettle();
 
       final bar = find.byType(NavigationBar);
@@ -220,7 +220,7 @@ void main() {
 
     testWidgets('360x800 最窄安卓机不溢出', (tester) async {
       _setSize(tester, _smallPhone);
-      await tester.pumpWidget(_app(MerdianShell(controller: controller), dark: false));
+      await tester.pumpWidget(_app(MeridianShell(controller: controller), dark: false));
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
@@ -228,7 +228,7 @@ void main() {
 
     testWidgets('手机宽度下逐个切页都不报错', (tester) async {
       _setSize(tester, _phone);
-      await tester.pumpWidget(_app(MerdianShell(controller: controller), dark: false));
+      await tester.pumpWidget(_app(MeridianShell(controller: controller), dark: false));
       await tester.pumpAndSettle();
 
       final bar = find.byType(NavigationBar);

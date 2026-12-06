@@ -16,9 +16,9 @@ import '../../core/models/proxy_node.dart';
 import '../../core/models/template_variable.dart';
 import '../../core/storage/storage_service.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
+import '../theme/meridian_theme.dart';
 import '../widgets/json_code_viewer.dart';
-import '../widgets/merdian_components.dart';
+import '../widgets/meridian_components.dart';
 
 /// 订阅模板生成与 OpenWrt 部署界面。
 ///
@@ -257,7 +257,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                   TextField(
                     controller: keyController,
                     autofocus: true,
-                    style: MerdianTheme.mono(size: 13),
+                    style: MeridianTheme.mono(size: 13),
                     decoration: const InputDecoration(
                       labelText: '变量名',
                       hintText: '例如 custom_dns（不含花括号）',
@@ -316,7 +316,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                   else
                     TextField(
                       controller: textController,
-                      style: MerdianTheme.mono(size: 13),
+                      style: MeridianTheme.mono(size: 13),
                       decoration: const InputDecoration(
                         labelText: '替换文本',
                         hintText: '例如 https://1.1.1.1/dns-query',
@@ -535,7 +535,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                 controller: input,
                 minLines: 8,
                 maxLines: 12,
-                style: MerdianTheme.mono(size: 12),
+                style: MeridianTheme.mono(size: 12),
                 decoration: const InputDecoration(
                   labelText: '模板 JSON',
                   hintText: '粘贴模板对象或 sing-box 配置 JSON',
@@ -612,7 +612,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
             child: TextField(
               controller: input,
               autofocus: true,
-              style: MerdianTheme.mono(size: 12),
+              style: MeridianTheme.mono(size: 12),
               decoration: const InputDecoration(
                 labelText: '模板 URL',
                 hintText: 'https://example.com/template.json',
@@ -839,7 +839,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       children: [
         const Padding(
           padding: EdgeInsets.fromLTRB(22, 22, 22, 0),
-          child: MerdianPageHeader(
+          child: MeridianPageHeader(
             title: '模板与部署',
             subtitle: '选模板生成配置，再推送到 OpenWrt 设备',
           ),
@@ -1127,7 +1127,7 @@ class _PanelCard extends StatelessWidget {
         color: mc.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: mc.border, width: 1),
-        boxShadow: MerdianTheme.cardShadowFor(mc),
+        boxShadow: MeridianTheme.cardShadowFor(mc),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1205,7 +1205,7 @@ class _DesktopBadge extends StatelessWidget {
             child: Text(
               value,
               overflow: TextOverflow.ellipsis,
-              style: MerdianTheme.tabular(
+              style: MeridianTheme.tabular(
                 size: 11.5,
                 weight: FontWeight.w600,
                 color: mc.inkPrimary,
@@ -1877,7 +1877,7 @@ class _PlaceholderChip extends StatelessWidget {
         ),
         child: Text(
           '{$label}',
-          style: MerdianTheme.mono(
+          style: MeridianTheme.mono(
             size: 11.5,
             weight: FontWeight.w600,
             color: mc.accent,
@@ -2068,7 +2068,7 @@ class _VariableTextInputState extends State<_VariableTextInput> {
     final mc = context.mc;
     return TextField(
       controller: _controller,
-      style: MerdianTheme.mono(size: 12, color: mc.inkPrimary),
+      style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
       decoration: InputDecoration(
         isDense: true,
         hintText: '替换文本',
@@ -2125,7 +2125,7 @@ class _CodeEditor extends StatelessWidget {
                 maxLines: null,
                 expands: true,
                 keyboardType: TextInputType.multiline,
-                style: MerdianTheme.mono(size: 12.5, height: 1.5),
+                style: MeridianTheme.mono(size: 12.5, height: 1.5),
                 cursorColor: mc.accent,
                 decoration: const InputDecoration(
                   border: InputBorder.none,
@@ -2476,7 +2476,7 @@ class _ResultPanel extends StatelessWidget {
                 const SizedBox(width: 5),
                 Text(
                   outcome.exitCode.toString(),
-                  style: MerdianTheme.tabular(
+                  style: MeridianTheme.tabular(
                     size: 12,
                     color: mc.inkSecondary,
                   ),
@@ -2539,7 +2539,7 @@ class _LogBlock extends StatelessWidget {
           const SizedBox(height: 4),
           SelectableText(
             text,
-            style: MerdianTheme.mono(size: 11.5, color: mc.inkPrimary),
+            style: MeridianTheme.mono(size: 11.5, color: mc.inkPrimary),
           ),
         ],
       ),

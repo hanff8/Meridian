@@ -207,7 +207,7 @@ class OutboundIpDetector {
 
   Future<String?> _fetch(HttpClient client, Uri uri) async {
     final request = await client.getUrl(uri).timeout(timeout);
-    request.headers.set(HttpHeaders.userAgentHeader, 'Merdian/1.0');
+    request.headers.set(HttpHeaders.userAgentHeader, 'Meridian/1.0');
     request.headers.set(
       HttpHeaders.acceptHeader,
       'application/json, text/plain, */*',

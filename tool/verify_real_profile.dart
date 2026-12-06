@@ -5,10 +5,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:merdian/core/config/config_synthesizer.dart';
-import 'package:merdian/core/engine/ffi_engine.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
+import 'package:meridian/core/config/config_synthesizer.dart';
+import 'package:meridian/core/engine/ffi_engine.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
 
 Future<void> main() async {
   final library = Platform.isMacOS

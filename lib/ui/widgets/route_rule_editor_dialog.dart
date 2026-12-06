@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/config/dns_route_builder.dart';
-import '../theme/merdian_theme.dart';
+import '../theme/meridian_theme.dart';
 
 /// 新增 / 编辑路由规则的对话框。
 ///
@@ -326,7 +326,7 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
     );
   }
 
-  Widget _sectionTitle(MerdianColors mc, String text) {
+  Widget _sectionTitle(MeridianColors mc, String text) {
     return Text(
       text,
       style: TextStyle(
@@ -337,13 +337,13 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
     );
   }
 
-  TextStyle _labelStyle(MerdianColors mc) => TextStyle(
+  TextStyle _labelStyle(MeridianColors mc) => TextStyle(
         fontSize: 11.5,
         fontWeight: FontWeight.w600,
         color: mc.inkSecondary,
       );
 
-  Widget _buildActionPanel(MerdianColors mc) {
+  Widget _buildActionPanel(MeridianColors mc) {
     final children = <Widget>[];
     switch (_action) {
       case RouteRuleAction.route:
@@ -549,7 +549,7 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
     );
   }
 
-  Widget _outboundSelector(MerdianColors mc, String label) {
+  Widget _outboundSelector(MeridianColors mc, String label) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -582,7 +582,7 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
     );
   }
 
-  Widget _resolveServerSelector(MerdianColors mc) {
+  Widget _resolveServerSelector(MeridianColors mc) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -616,7 +616,7 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
   }
 
   Widget _switchRow(
-    MerdianColors mc,
+    MeridianColors mc,
     String label,
     bool value,
     ValueChanged<bool>? onChanged, {
@@ -649,7 +649,7 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
     );
   }
 
-  Widget _buildField(MerdianColors mc, _MatchField spec) {
+  Widget _buildField(MeridianColors mc, _MatchField spec) {
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 6, 10),
       decoration: BoxDecoration(
@@ -687,7 +687,7 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
     );
   }
 
-  Widget _fieldInput(MerdianColors mc, _MatchField spec) {
+  Widget _fieldInput(MeridianColors mc, _MatchField spec) {
     switch (spec.kind) {
       case _FieldKind.boolValue:
         return Row(

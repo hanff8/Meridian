@@ -4,8 +4,8 @@ import '../../core/config/config_policy.dart' show logicalDirectTag;
 import '../../core/models/app_settings.dart';
 import '../../core/models/dns_route_options.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import 'merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import 'meridian_components.dart';
 
 /// 「路由与 DNS · 路由策略」页签。
 ///
@@ -319,7 +319,7 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            MerdianPill(
+            MeridianPill(
               icon: Icons.rule_folder_outlined,
               text: '共 ${entries.length} 个',
               fg: mc.inkSecondary,
@@ -633,7 +633,7 @@ class _RuleSetCard extends StatelessWidget {
     final detail = entry.type == RouteRuleSetType.remote
         ? entry.url
         : entry.path;
-    return MerdianCard(
+    return MeridianCard(
       radius: 10,
       padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
       child: Row(
@@ -677,7 +677,7 @@ class _RuleSetCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    MerdianPill(
+                    MeridianPill(
                       text: '${entry.type.id} · ${entry.format.id}',
                       fg: active ? mc.signalUp : mc.inkMuted,
                       bg: active ? mc.signalUpSoft : mc.surfaceRecessed,
@@ -692,7 +692,7 @@ class _RuleSetCard extends StatelessWidget {
                   detail.isEmpty ? '—' : detail,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: MerdianTheme.mono(
+                  style: MeridianTheme.mono(
                     size: 11,
                     color: active ? mc.inkSecondary : mc.inkMuted,
                   ),
@@ -802,13 +802,13 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MerdianCard(
+    return MeridianCard(
       radius: 12,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianSectionHeader(title: title),
+          MeridianSectionHeader(title: title),
           const SizedBox(height: 10),
           ...children,
         ],

@@ -4,8 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 @immutable
-class MerdianColors extends ThemeExtension<MerdianColors> {
-  const MerdianColors({
+class MeridianColors extends ThemeExtension<MeridianColors> {
+  const MeridianColors({
     required this.canvas,
     required this.surface,
     required this.surfaceElevated,
@@ -55,7 +55,7 @@ class MerdianColors extends ThemeExtension<MerdianColors> {
   final Color danger;
   final Color dangerSoft;
 
-  static const light = MerdianColors(
+  static const light = MeridianColors(
     canvas: Color(0xFFF3F6FA),
     surface: Color(0xFFFFFFFF),
     surfaceElevated: Color(0xFFFFFFFF),
@@ -81,7 +81,7 @@ class MerdianColors extends ThemeExtension<MerdianColors> {
     dangerSoft: Color(0x16DC2626),
   );
 
-  static const dark = MerdianColors(
+  static const dark = MeridianColors(
     canvas: Color(0xFF090E17),
     surface: Color(0xFF101827),
     surfaceElevated: Color(0xFF162134),
@@ -122,7 +122,7 @@ class MerdianColors extends ThemeExtension<MerdianColors> {
   }
 
   @override
-  MerdianColors copyWith({
+  MeridianColors copyWith({
     Color? canvas,
     Color? surface,
     Color? surfaceElevated,
@@ -147,7 +147,7 @@ class MerdianColors extends ThemeExtension<MerdianColors> {
     Color? danger,
     Color? dangerSoft,
   }) {
-    return MerdianColors(
+    return MeridianColors(
       canvas: canvas ?? this.canvas,
       surface: surface ?? this.surface,
       surfaceElevated: surfaceElevated ?? this.surfaceElevated,
@@ -175,9 +175,9 @@ class MerdianColors extends ThemeExtension<MerdianColors> {
   }
 
   @override
-  MerdianColors lerp(ThemeExtension<MerdianColors>? other, double t) {
-    if (other is! MerdianColors) return this;
-    return MerdianColors(
+  MeridianColors lerp(ThemeExtension<MeridianColors>? other, double t) {
+    if (other is! MeridianColors) return this;
+    return MeridianColors(
       canvas: Color.lerp(canvas, other.canvas, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceElevated: Color.lerp(surfaceElevated, other.surfaceElevated, t)!,
@@ -205,12 +205,12 @@ class MerdianColors extends ThemeExtension<MerdianColors> {
   }
 }
 
-extension MerdianContextExt on BuildContext {
-  MerdianColors get mc =>
-      Theme.of(this).extension<MerdianColors>() ?? MerdianColors.light;
+extension MeridianContextExt on BuildContext {
+  MeridianColors get mc =>
+      Theme.of(this).extension<MeridianColors>() ?? MeridianColors.light;
 }
 
-class MerdianTheme {
+class MeridianTheme {
   static List<String> get _sansFallback => <String>[
         if (!kIsWeb && Platform.isMacOS) ...['.AppleSystemUIFont', 'PingFang SC'],
         if (!kIsWeb && Platform.isWindows) ...['Segoe UI', 'Microsoft YaHei UI'],
@@ -226,7 +226,7 @@ class MerdianTheme {
         'monospace',
       ];
 
-  static List<BoxShadow> cardShadowFor(MerdianColors mc) => [
+  static List<BoxShadow> cardShadowFor(MeridianColors mc) => [
         BoxShadow(
           color: mc.cardShadow,
           blurRadius: 16,
@@ -274,7 +274,7 @@ class MerdianTheme {
   }
 
   static ThemeData build({required bool dark}) {
-    final palette = dark ? MerdianColors.dark : MerdianColors.light;
+    final palette = dark ? MeridianColors.dark : MeridianColors.light;
     final brightness = dark ? Brightness.dark : Brightness.light;
     final base = ThemeData(
       useMaterial3: true,

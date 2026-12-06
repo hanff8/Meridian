@@ -111,7 +111,7 @@ class PortInspector {
     );
   }
 
-  /// 终止指定 PID 的进程。拒绝终止系统关键 PID（<=4）或当前 Merdian 进程自身。
+  /// 终止指定 PID 的进程。拒绝终止系统关键 PID（<=4）或当前 Meridian 进程自身。
   Future<bool> killProcess(int targetPid) async {
     if (targetPid <= 4 || targetPid == _currentPid) return false;
     try {

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:merdian/core/util/log_text.dart';
-import 'package:merdian/core/models/dns_query_result.dart';
+import 'package:meridian/core/util/log_text.dart';
+import 'package:meridian/core/models/dns_query_result.dart';
 
 void main() {
   group('sanitizeLogText', () {

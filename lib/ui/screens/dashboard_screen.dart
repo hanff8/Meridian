@@ -5,8 +5,8 @@ import '../../core/models/app_settings.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../core/net/outbound_ip_detector.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import '../widgets/merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
 import '../widgets/traffic_oscilloscope.dart';
 
 /// 首页总览：主控双联舱（状态与实时速率 + 快捷开关）、出站节点 IP 检测、
@@ -178,7 +178,7 @@ class _TelemetryMatrix extends StatelessWidget {
               children: [
                 Text(
                   '上下行峰值',
-                  style: MerdianTheme.tabular(
+                  style: MeridianTheme.tabular(
                     size: 10.5,
                     weight: FontWeight.w500,
                     color: mc.inkMuted,
@@ -191,7 +191,7 @@ class _TelemetryMatrix extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.right,
-                    style: MerdianTheme.tabular(
+                    style: MeridianTheme.tabular(
                       size: 10.5,
                       weight: FontWeight.w500,
                       color: mc.inkSecondary,
@@ -238,7 +238,7 @@ class _TelemetryMatrix extends StatelessWidget {
       text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: MerdianTheme.tabular(
+      style: MeridianTheme.tabular(
         size: 10.5,
         weight: FontWeight.w500,
         color: color ?? mc.inkMuted,
@@ -276,7 +276,7 @@ class _MetricCard extends StatelessWidget {
         color: mc.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: mc.borderSubtle),
-        boxShadow: MerdianTheme.cardShadowFor(mc),
+        boxShadow: MeridianTheme.cardShadowFor(mc),
       ),
       // 圆角、边框、阴影仍由外层 Container 决定；内层透明 Material 只承载
       // InkWell 的 hover 与水波纹，保证可点与不可点时外观完全一致。
@@ -336,7 +336,7 @@ class _MetricCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
-                        style: MerdianTheme.mono(
+                        style: MeridianTheme.mono(
                           size: 17,
                           weight: FontWeight.w600,
                           color: mc.inkPrimary,
@@ -498,14 +498,14 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        MerdianPill(
+        MeridianPill(
           icon: Icons.bolt_rounded,
           text: tag,
           fg: connected ? mc.signalUp : mc.inkMuted,
           bg: connected ? mc.signalUpSoft : mc.surfaceRecessed,
         ),
         if (controller.isOutboundIpStale)
-          MerdianPill(
+          MeridianPill(
             icon: Icons.sync_problem_rounded,
             text: '节点已切换，建议重新检测',
             fg: mc.warning,
@@ -528,7 +528,7 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
             showAction: compactHeader,
           );
 
-    return MerdianCard(
+    return MeridianCard(
       padding: const EdgeInsets.all(18),
       // 该卡已移到 hero 之后全宽展示，高度由内容决定，不再需要按
       // 并排布局切换有界/无界分支。
@@ -572,7 +572,7 @@ class _DetectedIpView extends StatelessWidget {
                 info.displayIp(masked: masked),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: MerdianTheme.mono(
+                style: MeridianTheme.mono(
                   size: 24,
                   weight: FontWeight.w700,
                   color: mc.inkPrimary,
@@ -588,7 +588,7 @@ class _DetectedIpView extends StatelessWidget {
               ),
               child: Text(
                 latency > 0 ? '$latency ms' : '-- ms',
-                style: MerdianTheme.mono(
+                style: MeridianTheme.mono(
                   size: 11,
                   weight: FontWeight.w600,
                   color: mc.latencyColor(latency),
@@ -683,7 +683,7 @@ class _InfoCell extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: MerdianTheme.mono(
+            style: MeridianTheme.mono(
               size: 12,
               weight: FontWeight.w600,
               color: mc.inkPrimary,
@@ -840,7 +840,7 @@ class _TrafficHeroCard extends StatelessWidget {
 
     final wash = statusColor.withValues(alpha: connected ? 0.07 : 0.03);
 
-    return MerdianCard(
+    return MeridianCard(
       highlighted: connected,
       highlightColor: mc.signalUp,
       backgroundGradient: LinearGradient(
@@ -889,7 +889,7 @@ class _TrafficHeroCard extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              MerdianPill(
+              MeridianPill(
                 icon: Icons.schedule_rounded,
                 text: _uptime(),
                 fg: connected ? mc.inkSecondary : mc.inkMuted,
@@ -993,7 +993,7 @@ class _RateStat extends StatelessWidget {
             child: Text(
               value,
               maxLines: 1,
-              style: MerdianTheme.mono(
+              style: MeridianTheme.mono(
                 size: 20,
                 weight: FontWeight.w600,
                 color: mc.inkPrimary,
@@ -1492,7 +1492,7 @@ class _CurrentOutboundBar extends StatelessWidget {
                   ),
                   child: Text(
                     '$delay ms',
-                    style: MerdianTheme.mono(
+                    style: MeridianTheme.mono(
                       size: 10,
                       weight: FontWeight.w600,
                       color: mc.latencyColor(delay),
@@ -1531,17 +1531,17 @@ class _FooterPills extends StatelessWidget {
       spacing: 10,
       runSpacing: 8,
       children: [
-        MerdianPill(
+        MeridianPill(
           icon: Icons.lan_outlined,
           text: 'Mixed 127.0.0.1:${settings.mixedPort}',
           fg: mc.inkMuted,
         ),
-        MerdianPill(
+        MeridianPill(
           icon: Icons.api_rounded,
           text: 'Clash API ${settings.clashApiAddress}',
           fg: mc.inkMuted,
         ),
-        MerdianPill(
+        MeridianPill(
           icon: Icons.hub_outlined,
           text: '${controller.activeNodes.length} 个节点',
           fg: mc.inkMuted,

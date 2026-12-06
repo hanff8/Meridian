@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../core/config/route_editor.dart';
-import '../theme/merdian_theme.dart';
-import 'merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import 'meridian_components.dart';
 
 /// 路由编辑面板：编辑一份 sing-box 配置中的策略组与路由规则。
 ///
@@ -212,7 +212,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
                   group.tag.isEmpty ? '（无 tag）' : group.tag,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: MerdianTheme.mono(
+                  style: MeridianTheme.mono(
                     size: 12.5,
                     weight: FontWeight.w600,
                     color: mc.inkPrimary,
@@ -280,7 +280,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
             width: 26,
             child: Text(
               (index + 1).toString(),
-              style: MerdianTheme.tabular(size: 12, color: mc.inkMuted),
+              style: MeridianTheme.tabular(size: 12, color: mc.inkMuted),
             ),
           ),
           Expanded(
@@ -313,7 +313,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
                             : '目标：${outbound ?? '（未设置）'}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: MerdianTheme.mono(
+                        style: MeridianTheme.mono(
                           size: 11.5,
                           color: isAction ? mc.inkMuted : mc.inkPrimary,
                         ),
@@ -431,7 +431,7 @@ class _EditorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return MerdianCard(
+    return MeridianCard(
       radius: 12,
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -518,7 +518,7 @@ class _EditorChip extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: MerdianTheme.mono(size: 11, color: tone),
+        style: MeridianTheme.mono(size: 11, color: tone),
       ),
     );
   }

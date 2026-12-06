@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:merdian/core/net/port_inspector.dart';
+import 'package:meridian/core/net/port_inspector.dart';
 
 void main() {
   group('PortInspector parsers', () {

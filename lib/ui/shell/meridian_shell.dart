@@ -17,20 +17,20 @@ import '../screens/routing_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/substore_screen.dart';
 import '../screens/template_deploy_screen.dart';
-import '../theme/merdian_theme.dart';
-import '../widgets/merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
 import 'app_title_bar.dart';
 
-class MerdianShell extends StatefulWidget {
-  const MerdianShell({super.key, required this.controller});
+class MeridianShell extends StatefulWidget {
+  const MeridianShell({super.key, required this.controller});
 
   final AppController controller;
 
   @override
-  State<MerdianShell> createState() => _MerdianShellState();
+  State<MeridianShell> createState() => _MerdianShellState();
 }
 
-class _MerdianShellState extends State<MerdianShell> {
+class _MerdianShellState extends State<MeridianShell> {
   int _selectedIndex = 0;
 
   Widget _buildActivePage() {
@@ -76,7 +76,7 @@ class _MerdianShellState extends State<MerdianShell> {
           return DragToResizeArea(
             child: Column(
               children: [
-                AppTitleBar(title: 'Merdian', controller: ctrl),
+                AppTitleBar(title: 'Meridian', controller: ctrl),
                 Expanded(
                   child: Scaffold(
                     backgroundColor: mc.canvas,
@@ -133,11 +133,11 @@ class _MerdianShellState extends State<MerdianShell> {
             // 因此两者都可收缩，状态胶囊在极窄时省略文字。
             title: Row(
               children: [
-                const MerdianBrandMark(size: 26),
+                const MeridianBrandMark(size: 26),
                 const SizedBox(width: 9),
                 Flexible(
                   child: Text(
-                    'Merdian',
+                    'Meridian',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -151,7 +151,7 @@ class _MerdianShellState extends State<MerdianShell> {
                 const SizedBox(width: 8),
                 Flexible(
                   flex: 0,
-                  child: MerdianPill(
+                  child: MeridianPill(
                     text: ctrl.lifecycleState.label,
                     dotColor:
                         ctrl.isConnected ? mc.signalUp : mc.inkMuted,
@@ -405,7 +405,7 @@ class _DesktopSidebar extends StatelessWidget {
                     ? mc.signalUp.withValues(alpha: 0.35)
                     : mc.border,
               ),
-              boxShadow: MerdianTheme.cardShadowFor(mc),
+              boxShadow: MeridianTheme.cardShadowFor(mc),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -451,7 +451,7 @@ class _DesktopSidebar extends StatelessWidget {
                       ),
                       child: Text(
                         ':${controller.settings.mixedPort}',
-                        style: MerdianTheme.mono(
+                        style: MeridianTheme.mono(
                           size: 10.5,
                           color: mc.inkMuted,
                         ),
@@ -479,7 +479,7 @@ class _DesktopSidebar extends StatelessWidget {
                             controller.currentDownBps,
                             perSecond: true,
                           ),
-                          style: MerdianTheme.mono(
+                          style: MeridianTheme.mono(
                             size: 11,
                             weight: FontWeight.w600,
                             color: mc.accent,
@@ -501,7 +501,7 @@ class _DesktopSidebar extends StatelessWidget {
                             controller.currentUpBps,
                             perSecond: true,
                           ),
-                          style: MerdianTheme.mono(
+                          style: MeridianTheme.mono(
                             size: 11,
                             weight: FontWeight.w600,
                             color: mc.signalUp,
@@ -648,7 +648,7 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
                   ),
                   child: Text(
                     widget.badge!,
-                    style: MerdianTheme.mono(
+                    style: MeridianTheme.mono(
                       size: 10.5,
                       weight: FontWeight.w600,
                       color: selected ? mc.accent : mc.inkMuted,

@@ -1,6 +1,6 @@
 /// 订阅模板元数据与内置模板目录。
 ///
-/// 模板主体是一份合法的 sing-box JSON；Merdian 扩展字段（占位符、filter、
+/// 模板主体是一份合法的 sing-box JSON；Meridian 扩展字段（占位符、filter、
 /// providers.auto_set_outbounds_dns）会在合成阶段被消费并从输出中移除。
 class SubscribeTemplate {
   const SubscribeTemplate({

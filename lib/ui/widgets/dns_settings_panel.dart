@@ -7,8 +7,8 @@ import '../../core/config/config_policy.dart' show logicalDirectTag;
 import '../../core/models/app_settings.dart';
 import '../../core/models/dns_route_options.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import 'merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import 'meridian_components.dart';
 
 /// 「路由与 DNS · DNS 设置」页签。
 ///
@@ -232,7 +232,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            MerdianPill(
+            MeridianPill(
               icon: Icons.dns_outlined,
               text: '共 ${servers.length} 台',
               fg: mc.inkSecondary,
@@ -634,7 +634,7 @@ class _CustomServerCard extends StatelessWidget {
     final mc = context.mc;
     final active = server.enabled && !locked;
     final detail = _detailText();
-    return MerdianCard(
+    return MeridianCard(
       radius: 10,
       padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
       child: Row(
@@ -678,7 +678,7 @@ class _CustomServerCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    MerdianPill(
+                    MeridianPill(
                       text: server.type.id,
                       fg: active ? mc.accent : mc.inkMuted,
                       bg: active ? mc.accentSoft : mc.surfaceRecessed,
@@ -693,7 +693,7 @@ class _CustomServerCard extends StatelessWidget {
                   detail,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: MerdianTheme.mono(
+                  style: MeridianTheme.mono(
                     size: 11,
                     color: active ? mc.inkSecondary : mc.inkMuted,
                   ),
@@ -761,13 +761,13 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MerdianCard(
+    return MeridianCard(
       radius: 12,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianSectionHeader(title: title),
+          MeridianSectionHeader(title: title),
           const SizedBox(height: 10),
           ...children,
         ],
@@ -951,7 +951,7 @@ class _ReadOnlyField extends StatelessWidget {
             value.isEmpty ? '—' : value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: MerdianTheme.mono(
+            style: MeridianTheme.mono(
               size: 12,
               color: muted ? mc.inkMuted : mc.inkPrimary,
             ),

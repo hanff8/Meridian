@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/config/template_fetcher.dart';
+import 'package:meridian/core/config/template_fetcher.dart';
 
 /// 起一个本地 HttpServer，按 [responder] 处理路径并返回响应。
 /// 返回服务器与基地址，调用方负责 close。
@@ -40,7 +40,7 @@ void main() {
       expect(result.name, '远程 sing-box 配置');
     });
 
-    test('(b) Merdian 模板对象 {name,description,configJson}', () {
+    test('(b) Meridian 模板对象 {name,description,configJson}', () {
       final obj = {
         'name': '我的模板',
         'description': '说明文字',

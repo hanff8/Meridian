@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../theme/merdian_theme.dart';
+import '../theme/meridian_theme.dart';
 
 /// JSON 语法高亮配色。
 ///
-/// 全部取自 [MerdianColors]，亮/暗主题各自成立：Key 用信号蓝，
+/// 全部取自 [MeridianColors]，亮/暗主题各自成立：Key 用信号蓝，
 /// 字符串用绿色，模板占位符 `{...}` 用强调色加粗，数字用橙色，
 /// 布尔值 / null 用次级文字色，标点用弱化色。
 class _JsonPalette {
@@ -442,7 +442,7 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final base = MerdianTheme.mono(size: 12, color: mc.inkPrimary, height: 1.5);
+    final base = MeridianTheme.mono(size: 12, color: mc.inkPrimary, height: 1.5);
 
     return Container(
       decoration: BoxDecoration(
@@ -504,7 +504,7 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
         children: [
           Text(
             _isJson ? 'JSON' : '纯文本',
-            style: MerdianTheme.mono(size: 10.5, color: mc.inkMuted),
+            style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
           ),
           if (collapsedCount > 0) ...[
             const SizedBox(width: 8),
@@ -571,7 +571,7 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
           child: Text(
             '${line.lineNumber}',
             textAlign: TextAlign.right,
-            style: MerdianTheme.mono(
+            style: MeridianTheme.mono(
               size: 11,
               color: mc.inkMuted.withValues(alpha: 0.8),
               height: 1.5,

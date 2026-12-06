@@ -3,15 +3,15 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/config/builtin_template.dart';
-import 'package:merdian/core/config/config_importer.dart';
-import 'package:merdian/core/config/config_synthesizer.dart';
-import 'package:merdian/core/config/dns_route_builder.dart';
-import 'package:merdian/core/config/outbound_graph.dart';
-import 'package:merdian/core/engine/ffi_engine.dart';
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/models/proxy_node.dart';
+import 'package:meridian/core/config/builtin_template.dart';
+import 'package:meridian/core/config/config_importer.dart';
+import 'package:meridian/core/config/config_synthesizer.dart';
+import 'package:meridian/core/config/dns_route_builder.dart';
+import 'package:meridian/core/config/outbound_graph.dart';
+import 'package:meridian/core/engine/ffi_engine.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
 
 /// 「不覆盖」时配置文件是运行时的唯一真源：GUI 必须能从配置反向读出
 /// 五个页签的内容。这些用例锁定三件事：
@@ -239,7 +239,7 @@ void main() {
 
         final result = importDnsRouteFromConfig(
           nativeConfig(),
-          // 避开默认端口，防止与本机正在运行的 Merdian 实例冲突。
+          // 避开默认端口，防止与本机正在运行的 Meridian 实例冲突。
           const AppSettings(mixedPort: 47893, clashApiPort: 49093),
         );
         final cfg = ConfigSynthesizer.synthesize(

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:merdian/core/config/route_editor.dart';
+import 'package:meridian/core/config/route_editor.dart';
 
 Map<String, dynamic> _sampleConfig() => <String, dynamic>{
       'outbounds': <dynamic>[

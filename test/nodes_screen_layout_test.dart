@@ -4,13 +4,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:merdian/core/models/app_settings.dart';
-import 'package:merdian/core/models/profile_entry.dart';
-import 'package:merdian/core/models/proxy_node.dart';
-import 'package:merdian/core/storage/storage_service.dart';
-import 'package:merdian/state/app_controller.dart';
-import 'package:merdian/ui/screens/nodes_screen.dart';
-import 'package:merdian/ui/theme/merdian_theme.dart';
+import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/screens/nodes_screen.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
 
 /// 「策略组」页卡片布局测试。
 ///
@@ -133,7 +133,7 @@ Future<void> _pumpScreen(WidgetTester tester, AppController controller) async {
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: MerdianTheme.build(dark: false),
+      theme: MeridianTheme.build(dark: false),
       // main.dart 用 ListenableBuilder 包住整个 shell；这里同样跟随
       // controller 通知重建，才能验证点击成员后的选中态刷新。
       home: Scaffold(

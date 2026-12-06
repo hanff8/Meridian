@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../theme/merdian_theme.dart';
+import '../theme/meridian_theme.dart';
 
-/// Merdian 品牌标识：渐变圆角方块配合路由图标与柔和环境阴影。
-class MerdianBrandMark extends StatelessWidget {
-  const MerdianBrandMark({super.key, this.size = 26});
+/// Meridian 品牌标识：渐变圆角方块配合路由图标与柔和环境阴影。
+class MeridianBrandMark extends StatelessWidget {
+  const MeridianBrandMark({super.key, this.size = 26});
 
   final double size;
 
@@ -40,8 +40,8 @@ class MerdianBrandMark extends StatelessWidget {
 }
 
 /// 统一卡片容器：柔和投影、精细发丝描边、可选高亮状态与环境渐变。
-class MerdianCard extends StatelessWidget {
-  const MerdianCard({
+class MeridianCard extends StatelessWidget {
+  const MeridianCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(18),
@@ -74,7 +74,7 @@ class MerdianCard extends StatelessWidget {
           color: highlighted ? activeBorderColor : mc.border,
           width: highlighted ? 1.2 : 1.0,
         ),
-        boxShadow: MerdianTheme.cardShadowFor(mc),
+        boxShadow: MeridianTheme.cardShadowFor(mc),
       ),
       child: child,
     );
@@ -82,8 +82,8 @@ class MerdianCard extends StatelessWidget {
 }
 
 /// 统一页面顶部标题栏：标题、可选状态徽章、副标题与操作区。
-class MerdianPageHeader extends StatelessWidget {
-  const MerdianPageHeader({
+class MeridianPageHeader extends StatelessWidget {
+  const MeridianPageHeader({
     super.key,
     required this.title,
     this.subtitle,
@@ -152,8 +152,8 @@ class MerdianPageHeader extends StatelessWidget {
 }
 
 /// 卡片内部区块标题：可选图标徽章、标题、标签与右侧控件。
-class MerdianSectionHeader extends StatelessWidget {
-  const MerdianSectionHeader({
+class MeridianSectionHeader extends StatelessWidget {
+  const MeridianSectionHeader({
     super.key,
     required this.title,
     this.icon,
@@ -212,8 +212,8 @@ class MerdianSectionHeader extends StatelessWidget {
 }
 
 /// 紧凑胶囊徽章：用于端口、协议、计数、状态或延迟显示。
-class MerdianPill extends StatelessWidget {
-  const MerdianPill({
+class MeridianPill extends StatelessWidget {
+  const MeridianPill({
     super.key,
     required this.text,
     this.fg,
@@ -267,7 +267,7 @@ class MerdianPill extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: mono
-                  ? MerdianTheme.mono(
+                  ? MeridianTheme.mono(
                       size: 11,
                       weight: FontWeight.w600,
                       color: resolvedFg,
@@ -286,8 +286,8 @@ class MerdianPill extends StatelessWidget {
 }
 
 /// 统一空状态视图：圆角图标徽章 + 标题 + 辅助说明 + 可选操作。
-class MerdianEmptyState extends StatelessWidget {
-  const MerdianEmptyState({
+class MeridianEmptyState extends StatelessWidget {
+  const MeridianEmptyState({
     super.key,
     required this.icon,
     required this.title,

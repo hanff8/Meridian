@@ -6,8 +6,8 @@ import '../../core/engine/ffi_engine.dart';
 import '../../core/engine/subprocess_engine.dart';
 import '../../core/models/app_settings.dart';
 import '../../state/app_controller.dart';
-import '../theme/merdian_theme.dart';
-import '../widgets/merdian_components.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
 import 'routing_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -209,7 +209,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianPageHeader(
+          MeridianPageHeader(
             title: '核心参数与系统设置',
             subtitle: '调整 sing-box 运行驱动、入站监听、TUN 协议栈、防污染 DNS 与界面外观',
             actions: [
@@ -612,7 +612,7 @@ class _DetectionStatusRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          MerdianPill(
+          MeridianPill(
             text: detected ? '已检测' : '未找到',
             dotColor: detected ? mc.signalUp : mc.inkMuted,
             fg: detected ? mc.signalUp : mc.inkMuted,
@@ -634,7 +634,7 @@ class _DetectionStatusRow extends StatelessWidget {
               detail,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: MerdianTheme.mono(size: 11.5, color: mc.inkMuted),
+              style: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
             ),
           ),
         ],
@@ -656,13 +656,13 @@ class _SettingsSectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MerdianCard(
+    return MeridianCard(
       radius: 12,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MerdianSectionHeader(title: title, icon: icon),
+          MeridianSectionHeader(title: title, icon: icon),
           const SizedBox(height: 10),
           ...children,
         ],
