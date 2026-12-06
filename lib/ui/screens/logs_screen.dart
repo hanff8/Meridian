@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/util/log_level.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
@@ -25,6 +26,27 @@ class LogsScreen extends StatefulWidget {
 class _LogsScreenState extends State<LogsScreen> {
   String _keyword = '';
   final DateFormat _timeFmt = DateFormat('HH:mm:ss');
+  late Listenable _listenable;
+
+  @override
+  void initState() {
+    super.initState();
+    _listenable = Listenable.merge([
+      widget.controller.coreLogs,
+      widget.controller,
+    ]);
+  }
+
+  @override
+  void didUpdateWidget(covariant LogsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _listenable = Listenable.merge([
+        widget.controller.coreLogs,
+        widget.controller,
+      ]);
+    }
+  }
 
   Color _colorForLevel(String level, MeridianColors mc) {
     final l = level.toLowerCase();
@@ -46,31 +68,22 @@ class _LogsScreenState extends State<LogsScreen> {
     return mc.signalUpSoft;
   }
 
-  /// 把 settings.logLevel 映射为展示用级别名（Info/Warn/Error/Debug）。
-  String _logLevelLabel(String level) {
-    switch (level.toLowerCase()) {
-      case 'debug':
-        return 'Debug';
-      case 'warn':
-        return 'Warn';
-      case 'error':
-        return 'Error';
-      default:
-        return 'Info';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
     final ctrl = widget.controller;
-    // 日志按行高频追加；只让本页监听日志 Notifier。
+    // 监听日志流与低频控制器设置：日志高频追加只由 coreLogs 触发，
+    // 在「核心设置」调整 logLevel 时也能立即同步级别提示与展示过滤。
     return ListenableBuilder(
-      listenable: ctrl.coreLogs,
+      listenable: _listenable,
       builder: (context, _) {
+        final minLevel = ctrl.settings.logLevel;
         final q = _keyword.trim().toLowerCase();
 
         final entries = ctrl.logs.reversed.where((item) {
+          if (!shouldIncludeLogLevel(item.level, minLevel: minLevel)) {
+            return false;
+          }
           if (q.isEmpty) return true;
           return item.message.toLowerCase().contains(q) ||
               item.source.toLowerCase().contains(q);
@@ -113,7 +126,7 @@ class _LogsScreenState extends State<LogsScreen> {
               ),
               const SizedBox(height: 14),
               _LogToolbar(
-                logLevelLabel: _logLevelLabel(ctrl.settings.logLevel),
+                logLevelLabel: formatLogLevelLabel(minLevel),
                 onKeywordChanged: (value) => setState(() => _keyword = value),
               ),
               const SizedBox(height: 12),

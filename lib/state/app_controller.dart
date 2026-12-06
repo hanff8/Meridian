@@ -20,6 +20,7 @@ import '../core/models/profile_entry.dart';
 import '../core/models/proxy_node.dart';
 import '../core/models/dns_query_result.dart';
 import '../core/models/telemetry_snapshot.dart';
+import '../core/util/log_level.dart';
 import '../core/util/log_text.dart';
 import '../core/net/outbound_ip_detector.dart';
 import '../core/net/port_fallback.dart';
@@ -619,10 +620,14 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 切换内核日志级别：写回设置并热重载，让内核按新级别输出日志。
+  /// 切换内核日志级别：写回设置、立即按新级别过滤日志，并热重载内核。
   Future<void> setLogLevel(String level) async {
-    if (_settings.logLevel == level) return;
-    await updateSettings(_settings.copyWith(logLevel: level), reloadCore: true);
+    final normalized = normalizeLogLevel(level);
+    if (_settings.logLevel == normalized) return;
+    await updateSettings(
+      _settings.copyWith(logLevel: normalized),
+      reloadCore: true,
+    );
   }
 
   /// 测试钩子：直接设置连接状态，便于 Widget 测试渲染已连接的控制台。
@@ -643,6 +648,7 @@ class AppController extends ChangeNotifier {
   Future<void> initialize() async {
     if (_initialized) return;
     _settings = await _storage.loadSettings();
+    _coreLogs.setMinLevel(_settings.logLevel);
     _profiles = await _storage.loadProfiles();
     final savedActiveId = await _storage.loadActiveProfileId();
     if (savedActiveId != null &&
@@ -1531,20 +1537,25 @@ class AppController extends ChangeNotifier {
   }
 
   /// 统一的内核日志落库入口：所有来源（FFI/进程轮询、Clash WS、应用自身）
-  /// 都经这里，过滤 ANSI 控制符与不可打印字符（解决“乱码”），并按 600 条上限裁剪。
+  /// 都经这里，过滤 ANSI 控制符与不可打印字符（解决“乱码”），按当前配置的
+  /// `settings.logLevel` 过滤，并按 600 条上限裁剪。
   void _appendLog(CoreLogEntry entry) {
     final clean = sanitizeLogText(entry.message);
     if (clean.isEmpty) return;
+    // 先提取遥测计数（连接数 / DNS 查询数），避免展示级过滤影响统计。
+    ingestTelemetryLog(clean);
+    if (!shouldIncludeLogLevel(entry.level, minLevel: _settings.logLevel)) {
+      return;
+    }
     _coreLogs.add(
       CoreLogEntry(
         sequence: entry.sequence,
         timestamp: entry.timestamp,
-        level: entry.level,
+        level: normalizeLogLevel(entry.level),
         message: clean,
         source: entry.source,
       ),
     );
-    ingestTelemetryLog(clean);
   }
 
   void _pushAppLog(String level, String message, {String source = 'merdian'}) {
@@ -1988,7 +1999,11 @@ class AppController extends ChangeNotifier {
     AppSettings updated, {
     bool reloadCore = false,
   }) async {
-    _settings = updated;
+    final previousLogLevel = normalizeLogLevel(_settings.logLevel);
+    final nextLogLevel = normalizeLogLevel(updated.logLevel);
+    final logLevelChanged = previousLogLevel != nextLogLevel;
+    _settings = updated.copyWith(logLevel: nextLogLevel);
+    _coreLogs.setMinLevel(nextLogLevel);
     _invalidateConfigGroupsCache();
     await _storage.saveSettings(_settings);
     _syncEnginePaths();
@@ -2004,6 +2019,13 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     if (reloadCore && isConnected) {
       await reloadTunnelIfRunning();
+    } else if (logLevelChanged && isConnected && _clashApi != null) {
+      await _clashApi!.startLogStream(
+        level: _settings.logLevel,
+        onLog: (level, payload) {
+          _pushAppLog(level, payload, source: 'clash-ws');
+        },
+      );
     }
   }
 
@@ -2248,7 +2270,11 @@ class AppController extends ChangeNotifier {
 
   /// 测试钩子：走统一日志入口追加一行，验证日志不触发 AppController 通知。
   @visibleForTesting
-  void debugAppendLog(String message) => _pushAppLog('info', message);
+  void debugAppendLog(
+    String message, {
+    String level = 'info',
+    String source = 'merdian',
+  }) => _pushAppLog(level, message, source: source);
 
   @override
   void dispose() {

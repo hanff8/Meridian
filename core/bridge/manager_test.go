@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	stdjson "encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sagernet/sing-box/log"
 )
 
 func freePort(t *testing.T) int {
@@ -128,5 +131,172 @@ func TestCheckStartClashAPIAndStop(t *testing.T) {
 	}
 	if mgr.Status().Running {
 		t.Fatalf("expected running=false after Stop")
+	}
+}
+
+func TestRingLoggerRespectsConfiguredLevel(t *testing.T) {
+	r := newRingLogger()
+
+	// 默认阈值为 info：允许 info/warn/error/fatal/panic，丢弃 debug/trace。
+	r.WriteMessage(log.LevelTrace, "trace msg")
+	r.WriteMessage(log.LevelDebug, "debug msg")
+	r.WriteMessage(log.LevelInfo, "info msg")
+	r.WriteMessage(log.LevelWarn, "warn msg")
+	r.WriteMessage(log.LevelError, "error msg")
+	r.WriteMessage(log.LevelFatal, "fatal msg")
+	r.WriteMessage(log.LevelPanic, "panic msg")
+
+	records, seq := r.ReadSince(0)
+	if len(records) != 5 {
+		t.Fatalf("default info level expected 5 records, got %d: %+v", len(records), records)
+	}
+	for _, rec := range records {
+		if rec.Level == "debug" || rec.Level == "trace" {
+			t.Fatalf("unexpected lower-level record %+v under info threshold", rec)
+		}
+	}
+
+	// 提高阈值到 warn：后续 info/debug/trace 与内部 info 日志均被丢弃；
+	// 且从 seq=0 重读时旧的 info 也会被过滤。
+	r.SetLevel(parseConfiguredLevel("warning"))
+	r.WriteMessage(log.LevelInfo, "info after warn")
+	r.AppendInternal("info", "internal info after warn")
+	r.AppendInternal("warn", "internal warn after warn")
+	r.AppendInternal("error", "internal error after warn")
+
+	delta, _ := r.ReadSince(seq)
+	if len(delta) != 2 {
+		t.Fatalf("warn threshold expected 2 new records, got %d: %+v", len(delta), delta)
+	}
+	if delta[0].Level != "warn" || delta[1].Level != "error" {
+		t.Fatalf("unexpected delta levels: %+v", delta)
+	}
+
+	allUnderWarn, _ := r.ReadSince(0)
+	for _, rec := range allUnderWarn {
+		if parseConfiguredLevel(rec.Level) > log.LevelWarn {
+			t.Fatalf("ReadSince(0) leaked record above warn threshold: %+v", rec)
+		}
+	}
+
+	// 提高阈值到 error：只允许 error/fatal/panic。
+	r.SetLevel(parseConfiguredLevel("ERROR"))
+	_, seqBeforeError := r.ReadSince(0)
+	r.WriteMessage(log.LevelWarn, "warn dropped")
+	r.WriteMessage(log.LevelInfo, "info dropped")
+	r.WriteMessage(log.LevelError, "error kept")
+	r.WriteMessage(log.LevelFatal, "fatal kept")
+
+	errOnly, _ := r.ReadSince(seqBeforeError)
+	if len(errOnly) != 2 || errOnly[0].Level != "error" || errOnly[1].Level != "fatal" {
+		t.Fatalf("error threshold expected [error, fatal], got %+v", errOnly)
+	}
+}
+
+func TestStartRespectsLogLevelOnRealCore(t *testing.T) {
+	mixedPort := freePort(t)
+	clashPort := freePort(t)
+
+	buildCfg := func(level string) string {
+		return fmt.Sprintf(`{
+  "log": {
+    "level": "%s"
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "local",
+        "tag": "dns-local"
+      }
+    ],
+    "final": "dns-local"
+  },
+  "inbounds": [
+    {
+      "type": "mixed",
+      "tag": "mixed-in",
+      "listen": "127.0.0.1",
+      "listen_port": %d
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "default_domain_resolver": "dns-local",
+    "final": "direct"
+  },
+  "experimental": {
+    "clash_api": {
+      "external_controller": "127.0.0.1:%d",
+      "secret": "log-level-secret",
+      "default_mode": "rule"
+    }
+  }
+}`, level, mixedPort, clashPort)
+	}
+
+	mgr := &Manager{logger: newRingLogger()}
+	if err := mgr.Start(buildCfg("error"), ""); err != nil {
+		t.Fatalf("Start(error) failed: %v", err)
+	}
+	defer mgr.Stop()
+
+	// 等待内核启动日志全部落盘后再读。
+	time.Sleep(150 * time.Millisecond)
+
+	var res LogsResult
+	if err := stdjson.Unmarshal([]byte(mgr.ReadLogsJSON(0)), &res); err != nil {
+		t.Fatalf("Unmarshal ReadLogsJSON failed: %v", err)
+	}
+	for _, rec := range res.Logs {
+		if parseConfiguredLevel(rec.Level) > log.LevelError {
+			t.Fatalf("log.level=error leaked non-error record: %+v", rec)
+		}
+	}
+
+	// 验证 Clash API /logs?level=warn 与 /logs?level=error 均可被 sing-box 接受。
+	client := &http.Client{Timeout: 300 * time.Millisecond}
+	for _, level := range []string{"debug", "info", "warn", "error"} {
+		req, err := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/logs?level=%s", clashPort, level), nil)
+		if err != nil {
+			t.Fatalf("NewRequest failed: %v", err)
+		}
+		req.Header.Set("Authorization", "Bearer log-level-secret")
+		resp, err := client.Do(req)
+		if err != nil {
+			// 长连接流在无新日志时客户端超时属于预期行为；非 200 会立刻返回。
+			continue
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("Clash API /logs?level=%s returned unexpected status %d", level, resp.StatusCode)
+		}
+	}
+
+	// 热重载切换为 info 后，启动信息应当能够正常写入环形日志。
+	if err := mgr.Reload(buildCfg("info"), ""); err != nil {
+		t.Fatalf("Reload(info) failed: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+
+	var infoRes LogsResult
+	if err := stdjson.Unmarshal([]byte(mgr.ReadLogsJSON(res.NextSeq)), &infoRes); err != nil {
+		t.Fatalf("Unmarshal ReadLogsJSON after reload failed: %v", err)
+	}
+	hasInfo := false
+	for _, rec := range infoRes.Logs {
+		if rec.Level == "info" {
+			hasInfo = true
+		}
+		if rec.Level == "debug" || rec.Level == "trace" {
+			t.Fatalf("log.level=info leaked lower-level record: %+v", rec)
+		}
+	}
+	if !hasInfo {
+		t.Fatalf("expected info records after Reload(info), got %+v", infoRes.Logs)
 	}
 }

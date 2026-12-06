@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -146,6 +148,77 @@ void main() {
       );
       expect(result, isEmpty);
       await client.closeStreams();
+    });
+  });
+
+  group('log stream level normalization & filtering', () {
+    test('buildLogStreamUri normalizes level and preserves secret token', () {
+      final client = ClashApiClient(
+        address: '127.0.0.1:19090',
+        secret: 'my-secret',
+      );
+      expect(
+        client.buildLogStreamUri('warning').queryParameters,
+        {'level': 'warn', 'token': 'my-secret'},
+      );
+      expect(
+        client.buildLogStreamUri(' ERROR ').queryParameters,
+        {'level': 'error', 'token': 'my-secret'},
+      );
+      expect(
+        client.buildLogStreamUri('Debug').queryParameters,
+        {'level': 'debug', 'token': 'my-secret'},
+      );
+      expect(
+        client.buildLogStreamUri('trace').queryParameters,
+        {'level': 'trace', 'token': 'my-secret'},
+      );
+      expect(
+        client.buildLogStreamUri('unknown-lvl').queryParameters,
+        {'level': 'info', 'token': 'my-secret'},
+      );
+    });
+
+    test('startLogStream requests normalized level and drops lower-level frames', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      String? receivedLevelQuery;
+      final serverDone = Completer<void>();
+      server.listen((req) async {
+        receivedLevelQuery = req.uri.queryParameters['level'];
+        final socket = await WebSocketTransformer.upgrade(req);
+        socket.add(jsonEncode({'type': 'trace', 'payload': 'trace-noise'}));
+        socket.add(jsonEncode({'type': 'debug', 'payload': 'debug-noise'}));
+        socket.add(jsonEncode({'type': 'info', 'payload': 'info-noise'}));
+        socket.add(jsonEncode({'type': 'warning', 'payload': 'warn-hit'}));
+        socket.add(jsonEncode({'type': 'error', 'payload': 'error-hit'}));
+        socket.add(jsonEncode({'type': 'fatal', 'payload': 'fatal-hit'}));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await socket.close();
+        if (!serverDone.isCompleted) serverDone.complete();
+      });
+
+      final client = ClashApiClient(
+        address: '127.0.0.1:${server.port}',
+        secret: 'tok',
+      );
+      addTearDown(client.closeStreams);
+
+      final received = <(String, String)>[];
+      await client.startLogStream(
+        level: 'warning',
+        onLog: (level, payload) => received.add((level, payload)),
+      );
+      await serverDone.future.timeout(const Duration(seconds: 3));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(receivedLevelQuery, 'warn');
+      expect(received, [
+        ('warn', 'warn-hit'),
+        ('error', 'error-hit'),
+        ('fatal', 'fatal-hit'),
+      ]);
     });
   });
 }

@@ -8,6 +8,7 @@ import 'package:ffi/ffi.dart';
 import '../models/app_settings.dart';
 
 import '../models/telemetry_snapshot.dart';
+import '../util/log_level.dart';
 import 'sing_box_engine.dart';
 
 typedef _BoxZeroArgNative = ffi.Pointer<Utf8> Function();
@@ -276,7 +277,7 @@ class FfiSingBoxEngine implements SingBoxEngine {
         timestamp: ts > 0
             ? DateTime.fromMillisecondsSinceEpoch(ts)
             : DateTime.now(),
-        level: (item['level'] as String?) ?? 'info',
+        level: normalizeLogLevel(item['level'] as String?),
         message: (item['message'] as String?) ?? '',
         source: 'libbox-ffi',
       );

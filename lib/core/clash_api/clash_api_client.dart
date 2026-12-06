@@ -8,6 +8,7 @@ import '../models/app_settings.dart';
 import '../models/proxy_node.dart';
 import '../models/dns_query_result.dart';
 import '../models/telemetry_snapshot.dart';
+import '../util/log_level.dart';
 
 class ConnectionsSnapshot {
   const ConnectionsSnapshot({
@@ -506,14 +507,23 @@ class ClashApiClient {
     } catch (_) {}
   }
 
+  /// 构造 Clash API `/logs` WebSocket 地址，并归一化 `level` 查询参数。
+  ///
+  /// sing-box `log.ParseLevel` 区分大小写，传入大写或非法字符串会返回 HTTP 400；
+  /// 这里统一归一化为小写规范值（`trace`/`debug`/`info`/`warn`/`error`/`fatal`/`panic`）。
+  Uri buildLogStreamUri(String level) {
+    return _wsUri('/logs', {'level': normalizeLogLevel(level)});
+  }
+
   Future<void> startLogStream({
     required String level,
     required void Function(String level, String payload) onLog,
   }) async {
     await stopLogStream();
+    final normalizedThreshold = normalizeLogLevel(level);
     try {
       final ws = await WebSocket.connect(
-        _wsUri('/logs', {'level': level}).toString(),
+        buildLogStreamUri(normalizedThreshold).toString(),
         headers: _headers,
       ).timeout(const Duration(seconds: 3));
       _logSocket = ws;
@@ -523,9 +533,10 @@ class ClashApiClient {
             final text = event is String ? event : utf8.decode(event as List<int>);
             final map = jsonDecode(text);
             if (map is Map) {
-              final type = '${map['type'] ?? 'info'}';
+              final type = normalizeLogLevel('${map['type'] ?? 'info'}');
               final payload = '${map['payload'] ?? ''}'.trim();
-              if (payload.isNotEmpty) {
+              if (payload.isNotEmpty &&
+                  shouldIncludeLogLevel(type, minLevel: normalizedThreshold)) {
                 onLog(type, payload);
               }
             }

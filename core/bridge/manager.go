@@ -54,40 +54,48 @@ type LogsResult struct {
 }
 
 type ringLogger struct {
-	mu      sync.Mutex
-	seq     atomic.Int64
-	records []LogRecord
+	mu       sync.Mutex
+	seq      atomic.Int64
+	// sing-box log.Level 数值越小越严重：
+	// Panic(0) < Fatal(1) < Error(2) < Warn(3) < Info(4) < Debug(5) < Trace(6)。
+	// 只保留 level <= maxLevel 的日志。
+	maxLevel atomic.Uint32
+	records  []LogRecord
 }
 
 func newRingLogger() *ringLogger {
-	return &ringLogger{
+	r := &ringLogger{
 		records: make([]LogRecord, 0, maxRingLogs),
 	}
+	r.maxLevel.Store(uint32(log.LevelInfo))
+	return r
 }
 
-func (r *ringLogger) WriteMessage(level log.Level, message string) {
-	clean := strings.TrimRight(message, "\r\n")
-	if clean == "" {
-		return
+func parseConfiguredLevel(raw string) log.Level {
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if trimmed == "" {
+		return log.LevelInfo
 	}
-	next := r.seq.Add(1)
-	rec := LogRecord{
-		Seq:       next,
-		Timestamp: time.Now().UnixMilli(),
-		Level:     log.FormatLevel(level),
-		Message:   clean,
+	lvl, err := log.ParseLevel(trimmed)
+	if err != nil {
+		return log.LevelInfo
 	}
-	r.mu.Lock()
-	if len(r.records) >= maxRingLogs {
-		copy(r.records, r.records[1:])
-		r.records[len(r.records)-1] = rec
-	} else {
-		r.records = append(r.records, rec)
-	}
-	r.mu.Unlock()
+	return lvl
 }
 
-func (r *ringLogger) AppendInternal(level string, message string) {
+func (r *ringLogger) SetLevel(level log.Level) {
+	r.maxLevel.Store(uint32(level))
+}
+
+func (r *ringLogger) Level() log.Level {
+	return log.Level(r.maxLevel.Load())
+}
+
+func (r *ringLogger) allows(level log.Level) bool {
+	return level <= r.Level()
+}
+
+func (r *ringLogger) appendRecord(level string, message string) {
 	next := r.seq.Add(1)
 	rec := LogRecord{
 		Seq:       next,
@@ -105,17 +113,44 @@ func (r *ringLogger) AppendInternal(level string, message string) {
 	r.mu.Unlock()
 }
 
+func (r *ringLogger) WriteMessage(level log.Level, message string) {
+	// sing-box v1.14 的 observableLogger 仅对控制台/文件输出按 factory.level 过滤，
+	// 对 PlatformWriter 会无条件派发全部级别（含 debug/trace）。这里按配置阈值裁剪，
+	// 防止低级别日志刷满环形缓冲并泄漏到前端。
+	if !r.allows(level) {
+		return
+	}
+	clean := strings.TrimRight(message, "\r\n")
+	if clean == "" {
+		return
+	}
+	r.appendRecord(log.FormatLevel(level), clean)
+}
+
+func (r *ringLogger) AppendInternal(level string, message string) {
+	clean := strings.TrimRight(message, "\r\n")
+	if clean == "" {
+		return
+	}
+	parsed := parseConfiguredLevel(level)
+	if !r.allows(parsed) {
+		return
+	}
+	r.appendRecord(log.FormatLevel(parsed), clean)
+}
+
 func (r *ringLogger) ReadSince(sinceSeq int64) ([]LogRecord, int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	maxLevel := r.Level()
 	out := make([]LogRecord, 0, len(r.records))
 	latest := sinceSeq
 	for _, item := range r.records {
-		if item.Seq > sinceSeq {
-			out = append(out, item)
-		}
 		if item.Seq > latest {
 			latest = item.Seq
+		}
+		if item.Seq > sinceSeq && parseConfiguredLevel(item.Level) <= maxLevel {
+			out = append(out, item)
 		}
 	}
 	return out, latest
@@ -192,6 +227,14 @@ func (m *Manager) startLocked(configJSON string, workDir string) error {
 		m.logger.AppendInternal("error", "配置校验失败: "+err.Error())
 		return err
 	}
+
+	// 启动前立即同步环形日志器的过滤阈值（默认 info），让后续内部提示与
+	// sing-box PlatformLogWriter 的全部日志都遵循 opts.Log.Level。
+	configuredLevel := log.LevelInfo
+	if opts.Log != nil {
+		configuredLevel = parseConfiguredLevel(opts.Log.Level)
+	}
+	m.logger.SetLevel(configuredLevel)
 
 	// check config 不校验控制面暴露面，这里做 start 前的最后一道闸：
 	// 拒绝空 secret 与非回环监听，并收紧默认放开为 "*" 的 CORS。

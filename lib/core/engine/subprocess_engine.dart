@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../models/app_settings.dart';
 import '../models/telemetry_snapshot.dart';
+import '../util/log_level.dart';
 import 'sing_box_engine.dart';
 
 class SubprocessSingBoxEngine implements SingBoxEngine {
@@ -230,15 +231,7 @@ class SubprocessSingBoxEngine implements SingBoxEngine {
   void _pushLog(String fallbackLevel, String line) {
     final trimmed = line.trim();
     if (trimmed.isEmpty) return;
-    var level = fallbackLevel;
-    final lower = trimmed.toLowerCase();
-    if (lower.contains('error') || lower.contains('fatal')) {
-      level = 'error';
-    } else if (lower.contains('warn')) {
-      level = 'warn';
-    } else if (lower.contains('debug')) {
-      level = 'debug';
-    }
+    final level = parseSubprocessLogLevel(trimmed, fallback: fallbackLevel);
     _seq++;
     _pendingLogs.add(
       CoreLogEntry(
