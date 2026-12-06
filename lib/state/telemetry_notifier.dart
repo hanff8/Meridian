@@ -128,7 +128,10 @@ class TelemetryNotifier extends ChangeNotifier {
       ),
     );
     if (_trafficHistory.length > maxTrafficSamples) {
-      _trafficHistory.removeRange(0, _trafficHistory.length - maxTrafficSamples);
+      _trafficHistory.removeRange(
+        0,
+        _trafficHistory.length - maxTrafficSamples,
+      );
     }
     if (!unchanged) notifyListeners();
   }

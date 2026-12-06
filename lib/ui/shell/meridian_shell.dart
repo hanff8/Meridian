@@ -37,12 +37,12 @@ class _MeridianShellState extends State<MeridianShell> {
     final ctrl = widget.controller;
     return switch (_selectedIndex) {
       0 => DashboardScreen(
-          controller: ctrl,
-          onOpenNodes: () => setState(() => _selectedIndex = 1),
-          onOpenProfiles: () => setState(() => _selectedIndex = 2),
-          onOpenConnections: () => setState(() => _selectedIndex = 3),
-          onOpenDns: () => setState(() => _selectedIndex = 10),
-        ),
+        controller: ctrl,
+        onOpenNodes: () => setState(() => _selectedIndex = 1),
+        onOpenProfiles: () => setState(() => _selectedIndex = 2),
+        onOpenConnections: () => setState(() => _selectedIndex = 3),
+        onOpenDns: () => setState(() => _selectedIndex = 10),
+      ),
       1 => NodesScreen(controller: ctrl),
       2 => ProfilesScreen(controller: ctrl),
       3 => ConnectionsScreen(controller: ctrl),
@@ -54,12 +54,12 @@ class _MeridianShellState extends State<MeridianShell> {
       9 => CoreDownloadScreen(controller: ctrl),
       10 => DnsQueryScreen(controller: ctrl),
       _ => DashboardScreen(
-          controller: ctrl,
-          onOpenNodes: () => setState(() => _selectedIndex = 1),
-          onOpenProfiles: () => setState(() => _selectedIndex = 2),
-          onOpenConnections: () => setState(() => _selectedIndex = 3),
-          onOpenDns: () => setState(() => _selectedIndex = 10),
-        ),
+        controller: ctrl,
+        onOpenNodes: () => setState(() => _selectedIndex = 1),
+        onOpenProfiles: () => setState(() => _selectedIndex = 2),
+        onOpenConnections: () => setState(() => _selectedIndex = 3),
+        onOpenDns: () => setState(() => _selectedIndex = 10),
+      ),
     };
   }
 
@@ -88,20 +88,30 @@ class _MeridianShellState extends State<MeridianShell> {
                           onSelect: (idx) =>
                               setState(() => _selectedIndex = idx),
                         ),
-                        VerticalDivider(width: 1, thickness: 1, color: mc.border),
+                        VerticalDivider(
+                          width: 1,
+                          thickness: 1,
+                          color: mc.border,
+                        ),
                         Expanded(
                           child: Column(
                             children: [
                               if (!kIsWeb && Platform.isMacOS)
                                 const SizedBox(height: 10),
                               Expanded(
-                                child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 140),
-                                  switchInCurve: Curves.easeOutCubic,
-                                  switchOutCurve: Curves.easeInCubic,
-                                  child: KeyedSubtree(
-                                    key: ValueKey<int>(_selectedIndex),
-                                    child: _buildActivePage(),
+                                // 根节点已不再监听 AppController；当前页面
+                                // 仍需要跟随设置 / 配置文件 / 生命周期变化，
+                                // 因此把监听收窄到页面这一层。
+                                child: ListenableBuilder(
+                                  listenable: ctrl,
+                                  builder: (context, _) => AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 140),
+                                    switchInCurve: Curves.easeOutCubic,
+                                    switchOutCurve: Curves.easeInCubic,
+                                    child: KeyedSubtree(
+                                      key: ValueKey<int>(_selectedIndex),
+                                      child: _buildActivePage(),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -151,12 +161,16 @@ class _MeridianShellState extends State<MeridianShell> {
                 const SizedBox(width: 8),
                 Flexible(
                   flex: 0,
-                  child: MeridianPill(
-                    text: ctrl.lifecycleState.label,
-                    dotColor:
-                        ctrl.isConnected ? mc.signalUp : mc.inkMuted,
-                    fg: ctrl.isConnected ? mc.signalUp : mc.inkMuted,
-                    bg: ctrl.isConnected ? mc.signalUpSoft : mc.surfaceRecessed,
+                  child: ListenableBuilder(
+                    listenable: ctrl,
+                    builder: (context, _) => MeridianPill(
+                      text: ctrl.lifecycleState.label,
+                      dotColor: ctrl.isConnected ? mc.signalUp : mc.inkMuted,
+                      fg: ctrl.isConnected ? mc.signalUp : mc.inkMuted,
+                      bg: ctrl.isConnected
+                          ? mc.signalUpSoft
+                          : mc.surfaceRecessed,
+                    ),
                   ),
                 ),
               ],
@@ -198,7 +212,10 @@ class _MeridianShellState extends State<MeridianShell> {
               child: Divider(height: 1, color: mc.border),
             ),
           ),
-          body: _buildActivePage(),
+          body: ListenableBuilder(
+            listenable: ctrl,
+            builder: (context, _) => _buildActivePage(),
+          ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: navIndex,
             backgroundColor: mc.surface,
@@ -272,242 +289,258 @@ class _DesktopSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final topInset = (!kIsWeb && Platform.isMacOS) ? 28.0 : 18.0;
-    final connected = controller.isConnected;
-
-    final monitorItems = <_NavItemSpec>[
-      const _NavItemSpec(index: 0, icon: Icons.tune_rounded, label: '控制台'),
-      _NavItemSpec(
-        index: 1,
-        icon: Icons.hub_outlined,
-        label: '策略组',
-        badge: '${controller.activeNodes.length}',
-      ),
-      _NavItemSpec(
-        index: 3,
-        icon: Icons.swap_horiz_rounded,
-        label: '实时连接',
-        badge: controller.connections.isNotEmpty
-            ? '${controller.connections.length}'
-            : null,
-      ),
-      const _NavItemSpec(
-        index: 4,
-        icon: Icons.terminal_rounded,
-        label: '内核日志',
-      ),
-      const _NavItemSpec(
-        index: 10,
-        icon: Icons.travel_explore_rounded,
-        label: 'DNS 查询',
-      ),
-    ];
-
-    final configItems = <_NavItemSpec>[
-      _NavItemSpec(
-        index: 2,
-        icon: Icons.layers_outlined,
-        label: '订阅与配置',
-        badge: '${controller.profiles.length}',
-      ),
-      const _NavItemSpec(
-        index: 5,
-        icon: Icons.alt_route_rounded,
-        label: '路由与 DNS',
-      ),
-      const _NavItemSpec(
-        index: 7,
-        icon: Icons.cloud_upload_outlined,
-        label: '模板与部署',
-      ),
-      const _NavItemSpec(
-        index: 8,
-        icon: Icons.dns_outlined,
-        label: 'Sub-Store',
-      ),
-    ];
-
-    final systemItems = <_NavItemSpec>[
-      const _NavItemSpec(
-        index: 9,
-        icon: Icons.memory_rounded,
-        label: '核心管理',
-      ),
-      const _NavItemSpec(
-        index: 6,
-        icon: Icons.settings_outlined,
-        label: '核心设置',
-      ),
-    ];
 
     return Container(
       width: 232,
       color: mc.sidebarBg,
       padding: EdgeInsets.fromLTRB(12, topInset, 12, 14),
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final connected = controller.isConnected;
+
+          final configItems = <_NavItemSpec>[
+            _NavItemSpec(
+              index: 2,
+              icon: Icons.layers_outlined,
+              label: '订阅与配置',
+              badge: '${controller.profiles.length}',
+            ),
+            const _NavItemSpec(
+              index: 5,
+              icon: Icons.alt_route_rounded,
+              label: '路由与 DNS',
+            ),
+            const _NavItemSpec(
+              index: 7,
+              icon: Icons.cloud_upload_outlined,
+              label: '模板与部署',
+            ),
+            const _NavItemSpec(
+              index: 8,
+              icon: Icons.dns_outlined,
+              label: 'Sub-Store',
+            ),
+          ];
+
+          final systemItems = <_NavItemSpec>[
+            const _NavItemSpec(
+              index: 9,
+              icon: Icons.memory_rounded,
+              label: '核心管理',
+            ),
+            const _NavItemSpec(
+              index: 6,
+              icon: Icons.settings_outlined,
+              label: '核心设置',
+            ),
+          ];
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const _SidebarSectionLabel(label: '运行监控'),
+                      const SizedBox(height: 6),
+                      // 连接数徽章来自高频遥测，单独收窄通知范围。
+                      ListenableBuilder(
+                        listenable: controller.telemetry,
+                        builder: (context, _) {
+                          final monitorItems = <_NavItemSpec>[
+                            const _NavItemSpec(
+                              index: 0,
+                              icon: Icons.tune_rounded,
+                              label: '控制台',
+                            ),
+                            _NavItemSpec(
+                              index: 1,
+                              icon: Icons.hub_outlined,
+                              label: '策略组',
+                              badge: '${controller.activeNodes.length}',
+                            ),
+                            _NavItemSpec(
+                              index: 3,
+                              icon: Icons.swap_horiz_rounded,
+                              label: '实时连接',
+                              badge: controller.connections.isNotEmpty
+                                  ? '${controller.connections.length}'
+                                  : null,
+                            ),
+                            const _NavItemSpec(
+                              index: 4,
+                              icon: Icons.terminal_rounded,
+                              label: '内核日志',
+                            ),
+                            const _NavItemSpec(
+                              index: 10,
+                              icon: Icons.travel_explore_rounded,
+                              label: 'DNS 查询',
+                            ),
+                          ];
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final item in monitorItems) ...[
+                                _SidebarNavButton(
+                                  icon: item.icon,
+                                  label: item.label,
+                                  badge: item.badge,
+                                  selected: selectedIndex == item.index,
+                                  onTap: () => onSelect(item.index),
+                                ),
+                                const SizedBox(height: 3),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      const _SidebarSectionLabel(label: '配置与路由'),
+                      const SizedBox(height: 6),
+                      for (final item in configItems) ...[
+                        _SidebarNavButton(
+                          icon: item.icon,
+                          label: item.label,
+                          badge: item.badge,
+                          selected: selectedIndex == item.index,
+                          onTap: () => onSelect(item.index),
+                        ),
+                        const SizedBox(height: 3),
+                      ],
+                      const SizedBox(height: 14),
+                      const _SidebarSectionLabel(label: '系统'),
+                      const SizedBox(height: 6),
+                      for (final item in systemItems) ...[
+                        _SidebarNavButton(
+                          icon: item.icon,
+                          label: item.label,
+                          badge: item.badge,
+                          selected: selectedIndex == item.index,
+                          onTap: () => onSelect(item.index),
+                        ),
+                        const SizedBox(height: 3),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              // Bottom Live Telemetry Status Dock
+              _SidebarStatusDock(controller: controller, connected: connected),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 侧边栏底部的运行状态坞：状态与端口跟随 AppController，速率读数单独监听
+/// 遥测 Notifier，避免每秒重绘整个导航栏。
+class _SidebarStatusDock extends StatelessWidget {
+  const _SidebarStatusDock({required this.controller, required this.connected});
+
+  final AppController controller;
+  final bool connected;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: mc.surface,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(
+          color: connected ? mc.signalUp.withValues(alpha: 0.35) : mc.border,
+        ),
+        boxShadow: MeridianTheme.cardShadowFor(mc),
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const _SidebarSectionLabel(label: '运行监控'),
-                  const SizedBox(height: 6),
-                  for (final item in monitorItems) ...[
-                    _SidebarNavButton(
-                      icon: item.icon,
-                      label: item.label,
-                      badge: item.badge,
-                      selected: selectedIndex == item.index,
-                      onTap: () => onSelect(item.index),
-                    ),
-                    const SizedBox(height: 3),
-                  ],
-                  const SizedBox(height: 14),
-                  const _SidebarSectionLabel(label: '配置与路由'),
-                  const SizedBox(height: 6),
-                  for (final item in configItems) ...[
-                    _SidebarNavButton(
-                      icon: item.icon,
-                      label: item.label,
-                      badge: item.badge,
-                      selected: selectedIndex == item.index,
-                      onTap: () => onSelect(item.index),
-                    ),
-                    const SizedBox(height: 3),
-                  ],
-                  const SizedBox(height: 14),
-                  const _SidebarSectionLabel(label: '系统'),
-                  const SizedBox(height: 6),
-                  for (final item in systemItems) ...[
-                    _SidebarNavButton(
-                      icon: item.icon,
-                      label: item.label,
-                      badge: item.badge,
-                      selected: selectedIndex == item.index,
-                      onTap: () => onSelect(item.index),
-                    ),
-                    const SizedBox(height: 3),
-                  ],
-                ],
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: connected ? mc.signalUp : mc.inkMuted,
+                  shape: BoxShape.circle,
+                  boxShadow: connected
+                      ? [
+                          BoxShadow(
+                            color: mc.signalUp.withValues(alpha: 0.55),
+                            blurRadius: 6,
+                          ),
+                        ]
+                      : null,
+                ),
               ),
-            ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  controller.lifecycleState.label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: mc.inkPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: mc.surfaceRecessed,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: mc.borderSubtle),
+                ),
+                child: Text(
+                  ':${controller.effectiveMixedPort}',
+                  style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          // Bottom Live Telemetry Status Dock
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: mc.surface,
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(
-                color: connected
-                    ? mc.signalUp.withValues(alpha: 0.35)
-                    : mc.border,
-              ),
-              boxShadow: MeridianTheme.cardShadowFor(mc),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 9),
+          Divider(height: 1, color: mc.borderSubtle),
+          const SizedBox(height: 9),
+          ListenableBuilder(
+            listenable: controller.telemetry,
+            builder: (context, _) => Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: connected ? mc.signalUp : mc.inkMuted,
-                        shape: BoxShape.circle,
-                        boxShadow: connected
-                            ? [
-                                BoxShadow(
-                                  color: mc.signalUp.withValues(alpha: 0.55),
-                                  blurRadius: 6,
-                                ),
-                              ]
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        controller.lifecycleState.label,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: mc.inkPrimary,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: mc.surfaceRecessed,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: mc.borderSubtle),
-                      ),
-                      child: Text(
-                        ':${controller.effectiveMixedPort}',
-                        style: MeridianTheme.mono(
-                          size: 10.5,
-                          color: mc.inkMuted,
-                        ),
+                    Icon(Icons.south_rounded, size: 12, color: mc.accent),
+                    const SizedBox(width: 4),
+                    Text(
+                      formatBytes(controller.currentDownBps, perSecond: true),
+                      style: MeridianTheme.mono(
+                        size: 11,
+                        weight: FontWeight.w600,
+                        color: mc.accent,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 9),
-                Divider(height: 1, color: mc.borderSubtle),
-                const SizedBox(height: 9),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.south_rounded,
-                          size: 12,
-                          color: mc.accent,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          formatBytes(
-                            controller.currentDownBps,
-                            perSecond: true,
-                          ),
-                          style: MeridianTheme.mono(
-                            size: 11,
-                            weight: FontWeight.w600,
-                            color: mc.accent,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.north_rounded,
-                          size: 12,
-                          color: mc.signalUp,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          formatBytes(
-                            controller.currentUpBps,
-                            perSecond: true,
-                          ),
-                          style: MeridianTheme.mono(
-                            size: 11,
-                            weight: FontWeight.w600,
-                            color: mc.signalUp,
-                          ),
-                        ),
-                      ],
+                    Icon(Icons.north_rounded, size: 12, color: mc.signalUp),
+                    const SizedBox(width: 4),
+                    Text(
+                      formatBytes(controller.currentUpBps, perSecond: true),
+                      style: MeridianTheme.mono(
+                        size: 11,
+                        weight: FontWeight.w600,
+                        color: mc.signalUp,
+                      ),
                     ),
                   ],
                 ),
