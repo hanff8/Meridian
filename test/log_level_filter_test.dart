@@ -339,7 +339,14 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.textContaining('当前内核日志级别：Debug'), findsOneWidget);
+      expect(
+        tester
+            .widget<DropdownButton<String>>(
+              find.byType(DropdownButton<String>),
+            )
+            .value,
+        'debug',
+      );
       expect(find.text('4 条记录'), findsOneWidget);
       expect(find.text('debug-line-01'), findsOneWidget);
       expect(find.text('info-line-02'), findsOneWidget);
@@ -350,7 +357,14 @@ void main() {
       await tester.runAsync(() => ctrl.setLogLevel('warn'));
       await tester.pump();
 
-      expect(find.textContaining('当前内核日志级别：Warn'), findsOneWidget);
+      expect(
+        tester
+            .widget<DropdownButton<String>>(
+              find.byType(DropdownButton<String>),
+            )
+            .value,
+        'warn',
+      );
       expect(find.text('2 条记录'), findsOneWidget);
       expect(find.text('debug-line-01'), findsNothing);
       expect(find.text('info-line-02'), findsNothing);
@@ -364,7 +378,14 @@ void main() {
       ctrl.debugAppendLog('late-fatal-shown', level: 'fatal');
       await tester.pump();
 
-      expect(find.textContaining('当前内核日志级别：Error'), findsOneWidget);
+      expect(
+        tester
+            .widget<DropdownButton<String>>(
+              find.byType(DropdownButton<String>),
+            )
+            .value,
+        'error',
+      );
       expect(find.text('2 条记录'), findsOneWidget);
       expect(find.text('warn-line-03'), findsNothing);
       expect(find.text('late-info-ignored'), findsNothing);

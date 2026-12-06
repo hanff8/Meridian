@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/config/dns_route_builder.dart';
+import '../../core/config/dynamic_rule_parser.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
@@ -28,6 +30,17 @@ const double _kTrailingGap = 6;
 const double _kRowInset = 8;
 const double _kMinTableWidth = 988;
 const double _kDetailLabelWidth = 72;
+
+/// 窄屏断点：低于该宽度改用双行卡片，绝不在手机上挤压 8 列表格。
+const double _kCardBreakpoint = 600;
+
+/// 连接列表的展示项：区分仍在活动的连接与「保留已关闭」产生的历史项。
+class _ConnView {
+  const _ConnView(this.item, {this.closed = false});
+
+  final ActiveConnection item;
+  final bool closed;
+}
 
 /// 可排序列：点击表头按钮后，按该维度对过滤后的连接列表升/降序排列。
 enum _ConnSortColumn {
@@ -115,6 +128,109 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
     return '${diff.inHours}h ${(diff.inMinutes % 60)}m';
   }
 
+  bool _paused = false;
+  bool _keepClosed = false;
+
+  /// 暂停刷新时冻结的快照：让用户能细看瞬时连接而列表不跳动。
+  List<ActiveConnection>? _pausedSnapshot;
+  Map<String, ActiveConnection>? _pausedClosed;
+
+  /// 「保留已关闭」：记录上一轮仍存在、这一轮已消失的连接。
+  final Map<String, ActiveConnection> _lastSeen = {};
+  final Map<String, ActiveConnection> _closed = {};
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.telemetry.addListener(_trackClosedConnections);
+  }
+
+  @override
+  void didUpdateWidget(covariant ConnectionsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.telemetry.removeListener(_trackClosedConnections);
+      widget.controller.telemetry.addListener(_trackClosedConnections);
+      _lastSeen.clear();
+      _closed.clear();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.telemetry.removeListener(_trackClosedConnections);
+    super.dispose();
+  }
+
+  /// 在遥测通知时先行比对连接集合，把刚落幕的连接收进 [_closed]。
+  ///
+  /// 不需要 setState：本页的 [ListenableBuilder] 监听同一个 notifier，
+  /// 随后会用更新后的 [_closed] 重建。
+  void _trackClosedConnections() {
+    if (!_keepClosed || _paused) return;
+    final current = widget.controller.connections;
+    final ids = <String>{for (final conn in current) conn.id};
+    for (final entry in _lastSeen.entries.toList()) {
+      if (!ids.contains(entry.key)) {
+        _closed[entry.key] = entry.value;
+      }
+    }
+    _lastSeen
+      ..clear()
+      ..addEntries(current.map((conn) => MapEntry(conn.id, conn)));
+  }
+
+  void _togglePaused() {
+    setState(() {
+      _paused = !_paused;
+      if (_paused) {
+        _pausedSnapshot = List<ActiveConnection>.of(
+          widget.controller.connections,
+        );
+        _pausedClosed = Map<String, ActiveConnection>.of(_closed);
+      } else {
+        _pausedSnapshot = null;
+        _pausedClosed = null;
+      }
+    });
+  }
+
+  void _toggleKeepClosed() {
+    setState(() {
+      _keepClosed = !_keepClosed;
+      _closed.clear();
+      _lastSeen
+        ..clear()
+        ..addEntries(
+          widget.controller.connections.map((c) => MapEntry(c.id, c)),
+        );
+    });
+  }
+
+  /// 出站策略筛选：按链路末端的真实出站与规则动作归类。
+  bool _matchesPolicy(ActiveConnection conn) {
+    if (_policyFilter == 'ALL') return true;
+    final chainText = conn.chains.join(' ').toLowerCase();
+    final ruleText = conn.rule.toLowerCase();
+    final blocked =
+        chainText.contains('reject') ||
+        chainText.contains('block') ||
+        ruleText.contains('reject') ||
+        ruleText.contains('block') ||
+        ruleText.contains('drop');
+    final direct =
+        !blocked &&
+        (chainText.contains('direct') || ruleText.contains('direct'));
+    return switch (_policyFilter) {
+      'BLOCK' => blocked,
+      'DIRECT' => direct,
+      'PROXY' => !blocked && !direct,
+      _ => true,
+    };
+  }
+
+  String _policyFilter = 'ALL';
+
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
@@ -122,19 +238,40 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
     return ListenableBuilder(
       listenable: ctrl.telemetry,
       builder: (context, _) {
-        final all = ctrl.connections;
+        final live = ctrl.connections;
+        // 暂停刷新时展示冻结快照，新到达的连接不会插入列表打断阅读。
+        final base = _paused
+            ? (_pausedSnapshot ?? const <ActiveConnection>[])
+            : live;
+        final closedMap = _paused
+            ? (_pausedClosed ?? const <String, ActiveConnection>{})
+            : _closed;
         final q = _query.trim().toLowerCase();
 
-        final filtered = all.where((conn) {
+        final views = <_ConnView>[
+          for (final conn in base) _ConnView(conn),
+          if (_keepClosed)
+            for (final conn in closedMap.values) _ConnView(conn, closed: true),
+        ];
+
+        final filtered = views.where((view) {
+          final conn = view.item;
           if (_networkFilter != 'ALL' && conn.network != _networkFilter) {
             return false;
           }
+          if (!_matchesPolicy(conn)) return false;
           if (q.isEmpty) return true;
           return conn.destination.toLowerCase().contains(q) ||
               conn.rule.toLowerCase().contains(q) ||
               conn.chains.any((c) => c.toLowerCase().contains(q)) ||
               conn.processName.toLowerCase().contains(q);
-        }).toList()..sort(_compareConnection);
+        }).toList()..sort((a, b) => _compareConnection(a.item, b.item));
+
+        final visibleActive = filtered.where((v) => !v.closed).length;
+        final visibleClosed = filtered.length - visibleActive;
+        final badgeText = visibleClosed > 0
+            ? '活动 $visibleActive · 已关闭 $visibleClosed'
+            : '活动 $visibleActive / 总计 ${base.length}';
 
         return Padding(
           padding: const EdgeInsets.all(22),
@@ -144,9 +281,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
               MeridianPageHeader(
                 title: '活动会话追踪',
                 subtitle: '实时监视通过 Clash API 捕获的 TCP / UDP 连接与规则命中链路',
-                badge: MeridianPill(
-                  text: '活动 ${filtered.length} / 总计 ${all.length}',
-                ),
+                badge: MeridianPill(text: badgeText),
               ),
               const SizedBox(height: 14),
               _ConnectionsToolbar(
@@ -154,7 +289,14 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                 onFilterChanged: (value) =>
                     setState(() => _networkFilter = value),
                 onQueryChanged: (value) => setState(() => _query = value),
-                onCloseAll: all.isEmpty ? null : ctrl.closeAllConnections,
+                policy: _policyFilter,
+                onPolicyChanged: (value) =>
+                    setState(() => _policyFilter = value),
+                paused: _paused,
+                onTogglePaused: _togglePaused,
+                keepClosed: _keepClosed,
+                onToggleKeepClosed: _toggleKeepClosed,
+                onCloseAll: live.isEmpty ? null : ctrl.closeAllConnections,
                 onQuickRule: _openQuickDynamicRule,
               ),
               const SizedBox(height: 12),
@@ -249,6 +391,12 @@ class _ConnectionsToolbar extends StatelessWidget {
     required this.filter,
     required this.onFilterChanged,
     required this.onQueryChanged,
+    required this.policy,
+    required this.onPolicyChanged,
+    required this.paused,
+    required this.onTogglePaused,
+    required this.keepClosed,
+    required this.onToggleKeepClosed,
     required this.onCloseAll,
     required this.onQuickRule,
   });
@@ -256,6 +404,15 @@ class _ConnectionsToolbar extends StatelessWidget {
   final String filter;
   final ValueChanged<String> onFilterChanged;
   final ValueChanged<String> onQueryChanged;
+
+  /// 出站策略筛选：ALL / PROXY / DIRECT / BLOCK。
+  final String policy;
+  final ValueChanged<String> onPolicyChanged;
+
+  final bool paused;
+  final VoidCallback onTogglePaused;
+  final bool keepClosed;
+  final VoidCallback onToggleKeepClosed;
   final VoidCallback? onCloseAll;
 
   /// 不依赖具体连接，直接打开动态规则对话框。
@@ -267,11 +424,18 @@ class _ConnectionsToolbar extends StatelessWidget {
     ('UDP', 'UDP'),
   ];
 
+  static const List<(String, String)> _policyOptions = [
+    ('ALL', '全部'),
+    ('PROXY', 'Proxy'),
+    ('DIRECT', 'Direct'),
+    ('BLOCK', 'Block'),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
 
-    final chips = Wrap(
+    final networkChips = Wrap(
       spacing: 6,
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -282,6 +446,31 @@ class _ConnectionsToolbar extends StatelessWidget {
             selected: filter == option.$1,
             onSelected: () => onFilterChanged(option.$1),
           ),
+      ],
+    );
+
+    final chips = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        networkChips,
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              '出站策略',
+              style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+            ),
+            for (final option in _policyOptions)
+              _FilterPill(
+                label: option.$2,
+                selected: policy == option.$1,
+                onSelected: () => onPolicyChanged(option.$1),
+              ),
+          ],
+        ),
       ],
     );
 
@@ -318,6 +507,29 @@ class _ConnectionsToolbar extends StatelessWidget {
       onPressed: onQuickRule,
     );
 
+    final pauseToggle = _ToolbarAction(
+      icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+      label: paused ? '继续刷新' : '暂停刷新',
+      active: paused,
+      tone: mc.accent,
+      onPressed: onTogglePaused,
+    );
+
+    final keepClosedToggle = _ToolbarAction(
+      icon: Icons.history_rounded,
+      label: '保留已关闭',
+      active: keepClosed,
+      tone: mc.accent,
+      onPressed: onToggleKeepClosed,
+    );
+
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [quickRule, pauseToggle, keepClosedToggle, action],
+    );
+
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -327,18 +539,22 @@ class _ConnectionsToolbar extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxWidth >= 760) {
+          if (constraints.maxWidth >= 980) {
             return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
                   child: Align(alignment: Alignment.centerLeft, child: chips),
                 ),
                 const SizedBox(width: _kColGap),
-                SizedBox(width: 240, child: search),
+                SizedBox(width: 220, child: search),
                 const SizedBox(width: _kColGap),
-                quickRule,
-                const SizedBox(width: 8),
-                action,
+                Flexible(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: actions,
+                  ),
+                ),
               ],
             );
           }
@@ -347,15 +563,9 @@ class _ConnectionsToolbar extends StatelessWidget {
             children: [
               Align(alignment: Alignment.centerLeft, child: chips),
               const SizedBox(height: _kColGap),
-              Row(
-                children: [
-                  Expanded(child: search),
-                  const SizedBox(width: _kColGap),
-                  quickRule,
-                  const SizedBox(width: 8),
-                  action,
-                ],
-              ),
+              search,
+              const SizedBox(height: _kColGap),
+              actions,
             ],
           );
         },
@@ -380,7 +590,7 @@ class _ConnectionTable extends StatefulWidget {
     required this.onSort,
   });
 
-  final List<ActiveConnection> items;
+  final List<_ConnView> items;
   final String Function(DateTime) ageFormatter;
   final void Function(String id) onClose;
   final void Function(ActiveConnection item) onAddRule;
@@ -409,6 +619,29 @@ class _ConnectionTableState extends State<_ConnectionTable> {
     final mc = context.mc;
     return LayoutBuilder(
       builder: (context, constraints) {
+        if (constraints.maxWidth < _kCardBreakpoint) {
+          // 手机窄屏：放弃横向挤压的多列表格，改为双行卡片列表。
+          final hasBoundedHeight = constraints.hasBoundedHeight;
+          return ListView.separated(
+            controller: _verticalController,
+            primary: false,
+            shrinkWrap: !hasBoundedHeight,
+            physics: hasBoundedHeight
+                ? null
+                : const NeverScrollableScrollPhysics(),
+            itemCount: widget.items.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final view = widget.items[index];
+              return _ConnectionCard(
+                view: view,
+                onClose: () => widget.onClose(view.item.id),
+                onTap: () => widget.onDetail(view.item),
+              );
+            },
+          );
+        }
+
         final tableWidth = math.max(constraints.maxWidth, _kMinTableWidth);
         final needsHorizontalScroll = constraints.maxWidth < _kMinTableWidth;
         final hasBoundedHeight = constraints.hasBoundedHeight;
@@ -424,9 +657,11 @@ class _ConnectionTableState extends State<_ConnectionTable> {
           itemCount: widget.items.length,
           separatorBuilder: (_, _) => const SizedBox(height: 4),
           itemBuilder: (context, index) {
-            final item = widget.items[index];
+            final view = widget.items[index];
+            final item = view.item;
             return _ConnectionRow(
               item: item,
+              closed: view.closed,
               ageText: widget.ageFormatter(item.startTime),
               onClose: () => widget.onClose(item.id),
               onAddRule: () => widget.onAddRule(item),
@@ -651,6 +886,7 @@ class _SortLabel extends StatelessWidget {
 class _ConnectionRow extends StatefulWidget {
   const _ConnectionRow({
     required this.item,
+    required this.closed,
     required this.ageText,
     required this.onClose,
     required this.onAddRule,
@@ -658,6 +894,7 @@ class _ConnectionRow extends StatefulWidget {
   });
 
   final ActiveConnection item;
+  final bool closed;
   final String ageText;
   final VoidCallback onClose;
   final VoidCallback onAddRule;
@@ -694,7 +931,11 @@ class _ConnectionRowState extends State<_ConnectionRow> {
             vertical: 7,
           ),
           decoration: BoxDecoration(
-            color: _hovered ? mc.surfaceHover : Colors.transparent,
+            color: _hovered
+                ? mc.surfaceHover
+                : widget.closed
+                ? mc.surfaceRecessed
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
           child: _ConnectionColumnsRow(
@@ -718,16 +959,26 @@ class _ConnectionRowState extends State<_ConnectionRow> {
                 ),
               ),
             ),
-            destination: Text(
-              item.destination,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: MeridianTheme.mono(
-                size: 12.5,
-                weight: FontWeight.w600,
-                color: mc.inkPrimary,
-                height: 1.25,
-              ),
+            destination: Row(
+              children: [
+                if (widget.closed) ...[
+                  const _ClosedPill(),
+                  const SizedBox(width: 5),
+                ],
+                Expanded(
+                  child: Text(
+                    item.destination,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MeridianTheme.mono(
+                      size: 12.5,
+                      weight: FontWeight.w600,
+                      color: widget.closed ? mc.inkMuted : mc.inkPrimary,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+              ],
             ),
             process: Text(
               processText.isEmpty ? '—' : processText,
@@ -854,6 +1105,193 @@ class _ConnectionRowState extends State<_ConnectionRow> {
   }
 }
 
+/// 窄屏双行连接卡片：第一行目标 / 进程 / 实时速率，第二行协议 / 规则链路 / 断开。
+class _ConnectionCard extends StatelessWidget {
+  const _ConnectionCard({
+    required this.view,
+    required this.onClose,
+    required this.onTap,
+  });
+
+  final _ConnView view;
+  final VoidCallback onClose;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final item = view.item;
+    final isUdp = item.network == 'UDP';
+    final badgeFg = isUdp ? mc.warning : mc.accent;
+    final badgeBg = isUdp ? mc.warningSoft : mc.accentSoft;
+    final process = item.processName.trim();
+    final rule = item.rule.trim();
+    final chain = item.chains.reversed.join(' › ').trim();
+    final detail = [
+      rule.isEmpty ? '—' : rule,
+      if (chain.isNotEmpty) chain,
+    ].join(' › ');
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: view.closed ? mc.surfaceRecessed : mc.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: view.closed ? mc.borderSubtle : mc.border,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: Text(
+                    item.destination,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MeridianTheme.mono(
+                      size: 12.5,
+                      weight: FontWeight.w700,
+                      color: view.closed ? mc.inkMuted : mc.inkPrimary,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+                if (process.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 3,
+                    child: Text(
+                      process,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: mc.inkMuted,
+                        height: 1.25,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 8),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text:
+                            '↓ ${formatBytes(item.downloadSpeed, perSecond: true)}',
+                        style: TextStyle(color: mc.accent),
+                      ),
+                      const TextSpan(text: '  '),
+                      TextSpan(
+                        text:
+                            '↑ ${formatBytes(item.uploadSpeed, perSecond: true)}',
+                        style: TextStyle(color: mc.signalUp),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  style: MeridianTheme.mono(
+                    size: 10,
+                    weight: FontWeight.w500,
+                    color: mc.inkMuted,
+                    height: 1.2,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Text(
+                    item.network,
+                    style: MeridianTheme.mono(
+                      size: 10,
+                      weight: FontWeight.w700,
+                      color: badgeFg,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                if (view.closed) ...[
+                  const _ClosedPill(),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: Text(
+                    detail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: view.closed ? mc.inkMuted : mc.inkSecondary,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: _kTrailingWidth,
+                  child: _RowAction(
+                    icon: Icons.close_rounded,
+                    tooltip: '终止此连接',
+                    onTap: onClose,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「已关闭」徽章：配合灰底 / 弱化文字标示保留的历史连接。
+class _ClosedPill extends StatelessWidget {
+  const _ClosedPill();
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: mc.borderSubtle),
+      ),
+      child: Text(
+        '已关闭',
+        maxLines: 1,
+        style: MeridianTheme.mono(
+          size: 9.5,
+          weight: FontWeight.w700,
+          color: mc.inkMuted,
+          height: 1.2,
+        ),
+      ),
+    );
+  }
+}
+
 /// 弹窗内的单个字段行：标签 + 可点击复制的值。
 class _DetailField extends StatelessWidget {
   const _DetailField({
@@ -943,6 +1381,117 @@ String _formatConnectionDuration(DateTime start) {
   return '${s}s';
 }
 
+/// 从 Clash 连接目标里取出主机名，兼容 `host:port`、`[ipv6]:port` 与裸主机。
+String destinationHost(String destination) {
+  final value = destination.trim();
+  if (value.isEmpty) return '';
+  if (value.startsWith('[')) {
+    final end = value.indexOf(']');
+    if (end > 0) return value.substring(1, end);
+  }
+  final firstColon = value.indexOf(':');
+  final lastColon = value.lastIndexOf(':');
+  if (firstColon > 0 && firstColon == lastColon) {
+    final host = value.substring(0, lastColon).trim();
+    if (host.isNotEmpty) return host;
+  }
+  return value;
+}
+
+/// 快捷分流：直接写入全局路由规则；内核运行中会立即热重载并提示。
+Future<void> _applyConnectionQuickRule(
+  BuildContext context,
+  AppController controller, {
+  required String type,
+  required String value,
+  required String policy,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final matchValue = value.trim();
+  if (matchValue.isEmpty) return;
+
+  final RouteRule rule;
+  try {
+    rule = buildDynamicRouteRule(
+      type: type,
+      value: matchValue,
+      policy: policy,
+      proxyTag: controller.settings.effectiveRouteProxyOutboundTag,
+    );
+  } catch (error) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('无法生成规则：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    return;
+  }
+
+  final result = await controller.addDynamicRouteRules([rule]);
+  if (!context.mounted) return;
+
+  final parts = <String>[
+    if (result.added > 0) '新增 ${result.added} 条',
+    if (result.updated > 0) '更新 ${result.updated} 条',
+    if (result.skipped > 0) '跳过 ${result.skipped} 条',
+  ];
+  final summary = parts.isEmpty ? '规则未变化' : parts.join('，');
+  final connected = controller.isConnected;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          connected ? '$summary，配置已更新并热重载生效' : '$summary，将在下次启动内核时生效',
+        ),
+        duration: const Duration(seconds: 3),
+        behavior: SnackBarBehavior.floating,
+        action: connected
+            ? SnackBarAction(
+                label: '立即重载',
+                onPressed: () {
+                  controller.reloadTunnelIfRunning();
+                },
+              )
+            : null,
+      ),
+    );
+}
+
+/// 详情弹窗里的一键规则按钮。
+class _QuickRuleButton extends StatelessWidget {
+  const _QuickRuleButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 14),
+      label: Text(label, style: const TextStyle(fontSize: 11.5)),
+      style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        foregroundColor: mc.accent,
+        side: BorderSide(color: mc.borderStrong),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        minimumSize: const Size(0, 30),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    );
+  }
+}
+
 void _showConnectionDetailDialog(
   BuildContext context,
   ActiveConnection item,
@@ -1007,6 +1556,56 @@ void _showConnectionDetailDialog(
                         );
                     },
                   ),
+                const SizedBox(height: 10),
+                Text(
+                  '一键分流（写入全局路由规则）',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: mc.inkMuted,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _QuickRuleButton(
+                      icon: Icons.link_rounded,
+                      label: '域名加入直连',
+                      onTap: () => _applyConnectionQuickRule(
+                        context,
+                        controller,
+                        type: 'DOMAIN-SUFFIX',
+                        value: destinationHost(item.destination),
+                        policy: 'DIRECT',
+                      ),
+                    ),
+                    _QuickRuleButton(
+                      icon: Icons.alt_route_rounded,
+                      label: '域名加入代理',
+                      onTap: () => _applyConnectionQuickRule(
+                        context,
+                        controller,
+                        type: 'DOMAIN-SUFFIX',
+                        value: destinationHost(item.destination),
+                        policy: 'PROXY',
+                      ),
+                    ),
+                    if (item.processName.trim().isNotEmpty)
+                      _QuickRuleButton(
+                        icon: Icons.memory_rounded,
+                        label: '进程加入直连',
+                        onTap: () => _applyConnectionQuickRule(
+                          context,
+                          controller,
+                          type: 'PROCESS-NAME',
+                          value: item.processName.trim(),
+                          policy: 'DIRECT',
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -1183,12 +1782,16 @@ class _ToolbarAction extends StatefulWidget {
     required this.label,
     required this.onPressed,
     this.tone,
+    this.active = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
   final Color? tone;
+
+  /// 切换类按钮的选中态：用强调色描边与柔和底色。
+  final bool active;
 
   @override
   State<_ToolbarAction> createState() => _ToolbarActionState();
@@ -1202,15 +1805,23 @@ class _ToolbarActionState extends State<_ToolbarAction> {
     final mc = context.mc;
     final enabled = widget.onPressed != null;
     final tone = widget.tone;
-    final fg = enabled ? (tone ?? mc.inkSecondary) : mc.inkMuted;
+    final fg = enabled
+        ? (tone ?? (widget.active ? mc.accent : mc.inkSecondary))
+        : mc.inkMuted;
     final bg = !enabled
         ? mc.surfaceRecessed
+        : widget.active
+        ? mc.accentSoft
         : _hovered
         ? (tone == null
               ? mc.surfaceHover
               : Color.alphaBlend(tone.withValues(alpha: 0.1), mc.surface))
         : mc.surface;
-    final borderColor = enabled && _hovered ? mc.borderStrong : mc.border;
+    final borderColor = widget.active
+        ? mc.accent.withValues(alpha: 0.5)
+        : enabled && _hovered
+        ? mc.borderStrong
+        : mc.border;
 
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,

@@ -326,7 +326,7 @@ void main() {
     );
   });
 
-  testWidgets('窄屏手机 360x800 无溢出并支持横向滚动查看完整列', (tester) async {
+  testWidgets('窄屏手机 360x800 使用双行卡片视图且无溢出', (tester) async {
     _setViewport(tester, const Size(360, 800));
     final controller = createController();
 
@@ -334,22 +334,26 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('规则/链路'), findsNothing);
+    // 卡片视图不再渲染 8 列桌面表头。
+    expect(find.text('目标'), findsNothing);
+    expect(find.text('时长 ▼'), findsNothing);
 
-    // 横向滚动视口存在且可向右滚动查看右侧「时长」列。
-    final horizontalScrollFinder = find.byWidgetPredicate(
-      (w) =>
-          w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+    // 三条连接都以卡片形式展示目标、协议与规则链路。
+    expect(find.text('zeta.example.com:443'), findsOneWidget);
+    expect(find.text('alpha.example.com:443'), findsOneWidget);
+    expect(find.text('mid.example.com:80'), findsOneWidget);
+    expect(find.byTooltip('终止此连接'), findsNWidgets(3));
+    expect(find.text('RuleSet (zeta) › proxy › HK-01'), findsOneWidget);
+
+    // 不再依赖横向滚动的多列表格。
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is SingleChildScrollView &&
+            w.scrollDirection == Axis.horizontal,
+      ),
+      findsNothing,
     );
-    expect(horizontalScrollFinder, findsOneWidget);
-
-    final initialAgeX = tester.getTopLeft(find.text('时长 ▼')).dx;
-    await tester.drag(horizontalScrollFinder, const Offset(-600, 0));
-    await tester.pumpAndSettle();
-    final scrolledAgeX = tester.getTopLeft(find.text('时长 ▼')).dx;
-
-    expect(scrolledAgeX, lessThan(initialAgeX));
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('暗色主题与行点击详情/筛选/关闭交互正常', (tester) async {
@@ -395,7 +399,7 @@ void main() {
     expect(find.text('当前暂无活动连接'), findsOneWidget);
   });
 
-  testWidgets('多条连接在 360x800 下纵向滚动固定表头且横向滚动同步对齐', (tester) async {
+  testWidgets('多条连接在 360x800 下以卡片列表纵向滚动', (tester) async {
     _setViewport(tester, const Size(360, 800));
     final now = DateTime.now();
     final many = List.generate(
@@ -424,34 +428,20 @@ void main() {
     await tester.pumpWidget(_wrapScreen(controller));
     await tester.pumpAndSettle();
 
-    final headerYBefore = tester.getTopLeft(find.text('协议')).dy;
-    final firstRowYBefore = tester.getTopLeft(find.text('host-0.example.com:443')).dy;
+    expect(find.text('协议'), findsNothing);
     final listFinder = find.byType(ListView);
     expect(listFinder, findsOneWidget);
 
-    // 纵向滚动列表（从可视区域内拖拽），首行向上移动且表头 Y 坐标保持固定。
-    await tester.dragFrom(Offset(180, firstRowYBefore + 20), const Offset(0, -300));
+    final firstRowYBefore = tester
+        .getTopLeft(find.text('host-0.example.com:443'))
+        .dy;
+    // 卡片列表纵向滚动，首行向上移动。
+    await tester.drag(listFinder, const Offset(0, -300));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.text('协议')).dy, equals(headerYBefore));
     final host0Finder = find.text('host-0.example.com:443');
     if (host0Finder.evaluate().isNotEmpty) {
       expect(tester.getTopLeft(host0Finder).dy, lessThan(firstRowYBefore));
     }
-
-    // 横向滚动后，表头与可见行仍保持同一列左对齐。
-    final horizontalScrollFinder = find.byWidgetPredicate(
-      (w) =>
-          w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
-    );
-    await tester.drag(horizontalScrollFinder, const Offset(-300, 0));
-    await tester.pumpAndSettle();
-
-    expect(
-      (tester.getTopLeft(find.text('规则')).dx -
-              tester.getTopLeft(find.textContaining('Rule-').first).dx)
-          .abs(),
-      lessThan(0.5),
-    );
     expect(tester.takeException(), isNull);
   });
 }

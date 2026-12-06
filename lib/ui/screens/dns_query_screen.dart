@@ -24,6 +24,87 @@ const double _kLatencyWidth = 60;
 /// 表格最小宽度。窄屏（360×800）靠横向滚动完整展示每一列，绝不合并字段。
 const double _kTableMinWidth = 940;
 
+/// 判断一个 IP 是否落在 sing-box FakeIP 网段。
+///
+/// - IPv4：RFC 2544 保留网段 `198.18.0.0/15`（`198.18.x.x` / `198.19.x.x`）
+/// - IPv6：sing-box FakeIP 默认 `fc00::/18`（`fc00:0000::` – `fc00:3fff:...`）
+///
+/// 非 IP 文本（CNAME、TXT 等）一律返回 false，方便直接对 DNS answer 数据调用。
+bool isFakeIp(String rawIp) {
+  var ip = rawIp.trim().toLowerCase();
+  if (ip.isEmpty) return false;
+  // 去掉 IPv6 作用域后缀，如 fe80::1%eth0。
+  final zoneIndex = ip.indexOf('%');
+  if (zoneIndex >= 0) ip = ip.substring(0, zoneIndex);
+  if (ip.startsWith('[') && ip.endsWith(']')) {
+    ip = ip.substring(1, ip.length - 1);
+  }
+
+  if (ip.contains(':')) {
+    final groups = ip.split(':');
+    if (groups.isEmpty || groups.first != 'fc00') return false;
+    // 第二组为空说明是 `fc00::...` 的压缩写法，按 0 处理。
+    final second = groups.length > 1 && groups[1].isNotEmpty
+        ? int.tryParse(groups[1], radix: 16)
+        : 0;
+    if (second == null) return false;
+    return second >= 0 && second <= 0x3fff;
+  }
+
+  final parts = ip.split('.');
+  if (parts.length != 4) return false;
+  final octets = <int>[];
+  for (final part in parts) {
+    final value = int.tryParse(part);
+    if (value == null || value < 0 || value > 255) return false;
+    octets.add(value);
+  }
+  return octets[0] == 198 && (octets[1] == 18 || octets[1] == 19);
+}
+
+/// 最近查询历史的一项（域名 + 类型 + 状态 + 耗时）。
+class DnsQueryHistoryEntry {
+  const DnsQueryHistoryEntry({
+    required this.domain,
+    required this.recordType,
+    required this.status,
+    required this.elapsedMs,
+  });
+
+  final String domain;
+  final String recordType;
+  final String status;
+  final int elapsedMs;
+}
+
+/// 手动解析弹窗的本地查询历史：去重、最多 10 条、最新在前。
+class DnsQueryHistory {
+  DnsQueryHistory({this.maxEntries = 10});
+
+  final int maxEntries;
+  final List<DnsQueryHistoryEntry> _entries = [];
+
+  List<DnsQueryHistoryEntry> get entries =>
+      List<DnsQueryHistoryEntry>.unmodifiable(_entries);
+
+  void record(DnsQueryHistoryEntry entry) {
+    final domain = entry.domain.trim();
+    if (domain.isEmpty) return;
+    _entries.removeWhere(
+      (existing) =>
+          existing.domain.toLowerCase() == domain.toLowerCase() &&
+          existing.recordType.toUpperCase() ==
+              entry.recordType.toUpperCase(),
+    );
+    _entries.insert(0, entry);
+    if (_entries.length > maxEntries) {
+      _entries.removeRange(maxEntries, _entries.length);
+    }
+  }
+
+  void clear() => _entries.clear();
+}
+
 /// DNS 查询页。
 ///
 /// 主体是 sing-box 运行期间产生的实时 DNS 解析 / DNS 连接列表：日志行由
@@ -603,15 +684,25 @@ class _DnsRowState extends State<_DnsRow> {
               const SizedBox(width: _kColGap),
               Expanded(
                 flex: 3,
-                child: Text(
-                  answersText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: MeridianTheme.mono(
-                    size: 11.5,
-                    color: record.isFailure ? mc.danger : mc.inkSecondary,
-                    height: 1.25,
-                  ),
+                child: Row(
+                  children: [
+                    if (record.answers.any(isFakeIp)) ...[
+                      const _FakeIpPill(),
+                      const SizedBox(width: 5),
+                    ],
+                    Expanded(
+                      child: Text(
+                        answersText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: MeridianTheme.mono(
+                          size: 11.5,
+                          color: record.isFailure ? mc.danger : mc.inkSecondary,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: _kColGap),
@@ -729,6 +820,34 @@ class _SortHeader extends StatelessWidget {
 // -----------------------------------------------------------------------------
 // 局部徽章 / 筛选胶囊 / 页头按钮
 // -----------------------------------------------------------------------------
+
+/// 醒目的 FakeIP 标识：解析结果落在 FakeIP 网段时展示。
+class _FakeIpPill extends StatelessWidget {
+  const _FakeIpPill();
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: mc.warningSoft,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: mc.warning.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        'FakeIP',
+        maxLines: 1,
+        style: MeridianTheme.mono(
+          size: 9.5,
+          weight: FontWeight.w700,
+          color: mc.warning,
+          height: 1.2,
+        ),
+      ),
+    );
+  }
+}
 
 class _TypePill extends StatelessWidget {
   const _TypePill({required this.text});
@@ -984,6 +1103,14 @@ void _showDnsDetail(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (record.answers.any(isFakeIp))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: _FakeIpPill(),
+                    ),
+                  ),
                 for (final field in fields)
                   _DetailField(
                     label: field.$1,
@@ -1137,8 +1264,22 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
     'HTTPS',
   ];
 
+  /// 常用测试域名：点击即回填并在已连接时立即查询。
+  static const List<String> _quickDomains = <String>[
+    'google.com',
+    'github.com',
+    'baidu.com',
+    'bilibili.com',
+  ];
+
+  /// 本地查询历史跨弹窗保留（同一次 App 运行内），最新在前。
+  static final DnsQueryHistory _history = DnsQueryHistory();
+
   final TextEditingController _domainCtrl = TextEditingController();
   String _recordType = 'A';
+
+  /// 最近一次手动查询的实际耗时（Stopwatch 实测）。
+  int? _lastElapsedMs;
 
   @override
   void initState() {
@@ -1159,7 +1300,49 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
     final domain = _domainCtrl.text.trim();
     if (domain.isEmpty) return;
     FocusScope.of(context).unfocus();
+    final stopwatch = Stopwatch()..start();
     await widget.controller.runDnsQuery(name: domain, type: _recordType);
+    stopwatch.stop();
+    if (!mounted) return;
+    final elapsed = stopwatch.elapsedMilliseconds;
+    final error = widget.controller.dnsQueryError;
+    final result = widget.controller.dnsQueryResult;
+    final status = error != null
+        ? '失败'
+        : (result?.status.isNotEmpty == true ? result!.status : '完成');
+    _history.record(
+      DnsQueryHistoryEntry(
+        domain: domain,
+        recordType: _recordType,
+        status: status,
+        elapsedMs: elapsed,
+      ),
+    );
+    setState(() => _lastElapsedMs = elapsed);
+  }
+
+  /// 回填域名（可同时切换类型）并在内核已连接时立即查询。
+  Future<void> _runDomain(String domain, {String? recordType}) async {
+    _domainCtrl.text = domain;
+    if (recordType != null && _recordTypes.contains(recordType)) {
+      setState(() => _recordType = recordType);
+    }
+    if (widget.controller.isConnected && !widget.controller.isQueryingDns) {
+      await _submit();
+    }
+  }
+
+  /// 在实时 DNS 记录里查找同名域名，作为服务器 / 命中规则的兜底来源。
+  DnsConnectionRecord? _findLiveRecord(
+    AppController controller,
+    String name,
+  ) {
+    final target = name.trim().toLowerCase();
+    if (target.isEmpty) return null;
+    for (final record in controller.dnsRecords) {
+      if (record.domain.trim().toLowerCase() == target) return record;
+    }
+    return null;
   }
 
   @override
@@ -1173,6 +1356,9 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
         final querying = controller.isQueryingDns;
         final result = controller.dnsQueryResult;
         final error = controller.dnsQueryError;
+        final liveMatch = result == null
+            ? null
+            : _findLiveRecord(controller, result.questionName);
 
         return AlertDialog(
           backgroundColor: mc.surfaceElevated,
@@ -1228,6 +1414,59 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '常用域名',
+                        style: TextStyle(fontSize: 11, color: mc.inkMuted),
+                      ),
+                      for (final domain in _quickDomains)
+                        ActionChip(
+                          label: Text(
+                            domain,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: mc.inkSecondary,
+                            ),
+                          ),
+                          onPressed: querying ? null : () => _runDomain(domain),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          side: BorderSide(color: mc.border),
+                          backgroundColor: mc.surfaceRecessed,
+                          labelPadding: const EdgeInsets.symmetric(
+                            horizontal: 2,
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (_history.entries.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      '最近查询',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: mc.inkMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    for (final entry in _history.entries)
+                      _HistoryRow(
+                        entry: entry,
+                        onTap: querying
+                            ? null
+                            : () => _runDomain(
+                                entry.domain,
+                                recordType: entry.recordType,
+                              ),
+                      ),
+                  ],
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     isExpanded: true,
@@ -1332,7 +1571,12 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
                   ],
                   if (!querying && result != null) ...[
                     const SizedBox(height: 12),
-                    _ManualResult(result: result),
+                    _ManualResult(
+                      result: result,
+                      elapsedMs: _lastElapsedMs,
+                      fallbackServer: liveMatch?.server ?? '',
+                      fallbackRule: liveMatch?.rule ?? '',
+                    ),
                   ],
                 ],
               ),
@@ -1357,9 +1601,19 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
 }
 
 class _ManualResult extends StatelessWidget {
-  const _ManualResult({required this.result});
+  const _ManualResult({
+    required this.result,
+    this.elapsedMs,
+    this.fallbackServer = '',
+    this.fallbackRule = '',
+  });
 
   final DnsQueryResult result;
+  final int? elapsedMs;
+
+  /// Clash API 未返回服务器 / 规则时，从同名实时 DNS 记录里兜底展示。
+  final String fallbackServer;
+  final String fallbackRule;
 
   @override
   Widget build(BuildContext context) {
@@ -1373,6 +1627,11 @@ class _ManualResult extends StatelessWidget {
       'NXDOMAIN' => mc.warning,
       _ => mc.danger,
     };
+    final serverLabel = result.server.trim().isNotEmpty
+        ? result.server.trim()
+        : fallbackServer.trim();
+    final ruleLabel = fallbackRule.trim();
+    final hasFakeIp = result.answers.any((answer) => isFakeIp(answer.data));
 
     return Container(
       padding: const EdgeInsets.all(10),
@@ -1399,8 +1658,15 @@ class _ManualResult extends StatelessWidget {
                 text: question.isEmpty ? '问题 -' : '问题 $question',
               ),
               MeridianPill(
-                text: result.server.isEmpty ? '服务器 -' : result.server,
+                text: elapsedMs == null ? '解析耗时 -' : '解析耗时 ${elapsedMs}ms',
               ),
+              MeridianPill(
+                text: serverLabel.isEmpty ? '服务器 -' : '服务器 $serverLabel',
+              ),
+              MeridianPill(
+                text: ruleLabel.isEmpty ? '规则 -' : '规则 $ruleLabel',
+              ),
+              if (hasFakeIp) const _FakeIpPill(),
               MeridianPill(text: '答案 ${result.answers.length} 条'),
             ],
           ),
@@ -1445,6 +1711,61 @@ class _ManualResult extends StatelessWidget {
               ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// 最近查询历史的一行：点击回填并按原记录类型重测。
+class _HistoryRow extends StatelessWidget {
+  const _HistoryRow({required this.entry, required this.onTap});
+
+  final DnsQueryHistoryEntry entry;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return InkWell(
+      borderRadius: BorderRadius.circular(7),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${entry.domain}  ${entry.recordType}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: MeridianTheme.mono(
+                  size: 11.5,
+                  color: mc.inkSecondary,
+                  height: 1.25,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              entry.status,
+              style: MeridianTheme.mono(
+                size: 10.5,
+                color: mc.inkMuted,
+                height: 1.25,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${entry.elapsedMs}ms',
+              style: MeridianTheme.mono(
+                size: 10.5,
+                weight: FontWeight.w600,
+                color: mc.accent,
+                height: 1.25,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
