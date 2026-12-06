@@ -111,6 +111,20 @@ class AppController extends ChangeNotifier {
   AppSettings _settings = const AppSettings();
   AppSettings get settings => _settings;
 
+  /// 仅承载主题明暗的 [ValueListenable]。
+  ///
+  /// 根节点只监听它，避免任何 AppController 通知（例如一次设置保存）都把
+  /// 整个 `MaterialApp` 连同当前页面重建一遍。
+  final ValueNotifier<bool> _darkMode = ValueNotifier<bool>(false);
+  ValueListenable<bool> get darkModeListenable => _darkMode;
+
+  /// 每次通知前同步主题值；值未变化时 [ValueNotifier] 不会触发监听者。
+  @override
+  void notifyListeners() {
+    _darkMode.value = _settings.darkMode;
+    super.notifyListeners();
+  }
+
   /// 本次运行实际生效的端口覆盖。
   ///
   /// 设置里的端口被占用时，启动流程会回退到相邻端口。覆盖只存在于内存：
@@ -125,9 +139,9 @@ class AppController extends ChangeNotifier {
   /// 否则回退后的端口不会写进 inbound 的 listen_port 与
   /// `external_controller`，内核会仍然去绑被占用的端口。
   AppSettings get effectiveSettings => _settings.copyWith(
-        mixedPort: _effectiveMixedPort ?? _settings.mixedPort,
-        clashApiPort: _effectiveClashApiPort ?? _settings.clashApiPort,
-      );
+    mixedPort: _effectiveMixedPort ?? _settings.mixedPort,
+    clashApiPort: _effectiveClashApiPort ?? _settings.clashApiPort,
+  );
 
   /// 实际生效的 Mixed 入站端口。
   int get effectiveMixedPort => _effectiveMixedPort ?? _settings.mixedPort;
@@ -698,9 +712,7 @@ class AppController extends ChangeNotifier {
   /// 必须配一次热重载，所以不做成定时行为。
   Future<void> _rotateClashApiSecretIfNeeded() async {
     if (!ClashApiSecret.needsRotation(_settings.clashApiSecret)) return;
-    _settings = _settings.copyWith(
-      clashApiSecret: ClashApiSecret.generate(),
-    );
+    _settings = _settings.copyWith(clashApiSecret: ClashApiSecret.generate());
     await _storage.saveSettings(_settings);
     _pushAppLog('info', '已生成新的 Clash API 控制面凭据');
   }
@@ -720,7 +732,8 @@ class AppController extends ChangeNotifier {
     );
     final writeError = _storage.lastWriteError;
     if (writeError != null) {
-      _errorBanner = '无法记录系统代理原始设置（$writeError），'
+      _errorBanner =
+          '无法记录系统代理原始设置（$writeError），'
           '为避免崩溃后无法恢复，本次不接管系统代理';
       _pushAppLog('error', _errorBanner!);
       return false;
@@ -755,7 +768,8 @@ class AppController extends ChangeNotifier {
 
     final untouched = await _systemProxy.matchesSnapshot(journal.snapshot);
     if (!untouched) {
-      _infoBanner = '检测到上次退出时系统代理未恢复，但系统设置已被手动修改，'
+      _infoBanner =
+          '检测到上次退出时系统代理未恢复，但系统设置已被手动修改，'
           '因此保留你的设置';
       _pushAppLog('warn', _infoBanner!);
       await _storage.saveSystemProxyJournal(
@@ -960,7 +974,10 @@ class AppController extends ChangeNotifier {
   String buildActiveConfigJson() {
     final profile = activeProfile;
     if (profile == null) return '{}';
-    return ConfigSynthesizer.synthesize(profile: profile, settings: effectiveSettings);
+    return ConfigSynthesizer.synthesize(
+      profile: profile,
+      settings: effectiveSettings,
+    );
   }
 
   List<ProxyNode> get activeNodes => activeProfile?.nodes ?? const [];
@@ -1435,7 +1452,8 @@ class AppController extends ChangeNotifier {
             // 原因挂到告警条，让用户去重新生成凭据。
             _stopTelemetryPolling();
             _stopWatchdog();
-            _errorBanner = 'Clash API 鉴权失败，已停止遥测轮询；'
+            _errorBanner =
+                'Clash API 鉴权失败，已停止遥测轮询；'
                 '请在「核心设置」里重新生成控制面凭据后重连';
             _pushAppLog('error', _errorBanner!);
             notifyListeners();
@@ -2244,6 +2262,7 @@ class AppController extends ChangeNotifier {
     _telemetry.dispose();
     _coreLogs.dispose();
     _nodeLatency.dispose();
+    _darkMode.dispose();
     super.dispose();
   }
 }

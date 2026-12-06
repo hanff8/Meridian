@@ -68,9 +68,8 @@ class _MeridianAppState extends State<MeridianApp> {
     // 用户主动关窗由 onExitRequested 覆盖；SIGTERM/SIGINT（注销、supervisor
     // 停止、终端 Ctrl-C）不会触发它，必须单独接管，否则系统代理与内核会
     // 被留在后台。
-    _signalGuard = ProcessSignalGuard(
-      onShutdown: widget.controller.shutdown,
-    )..start();
+    _signalGuard = ProcessSignalGuard(onShutdown: widget.controller.shutdown)
+      ..start();
   }
 
   @override
@@ -82,10 +81,11 @@ class _MeridianAppState extends State<MeridianApp> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.controller,
-      builder: (context, _) {
-        final dark = widget.controller.settings.darkMode;
+    // 根节点只监听主题明暗：其余状态由页面 / 子 Notifier 局部监听，
+    // 高频遥测与日志不会再把整个 MaterialApp 重建一遍。
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.controller.darkModeListenable,
+      builder: (context, dark, _) {
         return MaterialApp(
           title: 'Meridian',
           debugShowCheckedModeBanner: false,
@@ -112,50 +112,58 @@ class _StartupNoticeGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final message = controller.startupWarning;
-    if (message == null) return child;
-    final mc = context.mc;
-    return Column(
-      children: [
-        Material(
-          color: mc.warningSoft,
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    size: 18,
-                    color: mc.warning,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      message,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.4,
-                        color: mc.inkPrimary,
+    // 只重建告警条本身；`child` 是同一个 widget 实例，MeridianShell 子树
+    // 不会因为 controller 通知而重建。
+    return ListenableBuilder(
+      listenable: controller,
+      child: MeridianShell(controller: controller),
+      builder: (context, child) {
+        final message = controller.startupWarning;
+        if (message == null) return child!;
+        final mc = context.mc;
+        return Column(
+          children: [
+            Material(
+              color: mc.warningSoft,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: mc.warning,
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          message,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.4,
+                            color: mc.inkPrimary,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '关闭提示',
+                        iconSize: 16,
+                        color: mc.inkSecondary,
+                        onPressed: controller.dismissStartupWarning,
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    tooltip: '关闭提示',
-                    iconSize: 16,
-                    color: mc.inkSecondary,
-                    onPressed: controller.dismissStartupWarning,
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-        Expanded(child: child),
-      ],
+            Expanded(child: child!),
+          ],
+        );
+      },
     );
   }
 }
