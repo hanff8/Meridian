@@ -84,7 +84,6 @@ class _NodesScreenState extends State<NodesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
     final ctrl = widget.controller;
     final groups = ctrl.displayGroups;
 
@@ -98,89 +97,100 @@ class _NodesScreenState extends State<NodesScreen> {
 
     _ensureDefaultExpansion(groups);
 
-    final query = _searchQuery.trim().toLowerCase();
-    final groupNames = groups.map((g) => g.name).toSet();
+    // 延迟表随测速高频变化；只让本页跟随延迟 Notifier，组与配置文件仍由
+    // 外层页面监听 AppController。
+    return ListenableBuilder(
+      listenable: ctrl.nodeLatency,
+      builder: (context, _) {
+        final mc = context.mc;
+        final query = _searchQuery.trim().toLowerCase();
+        final groupNames = groups.map((g) => g.name).toSet();
 
-    // 搜索时只保留有命中的组，并让它们全部展开；排序只作用于展开区成员。
-    final visibleGroups = <({ProxyGroup group, List<String> members})>[];
-    for (final group in groups) {
-      final members = group.all
-          .where((tag) => _matchesQuery(ctrl.findNodeByTag(tag), tag, query))
-          .toList();
-      if (query.isNotEmpty && members.isEmpty) continue;
-      _sortMembers(members, ctrl);
-      visibleGroups.add((group: group, members: members));
-    }
+        // 搜索时只保留有命中的组，并让它们全部展开；排序只作用于展开区成员。
+        final visibleGroups = <({ProxyGroup group, List<String> members})>[];
+        for (final group in groups) {
+          final members = group.all
+              .where(
+                (tag) => _matchesQuery(ctrl.findNodeByTag(tag), tag, query),
+              )
+              .toList();
+          if (query.isNotEmpty && members.isEmpty) continue;
+          _sortMembers(members, ctrl);
+          visibleGroups.add((group: group, members: members));
+        }
 
-    return Padding(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MeridianPageHeader(
-            title: '策略组',
-            subtitle: '按组展开查看节点与延迟，点击成员即可切换出站',
-            badge: MeridianPill(
-              text: query.isEmpty
-                  ? '${groups.length} 个策略组'
-                  : '${visibleGroups.length}/${groups.length} 组命中',
-            ),
-          ),
-          const SizedBox(height: 14),
-          _buildToolbar(mc),
-          const SizedBox(height: 12),
-          Expanded(
-            child: visibleGroups.isEmpty
-                ? const MeridianEmptyState(
-                    icon: Icons.search_off_rounded,
-                    title: '没有匹配的节点',
-                    subtitle: '尝试清空搜索关键词，节点名称、协议与域名都会参与匹配',
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      // 卡片按窗口宽度分 3 / 2 / 1 列，宽度平均分配。
-                      final cols = constraints.maxWidth >= 1200
-                          ? 3
-                          : (constraints.maxWidth >= 760 ? 2 : 1);
-                      const gap = 12.0;
-                      final cardWidth = cols == 1
-                          ? constraints.maxWidth
-                          : (constraints.maxWidth - gap * (cols - 1)) / cols;
+        return Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MeridianPageHeader(
+                title: '策略组',
+                subtitle: '按组展开查看节点与延迟，点击成员即可切换出站',
+                badge: MeridianPill(
+                  text: query.isEmpty
+                      ? '${groups.length} 个策略组'
+                      : '${visibleGroups.length}/${groups.length} 组命中',
+                ),
+              ),
+              const SizedBox(height: 14),
+              _buildToolbar(mc),
+              const SizedBox(height: 12),
+              Expanded(
+                child: visibleGroups.isEmpty
+                    ? const MeridianEmptyState(
+                        icon: Icons.search_off_rounded,
+                        title: '没有匹配的节点',
+                        subtitle: '尝试清空搜索关键词，节点名称、协议与域名都会参与匹配',
+                      )
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          // 卡片按窗口宽度分 3 / 2 / 1 列，宽度平均分配。
+                          final cols = constraints.maxWidth >= 1200
+                              ? 3
+                              : (constraints.maxWidth >= 760 ? 2 : 1);
+                          const gap = 12.0;
+                          final cardWidth = cols == 1
+                              ? constraints.maxWidth
+                              : (constraints.maxWidth - gap * (cols - 1)) /
+                                    cols;
 
-                      return SingleChildScrollView(
-                        child: Wrap(
-                          spacing: gap,
-                          runSpacing: gap,
-                          crossAxisAlignment: WrapCrossAlignment.start,
-                          children: [
-                            for (final entry in visibleGroups)
-                              SizedBox(
-                                width: cardWidth,
-                                child: _GroupCard(
-                                  key: ValueKey(
-                                    'group-card-${entry.group.name}',
-                                  ),
-                                  controller: ctrl,
-                                  group: entry.group,
-                                  members: entry.members,
-                                  groupNames: groupNames,
-                                  expanded:
-                                      query.isNotEmpty ||
-                                      _expandedGroups.contains(
-                                        entry.group.name,
+                          return SingleChildScrollView(
+                            child: Wrap(
+                              spacing: gap,
+                              runSpacing: gap,
+                              crossAxisAlignment: WrapCrossAlignment.start,
+                              children: [
+                                for (final entry in visibleGroups)
+                                  SizedBox(
+                                    width: cardWidth,
+                                    child: _GroupCard(
+                                      key: ValueKey(
+                                        'group-card-${entry.group.name}',
                                       ),
-                                  onToggle: () =>
-                                      _toggleGroup(entry.group.name),
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                                      controller: ctrl,
+                                      group: entry.group,
+                                      members: entry.members,
+                                      groupNames: groupNames,
+                                      expanded:
+                                          query.isNotEmpty ||
+                                          _expandedGroups.contains(
+                                            entry.group.name,
+                                          ),
+                                      onToggle: () =>
+                                          _toggleGroup(entry.group.name),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
