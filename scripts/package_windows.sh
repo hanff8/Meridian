@@ -44,7 +44,7 @@ Environment:
   FLUTTER_BIN      Directory containing flutter (auto-detected on this machine).
   SING_BOX_EXE     Same as --sing-box-exe.
   ISCC             Path to Inno Setup 6 ISCC.exe.
-  WIX_BIN          Directory containing WiX v3 heat.exe/candle.exe/light.exe.
+  WIX_EXE          Path to WiX v6 wix.exe (auto-detected if on PATH or installed).
   NODE_EXE         Path to a portable node.exe to bundle for Sub-Store.
 
 Notes:
@@ -253,7 +253,7 @@ Meridian Windows portable package
    the panel is served on http://127.0.0.1:3001 by default.
 4. Deployment passwords are not stored in this package. OpenWrt deploy
    settings remain in the local deploy_settings.json on the host machine.
-5. To reproduce installers, run this build on CI where Go/MinGW, WiX v3 and
+5. To reproduce installers, run this build on CI where Go/MinGW, WiX v6 and
    Inno Setup 6 are available, or use scripts/package_windows.sh with those
    tools installed.
 README
@@ -263,6 +263,9 @@ WIN_STAGE="$(to_win_path "${STAGE_DIR}")"
 WIN_ARCHIVE="$(to_win_path "${ARCHIVE_PATH}")"
 "${PS_EXE}" -NoProfile -Command "Compress-Archive -Path '${WIN_STAGE}\\*' -DestinationPath '${WIN_ARCHIVE}' -Force"
 [[ -f "${ARCHIVE_PATH}" ]] || die "Compress-Archive did not create ${ARCHIVE_PATH}"
+
+BUILT_SETUP=0
+BUILT_MSI=0
 
 if [[ "${SKIP_INSTALLERS}" == "0" ]]; then
   ISCC_BIN="${ISCC:-}"
@@ -281,37 +284,51 @@ if [[ "${SKIP_INSTALLERS}" == "0" ]]; then
     log "Building Inno Setup EXE installer"
     "${ISCC_BIN}" "/DSourceDir=${WIN_STAGE}" "${ROOT_DIR}/windows/packaging/Meridian.iss"
     cp "${ROOT_DIR}/build/windows/installer/Meridian-setup.exe" "${DIST_DIR}/"
+    BUILT_SETUP=1
   else
     warn "Inno Setup 6 not found; skipped Meridian-setup.exe"
   fi
 
-  WIX_BIN_DIR="${WIX_BIN:-}"
-  if [[ -z "${WIX_BIN_DIR}" ]]; then
+  WIX_BIN_EXE="${WIX_EXE:-}"
+  if [[ -z "${WIX_BIN_EXE}" && -n "${WIX_BIN:-}" && -f "${WIX_BIN}/wix.exe" ]]; then
+    WIX_BIN_EXE="${WIX_BIN}/wix.exe"
+  fi
+  if [[ -z "${WIX_BIN_EXE}" ]] && command -v wix >/dev/null 2>&1; then
+    WIX_BIN_EXE="$(command -v wix)"
+  fi
+  if [[ -z "${WIX_BIN_EXE}" ]]; then
     for candidate in \
-      "/c/Program Files (x86)/WiX Toolset v3.14/bin" \
-      "/c/Program Files (x86)/WiX Toolset v3.11/bin" \
-      "/c/Program Files/WiX Toolset v3.14/bin"; do
-      if [[ -f "${candidate}/heat.exe" ]]; then WIX_BIN_DIR="${candidate}"; break; fi
+      "/c/Program Files/WiX Toolset v6.0/bin/wix.exe" \
+      "/c/Program Files (x86)/WiX Toolset v6.0/bin/wix.exe" \
+      "${HOME}/.dotnet/tools/wix.exe" \
+      "${HOME}/.dotnet/tools/wix"; do
+      if [[ -f "${candidate}" ]]; then WIX_BIN_EXE="${candidate}"; break; fi
     done
   fi
-  if [[ -n "${WIX_BIN_DIR}" && -f "${WIX_BIN_DIR}/heat.exe" ]]; then
-    log "Building WiX MSI installer"
-    mkdir -p "${ROOT_DIR}/build/windows/wix-obj"
-    "${WIX_BIN_DIR}/heat.exe" dir "${RELEASE_DIR}" -dr INSTALLFOLDER -cg ProductComponents \
-      -srd -sfrag -gg -g1 -var var.SourceDir \
-      -out "${ROOT_DIR}/build/windows/harvest.wxs"
-    "${WIX_BIN_DIR}/candle.exe" "-dSourceDir=${RELEASE_DIR}" \
-      "${ROOT_DIR}/windows/packaging/Meridian.wxs" \
-      "${ROOT_DIR}/build/windows/harvest.wxs" \
-      -out "${ROOT_DIR}/build/windows/wix-obj/"
-    "${WIX_BIN_DIR}/light.exe" -out "${ROOT_DIR}/Meridian-windows-x64.msi" \
-      "${ROOT_DIR}"/build/windows/wix-obj/*.wixobj -ext WixUIExtension
-    cp "${ROOT_DIR}/Meridian-windows-x64.msi" "${DIST_DIR}/"
+  if [[ -n "${WIX_BIN_EXE}" && -f "${WIX_BIN_EXE}" ]]; then
+    log "Building WiX v6 MSI installer"
+    mkdir -p "${ROOT_DIR}/build/windows/installer"
+    MSI_BUILD_PATH="${ROOT_DIR}/build/windows/installer/Meridian-windows-x64.msi"
+    WIN_MSI="$(to_win_path "${MSI_BUILD_PATH}")"
+    WIN_WXS="$(to_win_path "${ROOT_DIR}/windows/packaging/Meridian.wxs")"
+    "${WIX_BIN_EXE}" build -arch x64 -d "SourceDir=${WIN_STAGE}" -pdbtype none \
+      -out "${WIN_MSI}" "${WIN_WXS}"
+    cp "${MSI_BUILD_PATH}" "${DIST_DIR}/Meridian-windows-x64.msi"
+    BUILT_MSI=1
   else
-    warn "WiX v3 not found; skipped Meridian-windows-x64.msi"
+    warn "WiX v6 (wix.exe) not found; skipped Meridian-windows-x64.msi"
   fi
 else
   warn "Installer generation skipped by --skip-installers"
+fi
+
+INSTALLERS_SUMMARY=()
+if (( BUILT_SETUP == 1 )); then INSTALLERS_SUMMARY+=("Meridian-setup.exe"); fi
+if (( BUILT_MSI == 1 )); then INSTALLERS_SUMMARY+=("Meridian-windows-x64.msi"); fi
+if (( ${#INSTALLERS_SUMMARY[@]} > 0 )); then
+  INSTALLERS_LINE="$(IFS=', '; printf '%s' "${INSTALLERS_SUMMARY[*]}")"
+else
+  INSTALLERS_LINE="none (WiX v6 / Inno Setup 6 not available or skipped)"
 fi
 
 log "Writing manifest"
@@ -325,7 +342,7 @@ COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || printf 'unk
   printf 'core mode: %s\n' "${CORE_MODE}"
   printf 'sub-store: %s\n' "${SUBSTORE_MODE}"
   printf 'portable archive: %s\n' "${ARCHIVE}"
-  printf 'installers: WiX/Inno Setup built only when available on this host\n'
+  printf 'installers: %s\n' "${INSTALLERS_LINE}"
 } > "${DIST_DIR}/manifest.txt"
 
 log "Package complete"

@@ -392,10 +392,10 @@ bash scripts/push_and_package.sh --dry-run        # 只打印步骤，不推送�
 
 打包细节：
 
-- 产物落在 `dist/windows/`（`Meridian-windows-x64-portable.zip`、`Meridian-setup.exe`、`manifest.txt`）和 `dist/android/`（`Meridian-android-release.apk`）。**`dist/` 不入库**。
+- 产物落在 `dist/windows/`（`Meridian-windows-x64-portable.zip`、`Meridian-setup.exe`、`Meridian-windows-x64.msi`、`manifest.txt`）和 `dist/android/`（`Meridian-android-release.apk`）。**`dist/` 不入库**。
 - Windows 默认 `--skip-core --with-substore`，复用已构建的 `native/windows/boxcore.dll`，不重编 Go。**只有 `core/**` 有改动时才需要重编内核**；脚本会自动检测并改用 `--with-core`。
 - Android 依赖 `android/app/libs/boxcore.aar`（gomobile 产物，不入库）。缺失时脚本会先跑 `bash scripts/ci_patch_gomobile.sh && bash scripts/build_core.sh android` 再 `bash scripts/build_android.sh --release`。
-- **MSI 当前出不了**：`windows/packaging/Meridian.wxs` 是 WiX v3 语法，本机只有 WiX v6。要出 MSI 需装 WiX Toolset v3.14 并把 `WIX_BIN` 指到它的 `bin/`。这是已知限制，不要改 `.wxs` 去迁就 v6。
+- **MSI 使用 WiX v6 构建**：`windows/packaging/Meridian.wxs` 已迁移至 WiX v6 语法，`scripts/package_windows.sh` 会自动探测 `WIX_EXE` / `PATH` / `C:\Program Files\WiX Toolset v6.0\bin\wix.exe` / `~/.dotnet/tools/wix.exe` 并以便携暂存目录（含 `boxcore.dll`、`substore/` 等）为输入生成 `Meridian-windows-x64.msi`；本机未安装 WiX v6 时跳过并告警。
 - 脚本结束前会校验 `dist/` 下产物的 mtime 必须是本次运行产生的，并比对 `manifest.txt` 的 `commit:` 与当前 HEAD，防止把旧包当成本次结果报出去。
 
 ---

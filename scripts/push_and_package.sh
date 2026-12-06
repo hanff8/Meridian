@@ -32,6 +32,7 @@ DIST_WINDOWS="${ROOT_DIR}/dist/windows"
 DIST_ANDROID="${ROOT_DIR}/dist/android"
 WINDOWS_ZIP="${DIST_WINDOWS}/Meridian-windows-x64-portable.zip"
 WINDOWS_SETUP="${DIST_WINDOWS}/Meridian-setup.exe"
+WINDOWS_MSI="${DIST_WINDOWS}/Meridian-windows-x64.msi"
 WINDOWS_MANIFEST="${DIST_WINDOWS}/manifest.txt"
 ANDROID_APK="${DIST_ANDROID}/Meridian-android-release.apk"
 ANDROID_APK_BUILD="${ROOT_DIR}/build/app/outputs/flutter-apk/app-release.apk"
@@ -48,7 +49,7 @@ Usage: bash scripts/push_and_package.sh [options]
 推送当前分支后按需打包。工作区必须干净（产物要和 commit 对得上）。
 
 Options:
-  --windows-only      只打 Windows（portable zip + setup.exe）
+  --windows-only      只打 Windows（portable zip + setup.exe + msi）
   --android-only      只打 Android（release APK）
   --all               两者都打（默认）
   --force             即使没有新提交、或只有文档变更，也照样打包
@@ -63,11 +64,12 @@ Options:
     若本次提交动了 core/**，自动改用 --with-core 重新编译。
   * Android 缺 android/app/libs/boxcore.aar 时，先跑 ci_patch_gomobile.sh +
     build_core.sh android，再 build_android.sh --release。
-  * MSI 需要 WiX v3.14；本机只有 WiX v6，脚本不会尝试出 MSI。
+  * MSI 使用 WiX v6（wix.exe）构建；本机未安装 WiX v6 时跳过并告警。
 
 产物:
   dist/windows/Meridian-windows-x64-portable.zip
   dist/windows/Meridian-setup.exe
+  dist/windows/Meridian-windows-x64.msi
   dist/windows/manifest.txt
   dist/android/Meridian-android-release.apk
 USAGE
@@ -287,7 +289,7 @@ HEAD_SHORT="$(git rev-parse --short "${BRANCH}")"
 
 if (( DRY_RUN )); then
   printf '  [dry-run] 跳过产物校验（本次未真正构建）\n'
-  (( DO_WINDOWS == 1 )) && printf '  [dry-run] 预期产物: %s / %s / %s\n' "${WINDOWS_ZIP}" "${WINDOWS_SETUP}" "${WINDOWS_MANIFEST}"
+  (( DO_WINDOWS == 1 )) && printf '  [dry-run] 预期产物: %s / %s / %s / %s\n' "${WINDOWS_ZIP}" "${WINDOWS_SETUP}" "${WINDOWS_MSI}" "${WINDOWS_MANIFEST}"
   (( DO_ANDROID == 1 )) && printf '  [dry-run] 预期产物: %s\n' "${ANDROID_APK}"
   printf '\n  [dry-run] 分支 %s 的 HEAD 为 %s\n' "${BRANCH}" "${HEAD_SHORT}"
   log "dry-run 结束（未推送、未构建）"
@@ -303,6 +305,12 @@ if (( DO_WINDOWS == 1 )); then
   else
     warn "缺少 Meridian-setup.exe（本机可能没装 Inno Setup 6）"
   fi
+  if [[ -f "${WINDOWS_MSI}" ]]; then
+    assert_fresh "${WINDOWS_MSI}"
+    printf '  %-16s %s  (%s)\n' "msi" "${WINDOWS_MSI}" "$(human_size "${WINDOWS_MSI}")"
+  else
+    warn "缺少 Meridian-windows-x64.msi（本机可能没装 WiX v6）"
+  fi
   if [[ -f "${WINDOWS_MANIFEST}" ]]; then
     MANIFEST_COMMIT="$(grep -m1 '^commit:' "${WINDOWS_MANIFEST}" | awk '{print $2}')"
     printf '  %-16s %s\n' "manifest commit" "${MANIFEST_COMMIT:-unknown}"
@@ -312,8 +320,6 @@ if (( DO_WINDOWS == 1 )); then
   else
     warn "缺少 manifest.txt"
   fi
-  [[ -f "${DIST_WINDOWS}/Meridian-windows-x64.msi" ]] \
-    || printf '  %-16s %s\n' "MSI" "未生成（需 WiX v3.14，本机只有 v6）"
 fi
 
 if (( DO_ANDROID == 1 )); then

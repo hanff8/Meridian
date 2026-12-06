@@ -180,34 +180,38 @@ jobs:
       - name: Build Windows app
         run: flutter build windows --release
 
-      - name: Install WiX Toolset
+      - name: Stage embedded core into release bundle
+        run: cp -f native/windows/boxcore.dll build/windows/x64/runner/Release/boxcore.dll
+
+      - name: Install WiX Toolset v6
         shell: powershell
-        run: choco install wixtoolset -y --no-progress
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet tool update --global wix --version 6.*
+          if ($LASTEXITCODE -ne 0) { throw "Failed to install WiX Toolset v6" }
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Build MSI
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           $source = (Resolve-Path "build\windows\x64\runner\Release").Path
-          $wixRoots = @(
-            "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin",
-            "${env:ProgramFiles(x86)}\WiX Toolset v3.11\bin",
-            "${env:ProgramFiles}\WiX Toolset v3.14\bin"
-          )
-          $wixBin = $wixRoots | Where-Object { Test-Path (Join-Path $_ "heat.exe") } | Select-Object -First 1
-          if (-not $wixBin) { throw "WiX Toolset v3 was not found" }
+          $wix = Get-Command wix -ErrorAction SilentlyContinue
+          if ($null -ne $wix) {
+            $wixExe = $wix.Source
+          } else {
+            $wixCandidates = @(
+              (Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe"),
+              "${env:ProgramFiles}\WiX Toolset v6.0\bin\wix.exe",
+              "${env:ProgramFiles(x86)}\WiX Toolset v6.0\bin\wix.exe"
+            )
+            $wixExe = $wixCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $wixExe) { throw "WiX Toolset v6 (wix.exe) was not found" }
 
-          New-Item -ItemType Directory -Force -Path "build\windows\wix-obj" | Out-Null
-          & (Join-Path $wixBin "heat.exe") dir $source -dr INSTALLFOLDER -cg ProductComponents -srd -sfrag -gg -g1 -var var.SourceDir -out build\windows\harvest.wxs
-          if ($LASTEXITCODE -ne 0) { throw "heat.exe failed" }
-
-          & (Join-Path $wixBin "candle.exe") "-dSourceDir=$source" windows\packaging\Meridian.wxs build\windows\harvest.wxs -out build\windows\wix-obj\
-          if ($LASTEXITCODE -ne 0) { throw "candle.exe failed" }
-
-          $wixobjs = Get-ChildItem build\windows\wix-obj\*.wixobj | ForEach-Object { $_.FullName }
-          if ($wixobjs.Count -eq 0) { throw "candle.exe produced no wixobj files" }
-          & (Join-Path $wixBin "light.exe") -out Meridian-windows-x64.msi @wixobjs -ext WixUIExtension
-          if ($LASTEXITCODE -ne 0) { throw "light.exe failed" }
+          & $wixExe --version
+          & $wixExe build -arch x64 -d "SourceDir=$source" -pdbtype none -out Meridian-windows-x64.msi windows\packaging\Meridian.wxs
+          if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
 
       - name: Build EXE installer
         shell: powershell

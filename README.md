@@ -168,7 +168,7 @@ push 到 `main` 与每个 PR 都会跑：
 | --- | --- | --- |
 | `Meridian-android.apk` | ubuntu-latest | JDK 17 + Android SDK 35 / NDK 28.2，patch gomobile 后构建 AAR 与 release APK |
 | `Meridian-macos-<arch>.dmg` | macos-latest | 构建 dylib 与 release app，用 `hdiutil` 打包 DMG |
-| `Meridian-windows-x64.msi` | windows-latest | MinGW 构建 DLL，WiX Toolset v3 打包 MSI |
+| `Meridian-windows-x64.msi` | windows-latest | MinGW 构建 DLL，WiX Toolset v6 打包 MSI |
 | `Meridian-setup.exe` | windows-latest | Inno Setup 6 打包可安装 EXE |
 | `Meridian-linux-x64.tar.gz` | ubuntu-22.04 | GTK3 构建，附带 `libboxcore.so`；钉在 22.04 以保证 glibc 兼容面 |
 | `SHA256SUMS` + `*.sha256` | ubuntu-latest | 每个产物单独一份校验文件，另附汇总 |
