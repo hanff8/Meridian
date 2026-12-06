@@ -30,10 +30,10 @@ BRANCH=""
 
 DIST_WINDOWS="${ROOT_DIR}/dist/windows"
 DIST_ANDROID="${ROOT_DIR}/dist/android"
-WINDOWS_ZIP="${DIST_WINDOWS}/Merdian-windows-x64-portable.zip"
-WINDOWS_SETUP="${DIST_WINDOWS}/Merdian-setup.exe"
+WINDOWS_ZIP="${DIST_WINDOWS}/Meridian-windows-x64-portable.zip"
+WINDOWS_SETUP="${DIST_WINDOWS}/Meridian-setup.exe"
 WINDOWS_MANIFEST="${DIST_WINDOWS}/manifest.txt"
-ANDROID_APK="${DIST_ANDROID}/Merdian-android-release.apk"
+ANDROID_APK="${DIST_ANDROID}/Meridian-android-release.apk"
 ANDROID_APK_BUILD="${ROOT_DIR}/build/app/outputs/flutter-apk/app-release.apk"
 ANDROID_AAR="${ROOT_DIR}/android/app/libs/boxcore.aar"
 
@@ -66,10 +66,10 @@ Options:
   * MSI 需要 WiX v3.14；本机只有 WiX v6，脚本不会尝试出 MSI。
 
 产物:
-  dist/windows/Merdian-windows-x64-portable.zip
-  dist/windows/Merdian-setup.exe
+  dist/windows/Meridian-windows-x64-portable.zip
+  dist/windows/Meridian-setup.exe
   dist/windows/manifest.txt
-  dist/android/Merdian-android-release.apk
+  dist/android/Meridian-android-release.apk
 USAGE
 }
 
@@ -301,7 +301,7 @@ if (( DO_WINDOWS == 1 )); then
     assert_fresh "${WINDOWS_SETUP}"
     printf '  %-16s %s  (%s)\n' "setup.exe" "${WINDOWS_SETUP}" "$(human_size "${WINDOWS_SETUP}")"
   else
-    warn "缺少 Merdian-setup.exe（本机可能没装 Inno Setup 6）"
+    warn "缺少 Meridian-setup.exe（本机可能没装 Inno Setup 6）"
   fi
   if [[ -f "${WINDOWS_MANIFEST}" ]]; then
     MANIFEST_COMMIT="$(grep -m1 '^commit:' "${WINDOWS_MANIFEST}" | awk '{print $2}')"
@@ -312,7 +312,7 @@ if (( DO_WINDOWS == 1 )); then
   else
     warn "缺少 manifest.txt"
   fi
-  [[ -f "${DIST_WINDOWS}/Merdian-windows-x64.msi" ]] \
+  [[ -f "${DIST_WINDOWS}/Meridian-windows-x64.msi" ]] \
     || printf '  %-16s %s\n' "MSI" "未生成（需 WiX v3.14，本机只有 v6）"
 fi
 

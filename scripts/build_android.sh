@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 构建 Merdian Android 包。
+# 构建 Meridian Android 包。
 #
 # 本机没有完整下载 Gradle 发行版时，网络 SSL 会中断导致
 # `flutter build apk` 卡在下载 gradle-8.14-all.zip。这里改为复用
@@ -28,7 +28,7 @@ for arg in "$@"; do
     --debug)   BUILD_MODE="debug" ;;
     --aab)     BUILD_MODE="release"; OUTPUT_AAB=1 ;;
     -h|--help)
-      sed -n '/^# 构建 Merdian Android 包/,/^#   GRADLE_USER_HOME/p' \
+      sed -n '/^# 构建 Meridian Android 包/,/^#   GRADLE_USER_HOME/p' \
         "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;

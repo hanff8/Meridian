@@ -50,7 +50,7 @@ app.*.map.json
 
 # Generated native core libraries — rebuild with ./scripts/build_core.sh
 /native/macos/libboxcore.dylib
-/native/macos/merdian-tun-helper
+/native/macos/meridian-tun-helper
 /native/linux/libboxcore.so
 /native/windows/boxcore.dll
 /android/app/libs/boxcore.aar

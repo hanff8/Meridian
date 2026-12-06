@@ -41,10 +41,10 @@ case "${TARGET}" in
     CGO_ENABLED=1 go build -mod=mod -trimpath \
       -tags "${BUILD_TAGS}" \
       -ldflags "${LDFLAGS}" \
-      -o "${OUT_DIR}/merdian-tun-helper" \
+      -o "${OUT_DIR}/meridian-tun-helper" \
       ./cmd/tunhelper
-    chmod 755 "${OUT_DIR}/merdian-tun-helper"
-    echo "==> Built ${OUT_DIR}/merdian-tun-helper"
+    chmod 755 "${OUT_DIR}/meridian-tun-helper"
+    echo "==> Built ${OUT_DIR}/meridian-tun-helper"
     ;;
 
   linux)

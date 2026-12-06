@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Package Merdian for Windows.
+# Package Meridian for Windows.
 # - Always produces a portable zip under dist/windows.
 # - Optionally builds the embedded FFI core when Go + MinGW are available.
 # - Optionally builds MSI/EXE installers when WiX/Inno Setup are available.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist/windows"
-STAGE_DIR="${DIST_DIR}/Merdian-windows-x64-portable"
+STAGE_DIR="${DIST_DIR}/Meridian-windows-x64-portable"
 RELEASE_DIR="${ROOT_DIR}/build/windows/x64/runner/Release"
 SING_BOX_VERSION="1.14.6"
-ARCHIVE="Merdian-windows-x64-portable.zip"
+ARCHIVE="Meridian-windows-x64-portable.zip"
 
 BUILD_CORE="auto"
 STRICT_CORE=0
@@ -68,7 +68,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-STAGE_DIR="${DIST_DIR}/Merdian-windows-x64-portable"
+STAGE_DIR="${DIST_DIR}/Meridian-windows-x64-portable"
 ARCHIVE_PATH="${DIST_DIR}/${ARCHIVE}"
 
 ensure_flutter_path() {
@@ -183,7 +183,7 @@ if [[ -f "${CORE_DLL}" ]]; then
 elif [[ -f "${RELEASE_DIR}/boxcore.dll" ]]; then
   CORE_MODE="embedded FFI (boxcore.dll from Flutter release)"
 else
-  warn "No boxcore.dll in package. Copy one next to Merdian.exe or bundle sing-box.exe and select external process mode."
+  warn "No boxcore.dll in package. Copy one next to Meridian.exe or bundle sing-box.exe and select external process mode."
 fi
 
 EXTERNAL_SOURCE=""
@@ -240,13 +240,13 @@ if [[ "${WITH_SUBSTORE}" == "1" ]]; then
   fi
 fi
 cat > "${STAGE_DIR}/PORTABLE_README.txt" <<'README'
-Merdian Windows portable package
+Meridian Windows portable package
 =================================
 
-1. Run Merdian.exe from this folder.
+1. Run Meridian.exe from this folder.
 2. Core options:
-   - Embedded FFI: keep boxcore.dll next to Merdian.exe.
-   - External process: keep sing-box.exe next to Merdian.exe and choose
+   - Embedded FFI: keep boxcore.dll next to Meridian.exe.
+   - External process: keep sing-box.exe next to Meridian.exe and choose
      "external process" in Settings -> Engine driver.
 3. Sub-Store: the embedded Sub-Store panel (node.exe + substore.js + frontend)
    lives in the substore/ subfolder. Open Settings -> Sub-Store to start it;
@@ -279,10 +279,10 @@ if [[ "${SKIP_INSTALLERS}" == "0" ]]; then
   fi
   if [[ -n "${ISCC_BIN}" && -f "${ISCC_BIN}" ]]; then
     log "Building Inno Setup EXE installer"
-    "${ISCC_BIN}" "/DSourceDir=${WIN_STAGE}" "${ROOT_DIR}/windows/packaging/Merdian.iss"
-    cp "${ROOT_DIR}/build/windows/installer/Merdian-setup.exe" "${DIST_DIR}/"
+    "${ISCC_BIN}" "/DSourceDir=${WIN_STAGE}" "${ROOT_DIR}/windows/packaging/Meridian.iss"
+    cp "${ROOT_DIR}/build/windows/installer/Meridian-setup.exe" "${DIST_DIR}/"
   else
-    warn "Inno Setup 6 not found; skipped Merdian-setup.exe"
+    warn "Inno Setup 6 not found; skipped Meridian-setup.exe"
   fi
 
   WIX_BIN_DIR="${WIX_BIN:-}"
@@ -301,14 +301,14 @@ if [[ "${SKIP_INSTALLERS}" == "0" ]]; then
       -srd -sfrag -gg -g1 -var var.SourceDir \
       -out "${ROOT_DIR}/build/windows/harvest.wxs"
     "${WIX_BIN_DIR}/candle.exe" "-dSourceDir=${RELEASE_DIR}" \
-      "${ROOT_DIR}/windows/packaging/Merdian.wxs" \
+      "${ROOT_DIR}/windows/packaging/Meridian.wxs" \
       "${ROOT_DIR}/build/windows/harvest.wxs" \
       -out "${ROOT_DIR}/build/windows/wix-obj/"
-    "${WIX_BIN_DIR}/light.exe" -out "${ROOT_DIR}/Merdian-windows-x64.msi" \
+    "${WIX_BIN_DIR}/light.exe" -out "${ROOT_DIR}/Meridian-windows-x64.msi" \
       "${ROOT_DIR}"/build/windows/wix-obj/*.wixobj -ext WixUIExtension
-    cp "${ROOT_DIR}/Merdian-windows-x64.msi" "${DIST_DIR}/"
+    cp "${ROOT_DIR}/Meridian-windows-x64.msi" "${DIST_DIR}/"
   else
-    warn "WiX v3 not found; skipped Merdian-windows-x64.msi"
+    warn "WiX v3 not found; skipped Meridian-windows-x64.msi"
   fi
 else
   warn "Installer generation skipped by --skip-installers"
@@ -317,7 +317,7 @@ fi
 log "Writing manifest"
 COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
 {
-  printf 'Merdian Windows package\n'
+  printf 'Meridian Windows package\n'
   printf 'generated: %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
   printf 'commit: %s\n' "${COMMIT}"
   printf 'flutter: %s\n' "$(flutter --version | head -n 1)"
@@ -332,5 +332,5 @@ log "Package complete"
 printf '  portable: %s\n' "${ARCHIVE_PATH}"
 printf '  staged:   %s\n' "${STAGE_DIR}"
 printf '  core:     %s\n' "${CORE_MODE}"
-if [[ -f "${DIST_DIR}/Merdian-setup.exe" ]]; then printf '  installer: %s\n' "${DIST_DIR}/Merdian-setup.exe"; fi
-if [[ -f "${DIST_DIR}/Merdian-windows-x64.msi" ]]; then printf '  installer: %s\n' "${DIST_DIR}/Merdian-windows-x64.msi"; fi
+if [[ -f "${DIST_DIR}/Meridian-setup.exe" ]]; then printf '  installer: %s\n' "${DIST_DIR}/Meridian-setup.exe"; fi
+if [[ -f "${DIST_DIR}/Meridian-windows-x64.msi" ]]; then printf '  installer: %s\n' "${DIST_DIR}/Meridian-windows-x64.msi"; fi

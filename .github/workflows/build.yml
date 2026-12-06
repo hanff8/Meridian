@@ -64,12 +64,12 @@ jobs:
         run: flutter build apk --release
 
       - name: Rename artifact
-        run: cp build/app/outputs/flutter-apk/app-release.apk Merdian-android.apk
+        run: cp build/app/outputs/flutter-apk/app-release.apk Meridian-android.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Merdian-android
-          path: Merdian-android.apk
+          name: Meridian-android
+          path: Meridian-android.apk
           if-no-files-found: error
 
   dmg:
@@ -98,15 +98,15 @@ jobs:
 
       - name: Create DMG
         run: |
-          APP="build/macos/Build/Products/Release/Merdian.app"
+          APP="build/macos/Build/Products/Release/Meridian.app"
           ARCH="$(uname -m)"
           test -d "$APP"
-          hdiutil create -volname Merdian -srcfolder "$APP" -ov -format UDZO "Merdian-macos-${ARCH}.dmg"
+          hdiutil create -volname Meridian -srcfolder "$APP" -ov -format UDZO "Meridian-macos-${ARCH}.dmg"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Merdian-macos
-          path: Merdian-macos-*.dmg
+          name: Meridian-macos
+          path: Meridian-macos-*.dmg
           if-no-files-found: error
 
   windows:
@@ -169,12 +169,12 @@ jobs:
           & (Join-Path $wixBin "heat.exe") dir $source -dr INSTALLFOLDER -cg ProductComponents -srd -sfrag -gg -g1 -var var.SourceDir -out build\windows\harvest.wxs
           if ($LASTEXITCODE -ne 0) { throw "heat.exe failed" }
 
-          & (Join-Path $wixBin "candle.exe") "-dSourceDir=$source" windows\packaging\Merdian.wxs build\windows\harvest.wxs -out build\windows\wix-obj\
+          & (Join-Path $wixBin "candle.exe") "-dSourceDir=$source" windows\packaging\Meridian.wxs build\windows\harvest.wxs -out build\windows\wix-obj\
           if ($LASTEXITCODE -ne 0) { throw "candle.exe failed" }
 
           $wixobjs = Get-ChildItem build\windows\wix-obj\*.wixobj | ForEach-Object { $_.FullName }
           if ($wixobjs.Count -eq 0) { throw "candle.exe produced no wixobj files" }
-          & (Join-Path $wixBin "light.exe") -out Merdian-windows-x64.msi @wixobjs -ext WixUIExtension
+          & (Join-Path $wixBin "light.exe") -out Meridian-windows-x64.msi @wixobjs -ext WixUIExtension
           if ($LASTEXITCODE -ne 0) { throw "light.exe failed" }
 
       - name: Build EXE installer
@@ -187,15 +187,15 @@ jobs:
             if ($null -eq $found) { throw "Inno Setup 6 was not found" }
             $iscc = $found.Source
           }
-          & $iscc "windows\packaging\Merdian.iss"
+          & $iscc "windows\packaging\Meridian.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC.exe failed" }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Merdian-windows
+          name: Meridian-windows
           path: |
-            Merdian-windows-x64.msi
-            build/windows/installer/Merdian-setup.exe
+            Meridian-windows-x64.msi
+            build/windows/installer/Meridian-setup.exe
           if-no-files-found: error
 
   release:

@@ -1,6 +1,6 @@
-# Merdian — 跨平台 sing-box GUI 客户端
+# Meridian — 跨平台 sing-box GUI 客户端
 
-Merdian 是一个基于 **Flutter 3.38 + Go 1.27** 的 sing-box v1.14.6 图形客户端，目标是覆盖 macOS、Windows、Linux、Android 与 iOS，提供订阅管理、节点测速、实时流量/连接/日志监控、系统代理与 TUN 开关。
+Meridian 是一个基于 **Flutter 3.38 + Go 1.27** 的 sing-box v1.14.6 图形客户端，目标是覆盖 macOS、Windows、Linux、Android 与 iOS，提供订阅管理、节点测速、实时流量/连接/日志监控、系统代理与 TUN 开关。
 
 核心设计是 **混合内核 + 统一控制面**：
 
@@ -54,7 +54,7 @@ flutter run -d macos
 
 # 4. 构建发布/调试包
 flutter build macos --debug
-build/macos/Build/Products/Debug/Merdian.app
+build/macos/Build/Products/Debug/Meridian.app
 ```
 
 移动内核（按需）：
@@ -93,16 +93,16 @@ dart run tool/ffi_smoke.dart
 
 | 产物 | Runner | 说明 |
 | --- | --- | --- |
-| `Merdian-android.apk` | ubuntu-latest | JDK 17 + Android SDK/NDK，自动 patch gomobile 后构建 AAR 与 release APK |
-| `Merdian-macos-<arch>.dmg` | macos-latest | 构建 dylib 与 release app，用 `hdiutil` 打包 DMG |
-| `Merdian-windows-x64.msi` | windows-latest | MinGW 构建 DLL，WiX Toolset 打包 MSI |
-| `Merdian-setup.exe` | windows-latest | Inno Setup 打包可安装 EXE |
+| `Meridian-android.apk` | ubuntu-latest | JDK 17 + Android SDK/NDK，自动 patch gomobile 后构建 AAR 与 release APK |
+| `Meridian-macos-<arch>.dmg` | macos-latest | 构建 dylib 与 release app，用 `hdiutil` 打包 DMG |
+| `Meridian-windows-x64.msi` | windows-latest | MinGW 构建 DLL，WiX Toolset 打包 MSI |
+| `Meridian-setup.exe` | windows-latest | Inno Setup 打包可安装 EXE |
 
 产物会作为 workflow artifacts 上传；推送 `v*` 标签时 release job 会把 APK/DMG/MSI/EXE 附加到对应 GitHub Release。
 
 ## 订阅模板与 OpenWrt 一键部署（sing-box-subscribe / Sub-Store）
 
-Merdian 已整合 sing-box-subscribe 的「配置模板 → config.json」能力与 Sub-Store 的多订阅分组思路：
+Meridian 已整合 sing-box-subscribe 的「配置模板 → config.json」能力与 Sub-Store 的多订阅分组思路：
 
 - **模板生成**：在「模板与部署」页选择内置或导入自定义模板，按 `{all}` / `{订阅标签}` 占位符展开当前配置节点；支持 `filter.include / exlude / for` 节点过滤、`auto_set_outbounds_dns` 自动 DNS 规则适配与 clash_api 参数注入。内置模板已按 sing-box v1.14 校正；导入旧版模板时会归一化 `dns.servers[].address → server` 等字段并在警告区提示。
 - **一键部署**：通过 SSH 把生成的 `singbox.json` 推送到局域网 OpenWrt（默认 `root@192.168.31.1:/etc/sing-box/config.json`），支持连接测试、备份旧配置、远端 JSON 校验、启动 / 停止 / 重启 / 状态查询。密码仅保存在本机 `deploy_settings.json`，不写入日志。
@@ -112,12 +112,12 @@ Merdian 已整合 sing-box-subscribe 的「配置模板 → config.json」能力
 
 ### 内嵌 Sub-Store（方案A）
 
-Merdian 通过「Sub-Store」侧边栏页面把 [Sub-Store](https://github.com/sub-store-org/Sub-Store) 的完整前后端内嵌为本地服务：
+Meridian 通过「Sub-Store」侧边栏页面把 [Sub-Store](https://github.com/sub-store-org/Sub-Store) 的完整前后端内嵌为本地服务：
 
 - **随包运行时**：`tool/substore/` 提供 `substore.js`（官方 2.44.35 Node 后端 bundle）与预构建的 `frontend/`（Vue 前端 dist）。打包时 `scripts/package_windows.sh --with-substore` 会把它们连同便携 `node.exe` 一起拷入安装包的 `substore/` 子目录。
 - **单端口托管**：`SubStoreService` 以 `node substore.js` 启动后端，并用 `SUB_STORE_BACKEND_MERGE=true` + `SUB_STORE_FRONTEND_PATH` + `SUB_STORE_FRONTEND_BACKEND_PATH=/` 让其 UI 与 `/api/` 在同一端口（默认 `3001`）服务；健康检查命中 `/api/utils/env`。
 - **页面**：`Sub-Store` 页用 `webview_windows` 内嵌 `http://127.0.0.1:3001`，提供启动/停止/重启、端口与状态徽章、外部浏览器打开、进程日志控制台；未启动时显示「启动服务」空状态。
-- **数据与安全**：Sub-Store 的订阅与 token 存储在其自身数据目录（`<appSupport>/substore`），Merdian 不记录、不序列化任何密钥。
+- **数据与安全**：Sub-Store 的订阅与 token 存储在其自身数据目录（`<appSupport>/substore`），Meridian 不记录、不序列化任何密钥。
 
 打包命令（Windows，需 Flutter + Go + MinGW + Inno Setup）：
 
@@ -125,12 +125,12 @@ Merdian 通过「Sub-Store」侧边栏页面把 [Sub-Store](https://github.com/s
 bash scripts/package_windows.sh --require-core --with-substore
 ```
 
-产物位于 `dist/windows/`：`Merdian-setup.exe`、`Merdian-windows-x64-portable.zip`。`node.exe` 因体积较大不入库，`--with-substore` 会从本机 Node 安装或 `NODE_EXE` 指定路径自动拷贝。
+产物位于 `dist/windows/`：`Meridian-setup.exe`、`Meridian-windows-x64-portable.zip`。`node.exe` 因体积较大不入库，`--with-substore` 会从本机 Node 安装或 `NODE_EXE` 指定路径自动拷贝。
 
 ## 已知限制
 
-- macOS 的 utun 虚拟网卡要求进程具备 **真实 euid 0**。注意：`do shell script ... with administrator privileges` 只会"认证"用户，命令仍以登录用户（uid 501）身份运行，无法创建 utun（会报 `Connect: operation not permitted`）。Merdian 因此采用与 FlClash 相同的 **setuid-root 助手**方案：
-  - 首次开启 TUN 时，把随包打包的 `native/macos/merdian-tun-helper` 复制到 `~/Library/Application Support/dev.merdian.singbox/bin/`，并通过一次管理员授权执行 `chown root:wheel && chmod 4755`，使其成为 setuid-root 可执行文件（仅首次或升级时才弹窗）。
+- macOS 的 utun 虚拟网卡要求进程具备 **真实 euid 0**。注意：`do shell script ... with administrator privileges` 只会"认证"用户，命令仍以登录用户（uid 501）身份运行，无法创建 utun（会报 `Connect: operation not permitted`）。Meridian 因此采用与 FlClash 相同的 **setuid-root 助手**方案：
+  - 首次开启 TUN 时，把随包打包的 `native/macos/meridian-tun-helper` 复制到 `~/Library/Application Support/dev.merdian.singbox/bin/`，并通过一次管理员授权执行 `chown root:wheel && chmod 4755`，使其成为 setuid-root 可执行文件（仅首次或升级时才弹窗）。
   - 之后以普通用户身份直接启动该 setuid 助手：进程真实 uid 仍是 501、有效 uid 变为 0，因此能创建 utun；GUI 保持普通权限，并通过 Clash API 控制核心。
   - 因为助手真实 uid 仍为 501，停止时可直接 `kill`，无需再次授权。取消授权会自动回滚到普通 Mixed 代理。
   - Linux 仍需要以 root 运行；Android/iOS 通过系统 VPN 能力实现，需要在原生侧完成用户授权。
@@ -141,4 +141,4 @@ bash scripts/package_windows.sh --require-core --with-substore
 
 ## 设计语言
 
-Merdian 采用「仪器控制台」视觉：冷色铝合金浅色画布（`#EEF2F6`）与深色航海底色（`#0B111B`），信号蓝（`#0F62FE` / `#3B82F6`）作为唯一强强调色；表格数字统一使用等宽 tabular figures。首页的 **信号链路（Inbound → Router → Outbound）** 与 **双通道实时流量** 是视觉与信息中心。
+Meridian 采用「仪器控制台」视觉：冷色铝合金浅色画布（`#EEF2F6`）与深色航海底色（`#0B111B`），信号蓝（`#0F62FE` / `#3B82F6`）作为唯一强强调色；表格数字统一使用等宽 tabular figures。首页的 **信号链路（Inbound → Router → Outbound）** 与 **双通道实时流量** 是视觉与信息中心。

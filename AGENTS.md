@@ -1,4 +1,4 @@
-# AGENTS.md — Merdian 编码智能体指南
+# AGENTS.md — Meridian 编码智能体指南
 
 本文件面向在本仓库工作的编码智能体（Claude Code、Codex 等）与协作者，记录项目的真实技术栈、模块边界、硬性约束和验证命令。改代码前先读本文件；它与代码冲突时以代码为准，并顺手更新本文件。
 
@@ -8,7 +8,7 @@
 
 ## 1. 项目概览
 
-**Merdian** 是 sing-box 的跨平台图形客户端，支持 macOS、Windows、Linux、Android、iOS。Flutter 负责界面与领域逻辑，Go 负责把 sing-box 内核嵌入应用。
+**Meridian** 是 sing-box 的跨平台图形客户端，支持 macOS、Windows、Linux、Android、iOS。Flutter 负责界面与领域逻辑，Go 负责把 sing-box 内核嵌入应用。
 
 | 项目 | 版本 / 约束 |
 | --- | --- |
@@ -16,7 +16,7 @@
 | Go | `core/go.mod` 为 `go 1.27.3` |
 | sing-box | `v1.14.6`，版本由 `scripts/build_core.sh` 的 ldflags 注入 |
 | 状态管理 | 原生 `ChangeNotifier`（`AppController`）+ `ListenableBuilder`，没有 Provider/Bloc/Riverpod |
-| 路由 | 原生索引切换（`MerdianShell._selectedIndex` + `AnimatedSwitcher`），没有 go_router |
+| 路由 | 原生索引切换（`MeridianShell._selectedIndex` + `AnimatedSwitcher`），没有 go_router |
 | 序列化 | 手写 `toJson` / `fromJson` / `copyWith`，没有 build_runner / json_serializable |
 | 国际化 | 没有 l10n 框架；界面文案直接写中文 |
 | 依赖 | `ffi`、`http`、`crypto`、`collection`、`intl`、`cupertino_icons`，原生插件仅 `window_manager`（桌面窗口）与 `webview_windows`（Windows 内嵌 Sub-Store） |
@@ -93,7 +93,7 @@ cd ..
 ```bash
 bash scripts/build_core.sh host      # 自动识别宿主平台
 bash scripts/build_core.sh windows   # -> native/windows/boxcore.dll（需要 CGO + MinGW gcc）
-bash scripts/build_core.sh macos     # -> native/macos/libboxcore.dylib + merdian-tun-helper
+bash scripts/build_core.sh macos     # -> native/macos/libboxcore.dylib + meridian-tun-helper
 bash scripts/build_core.sh linux     # -> native/linux/libboxcore.so
 
 # 移动端：每台机器首次构建前先修补 gomobile v0.1.12 的环境变量继承问题
@@ -145,7 +145,7 @@ bash scripts/push_and_package.sh
 ## 3. 目录与职责
 
 ```text
-core/                                  Go 内核桥接（module dev.merdian.singbox/core）
+core/                                  Go 内核桥接（module dev.meridian.singbox/core）
 ├── bridge/manager.go                  核心单例：CheckConfig / Start / Reload / Stop / StatusJSON + 600 条环形日志
 ├── bridge/manager_test.go             真实启动 sing-box + Clash API 的集成测试
 ├── cmd/ffi/main.go                    桌面 C-shared 导出（BoxVersion / BoxCheckConfig / BoxStart / ...）
@@ -172,7 +172,7 @@ lib/
     ├── shell/                         响应式主框架：≥820px 桌面侧边栏，<820px 移动底部导航
     ├── screens/                       11 个页面（控制台、策略组、订阅与配置、实时连接、内核日志、DNS 查询、路由与 DNS、核心设置、模板与部署、Sub-Store、核心管理）
     ├── widgets/                       通用组件、JSON 高亮折叠查看器、DNS/路由规则枚举编辑器、流量图、端口冲突对话框
-    └── theme/                         MerdianColors 亮/暗双主题、等宽数字样式
+    └── theme/                         MeridianColors 亮/暗双主题、等宽数字样式
 
 scripts/                               构建与打包（build_core / ci_patch_gomobile / build_android / package_windows / push_and_package）
 tool/                                  开发辅助：ffi_smoke.dart、verify_real_profile.dart、内嵌 Sub-Store 资源
@@ -201,7 +201,7 @@ native/                                各平台生成的核心动态库与 macO
 - `lib/core/config/subscribe_template_synthesizer.dart` — 模板占位符、过滤、字段归一化。
 - `lib/core/config/template_fetcher.dart` — 远程模板拉取与多格式解析。
 - `lib/state/app_controller.dart` — 全局状态的唯一持有者。
-- `lib/ui/shell/merdian_shell.dart` — 桌面/移动两套导航的唯一入口。
+- `lib/ui/shell/meridian_shell.dart` — 桌面/移动两套导航的唯一入口。
 
 ---
 
@@ -294,7 +294,7 @@ native/                                各平台生成的核心动态库与 macO
 ### 4.6 Sub-Store 与 OpenWrt
 
 - `SubStoreService` 负责定位 Node、入口脚本和前端目录，启动前用 `PortInspector` 检查端口，退出时由 `main.dart` 优雅停止。健康检查实际顺序是 `/api/utils/env` → `/`。
-- Sub-Store 的订阅和 token 存在它自己的数据目录，Merdian 不记录、不序列化任何密钥。
+- Sub-Store 的订阅和 token 存在它自己的数据目录，Meridian 不记录、不序列化任何密钥。
 - `OpenWrtDeployer` 的密码只保存在本机 `deploy_settings.json`；SSH 密码通过 stdin/环境变量传递，不写入命令行参数、不写日志。Windows 用临时 `SSH_ASKPASS` 脚本，密码只经 `MERDIAN_SSH_PASSWORD` 环境变量传入。
 - 托管核心目录由 `CoreDownloadService` 维护：`<base>/core`，仓库默认 `SagerNet/sing-box`，支持 Release/Alpha 双通道。
 
@@ -313,7 +313,7 @@ native/                                各平台生成的核心动态库与 macO
 
 ### 5.2 UI 与主题
 
-- 颜色/边框/阴影一律取 `MerdianColors`（`context.mc`）的 token，不要硬编码颜色；亮暗主题都要成立。
+- 颜色/边框/阴影一律取 `MeridianColors`（`context.mc`）的 token，不要硬编码颜色；亮暗主题都要成立。
 - 数字使用等宽 tabular figures；主强调色是信号蓝，绿色/橙色/红色只用于状态语义（延迟、告警、错误）。
 - 桌面断点 `820px`：以上是侧边栏布局，以下是移动底部导航。改动顶栏、导航或卡片后，确保 `360×800`（`test/android_layout_test.dart`）无溢出。
 - 页面标题与导航名称统一为：控制台、策略组、实时连接、内核日志、DNS 查询、订阅与配置、路由与 DNS、核心设置、模板与部署、Sub-Store、核心管理。不要在不同页面给同一功能起不同名字。
@@ -324,7 +324,7 @@ native/                                各平台生成的核心动态库与 macO
 
 - **不要引入会在 `ios/` / `macos/` 生成 CocoaPods `Podfile` 的第三方插件**（如 `path_provider`、`shared_preferences`、`url_launcher`）。路径、存储、系统代理、VPN 都用 `dart:io` 或项目自有 MethodChannel。
 - 需要新依赖时先确认是纯 Dart 且体积可控；不要为了一个工具函数引入大型包。
-- 生成物不入库：`native/*/libboxcore.*`、`native/macos/merdian-tun-helper`、`android/app/libs/boxcore.aar`、`ios/Frameworks/Boxcore.xcframework/`、`build/`、`dist/`、`tool/substore/node.exe`。
+- 生成物不入库：`native/*/libboxcore.*`、`native/macos/meridian-tun-helper`、`android/app/libs/boxcore.aar`、`ios/Frameworks/Boxcore.xcframework/`、`build/`、`dist/`、`tool/substore/node.exe`。
 
 ---
 
@@ -334,7 +334,7 @@ native/                                各平台生成的核心动态库与 macO
 2. **不要读写真实用户目录**：用 `StorageService(overrideBaseDir: <测试目录>)` 注入。`Directory.systemTemp.createTemp()` 在 `testWidgets` 内可能挂起（README 已记录），优先用固定测试目录或 `createTempSync`。
 3. **平台覆盖要复位**：`AppSettings.debugPlatformOverride = TargetPlatform.android` 后，在 `tearDown` 里设回 `null`。
 4. **Golden 是视觉契约**：只有有意改 UI 时才 `--update-goldens`，提交前检查图片 diff，避免把布局回归一起提交。测试环境字体有限，中文可能显示为方块，这是已知现象。
-5. **配置类改动要过真实内核**：模板、DNS/路由、订阅字段清理，至少跑 `test/builtin_template_test.dart`；发布前用 `flutter test` 里的真实内核 start 用例做等效验证（`test/builtin_template_test.dart` 与 `test/config_policy_test.dart` 中的 start 用例，需要本机已有 `native/<平台>/boxcore.*`）。注意 `dart run tool/ffi_smoke.dart` 目前**无法执行**：脚本经 `package:merdian` 间接引入 `lib/core/models/app_settings.dart` 的 `package:flutter/foundation.dart`，`dart run` 下会报 `Dart library 'dart:ui' is not available on this platform`。脚本保留但不可直接运行；将来要修复，需先把 `TargetPlatform` 从 `app_settings.dart` 剥离，或把脚本改写成 `flutter test` 用例。
+5. **配置类改动要过真实内核**：模板、DNS/路由、订阅字段清理，至少跑 `test/builtin_template_test.dart`；发布前用 `flutter test` 里的真实内核 start 用例做等效验证（`test/builtin_template_test.dart` 与 `test/config_policy_test.dart` 中的 start 用例，需要本机已有 `native/<平台>/boxcore.*`）。注意 `dart run tool/ffi_smoke.dart` 目前**无法执行**：脚本经 `package:meridian` 间接引入 `lib/core/models/app_settings.dart` 的 `package:flutter/foundation.dart`，`dart run` 下会报 `Dart library 'dart:ui' is not available on this platform`。脚本保留但不可直接运行；将来要修复，需先把 `TargetPlatform` 从 `app_settings.dart` 剥离，或把脚本改写成 `flutter test` 用例。
 6. **新增页面/页签**：补一个 smoke-render 或 golden 用例，并确认窄屏不溢出。
 
 提交前的最低验证：
@@ -378,10 +378,10 @@ bash scripts/push_and_package.sh --dry-run        # 只打印步骤，不推送�
 
 打包细节：
 
-- 产物落在 `dist/windows/`（`Merdian-windows-x64-portable.zip`、`Merdian-setup.exe`、`manifest.txt`）和 `dist/android/`（`Merdian-android-release.apk`）。**`dist/` 不入库**。
+- 产物落在 `dist/windows/`（`Meridian-windows-x64-portable.zip`、`Meridian-setup.exe`、`manifest.txt`）和 `dist/android/`（`Meridian-android-release.apk`）。**`dist/` 不入库**。
 - Windows 默认 `--skip-core --with-substore`，复用已构建的 `native/windows/boxcore.dll`，不重编 Go。**只有 `core/**` 有改动时才需要重编内核**；脚本会自动检测并改用 `--with-core`。
 - Android 依赖 `android/app/libs/boxcore.aar`（gomobile 产物，不入库）。缺失时脚本会先跑 `bash scripts/ci_patch_gomobile.sh && bash scripts/build_core.sh android` 再 `bash scripts/build_android.sh --release`。
-- **MSI 当前出不了**：`windows/packaging/Merdian.wxs` 是 WiX v3 语法，本机只有 WiX v6。要出 MSI 需装 WiX Toolset v3.14 并把 `WIX_BIN` 指到它的 `bin/`。这是已知限制，不要改 `.wxs` 去迁就 v6。
+- **MSI 当前出不了**：`windows/packaging/Meridian.wxs` 是 WiX v3 语法，本机只有 WiX v6。要出 MSI 需装 WiX Toolset v3.14 并把 `WIX_BIN` 指到它的 `bin/`。这是已知限制，不要改 `.wxs` 去迁就 v6。
 - 脚本结束前会校验 `dist/` 下产物的 mtime 必须是本次运行产生的，并比对 `manifest.txt` 的 `commit:` 与当前 HEAD，防止把旧包当成本次结果报出去。
 
 ---
@@ -404,7 +404,7 @@ bash scripts/push_and_package.sh --dry-run        # 只打印步骤，不推送�
 | Sub-Store 页空白 | 非 Windows 不支持内嵌 WebView；Windows 上检查 Node、`tool/substore/substore.js` 与端口占用 |
 | Golden 中文变方块 | 测试字体限制，不是应用问题；基准图由 `ui_snapshot_test` 注册系统字体生成 |
 | 测试挂起 | `testWidgets` 中 await 真实 IO / FFI；改用 `runAsync` / `setUpAll`，并检查 `overrideBaseDir` |
-| 启动白屏（窗口纯白、无任何界面） | 数据目录写入被系统策略/杀软拦截时，`AppController.initialize` 里的 `saveSettings` 抛 `PathAccessException`，异常发生在 `runApp` 之前 → 只有窗口没有界面。现在 `main` 用 try/catch 兜底照常进入 UI，`StorageService` 写入失败只记录 `lastWriteError` 并在顶部显示可关闭告警条；根因仍需在安全软件/受管策略里放行 Merdian 对 `%APPDATA%\dev.merdian.singbox` 的写入 |
+| 启动白屏（窗口纯白、无任何界面） | 数据目录写入被系统策略/杀软拦截时，`AppController.initialize` 里的 `saveSettings` 抛 `PathAccessException`，异常发生在 `runApp` 之前 → 只有窗口没有界面。现在 `main` 用 try/catch 兜底照常进入 UI，`StorageService` 写入失败只记录 `lastWriteError` 并在顶部显示可关闭告警条；根因仍需在安全软件/受管策略里放行 Meridian 对 `%APPDATA%\dev.merdian.singbox` 的写入 |
 
 ---
 
