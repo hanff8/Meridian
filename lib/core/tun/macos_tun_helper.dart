@@ -13,7 +13,7 @@ import 'dart:io';
 /// The approach that actually works (and is what FlClash does with its
 /// setuid-root Core binary) is:
 ///
-///   1. On first TUN enable, install the bundled `merdian-tun-helper` into a
+///   1. On first TUN enable, install the bundled `meridian-tun-helper` into a
 ///      per-user directory and make it **setuid root** (`chown root:wheel`,
 ///      `chmod 4755`) through one administrator-authorised shell command.
 ///   2. Launch that setuid binary as the normal user. Its real uid stays 501
@@ -25,7 +25,7 @@ class MacosTunHelper {
 
   final String? _helperOverride;
 
-  static const String helperFileName = 'merdian-tun-helper';
+  static const String helperFileName = 'meridian-tun-helper';
 
   bool get isSupported => Platform.isMacOS;
 

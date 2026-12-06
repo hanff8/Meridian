@@ -27,10 +27,10 @@ class MeridianShell extends StatefulWidget {
   final AppController controller;
 
   @override
-  State<MeridianShell> createState() => _MerdianShellState();
+  State<MeridianShell> createState() => _MeridianShellState();
 }
 
-class _MerdianShellState extends State<MeridianShell> {
+class _MeridianShellState extends State<MeridianShell> {
   int _selectedIndex = 0;
 
   Widget _buildActivePage() {

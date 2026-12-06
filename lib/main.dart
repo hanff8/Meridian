@@ -48,10 +48,10 @@ class MeridianApp extends StatefulWidget {
   final AppController controller;
 
   @override
-  State<MeridianApp> createState() => _MerdianAppState();
+  State<MeridianApp> createState() => _MeridianAppState();
 }
 
-class _MerdianAppState extends State<MeridianApp> {
+class _MeridianAppState extends State<MeridianApp> {
   AppLifecycleListener? _lifecycleListener;
 
   @override
