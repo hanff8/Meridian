@@ -39,8 +39,19 @@ class TemplateVariable {
   /// 绑定「合并全部订阅节点」的哨兵值。
   static const String allProfilesToken = '__all__';
 
-  /// 保留的占位符名：它们由合成器按 `{all}` 语义处理，不能作为自定义变量。
-  static const Set<String> reservedKeys = {'all', 'default', '默认'};
+  /// 节点组别名：`{all}` / `{default}` / `{默认}` 由合成器统一展开成节点集合。
+  ///
+  /// 它们可以在「占位符变量」面板里显示并绑定订阅节点（`{all}` 默认绑定
+  /// 当前活动订阅），但不能当**文本**变量使用——文本替换会把模板里的节点
+  /// 引用变成普通字符串，导致出站为空。
+  static const Set<String> nodeGroupAliasKeys = {'all', 'default', '默认'};
+
+  /// 变量名是否是节点组别名（大小写不敏感，允许带花括号）。
+  static bool isNodeGroupAlias(String key) {
+    final normalized = normalizeKey(key);
+    return nodeGroupAliasKeys.contains(normalized) ||
+        nodeGroupAliasKeys.contains(normalized.toLowerCase());
+  }
 
   /// 变量名，不含花括号，例如 `机场1`、`custom_dns`。
   final String key;
@@ -96,14 +107,14 @@ class TemplateVariable {
   }
 
   /// 校验变量名是否可用于模板占位符。
+  ///
+  /// `all` / `default` / `默认` 现在允许作为节点组变量绑定（见
+  /// [nodeGroupAliasKeys]），只是不能参与文本替换。
   static String? validateKey(String rawKey, {Iterable<String> existing = const []}) {
     final key = normalizeKey(rawKey);
     if (key.isEmpty) return '变量名不能为空';
     if (key.contains('|')) return '变量名不能包含竖线 |';
     if (key.contains('{') || key.contains('}')) return '变量名不能包含花括号';
-    if (reservedKeys.contains(key) || reservedKeys.contains(key.toLowerCase())) {
-      return '「$key」是内置占位符，不能作为自定义变量';
-    }
     if (existing.contains(key)) return '变量「$key」已存在';
     return null;
   }

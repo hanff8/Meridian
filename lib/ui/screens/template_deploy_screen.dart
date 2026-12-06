@@ -227,7 +227,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     return groups;
   }
 
-  /// 当前模板检测到的占位符（不含 `{all}` 等内置别名），按模板内容缓存。
+  /// 当前模板检测到的占位符（含可绑定的 `{all}`），按模板内容缓存。
   List<String> _detectedPlaceholders(SubscribeTemplate? template) {
     if (template == null) {
       _cachedPlaceholderSource = null;
@@ -247,7 +247,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
   /// 显式变量 + 自动检测出的占位符（默认绑定当前活动订阅）。
   ///
   /// 检测到的占位符即使没有保存过变量也会出现在列表里，保证
-  /// 「TUN 完整模板」这类含 `{机场1}` 的模板开箱即可解析。
+  /// 「TUN 完整模板」「分组增强模板」这类含 `{all}` 的模板开箱即可解析。
   List<TemplateVariable> _effectiveVariables({
     SubscribeTemplate? template,
     List<String>? detectedPlaceholders,
@@ -508,18 +508,27 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       final explicitKeys = <String>{for (final v in _variables) v.key};
       final textVariables = <String, String>{};
       for (final variable in _effectiveVariables(template: template)) {
-        if (variable.kind == TemplateVariableKind.text) {
+        // `{all}` / `{default}` / `{默认}` 始终是节点组变量：即使旧数据把它
+        // 存成了文本型，也按节点绑定处理，避免文本替换破坏节点展开。
+        final isAlias = TemplateVariable.isNodeGroupAlias(variable.key);
+        if (!isAlias && variable.kind == TemplateVariableKind.text) {
           if (variable.textValue.isNotEmpty) {
             textVariables[variable.key] = variable.textValue;
           }
-        } else {
-          final hasPrefixGroup =
-              !explicitKeys.contains(variable.key) &&
-              (groups[variable.key]?.isNotEmpty ?? false);
-          if (!hasPrefixGroup) {
-            // 节点组变量按绑定目标注入 groups，供 {变量名} 展开。
-            groups[variable.key] = _nodesForVariable(variable, profile);
-          }
+          continue;
+        }
+        // 自动检测出的 {all} 没有显式绑定，不要塞进 groups：交给合成器按
+        // 旧语义处理（普通模板汇总全部节点，分组模板按 profile.nodes 生成）。
+        // 只有用户改过绑定时才注入，保证默认输出与升级前完全一致。
+        if (isAlias && !explicitKeys.contains(variable.key)) {
+          continue;
+        }
+        final hasPrefixGroup =
+            !explicitKeys.contains(variable.key) &&
+            (groups[variable.key]?.isNotEmpty ?? false);
+        if (!hasPrefixGroup) {
+          // 节点组变量按绑定目标注入 groups，供 {变量名} 展开。
+          groups[variable.key] = _nodesForVariable(variable, profile);
         }
       }
       final request = _TemplateSynthesisRequest(
@@ -2075,35 +2084,38 @@ class _VariableRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // `{all}` 等节点组别名只允许绑定订阅，不能切换成文本变量。
+    final isAlias = TemplateVariable.isNodeGroupAlias(variable.key);
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         _PlaceholderChip(label: variable.key, auto: !explicit),
-        SizedBox(
-          width: 118,
-          child: _MiniSelect<TemplateVariableKind>(
-            value: variable.kind,
-            items: [
-              for (final kind in TemplateVariableKind.values)
-                DropdownMenuItem<TemplateVariableKind>(
-                  value: kind,
-                  child: Text(kind.label, overflow: TextOverflow.ellipsis),
-                ),
-            ],
-            onChanged: (kind) {
-              if (kind == null) return;
-              onChanged(
-                variable.copyWith(
-                  kind: kind,
-                  profileId: _effectiveProfileId,
-                ),
-              );
-            },
+        if (!isAlias)
+          SizedBox(
+            width: 118,
+            child: _MiniSelect<TemplateVariableKind>(
+              value: variable.kind,
+              items: [
+                for (final kind in TemplateVariableKind.values)
+                  DropdownMenuItem<TemplateVariableKind>(
+                    value: kind,
+                    child: Text(kind.label, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (kind) {
+                if (kind == null) return;
+                onChanged(
+                  variable.copyWith(
+                    kind: kind,
+                    profileId: _effectiveProfileId,
+                  ),
+                );
+              },
+            ),
           ),
-        ),
-        if (variable.kind == TemplateVariableKind.nodeGroup)
+        if (isAlias || variable.kind == TemplateVariableKind.nodeGroup)
           SizedBox(
             width: 190,
             child: _MiniSelect<String>(

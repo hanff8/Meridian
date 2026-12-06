@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -54,6 +55,29 @@ ProfileEntry _profile() => ProfileEntry(
       ],
     );
 
+/// 第二个订阅：用于验证 `{all}` 改绑到其他订阅后只使用该订阅的节点。
+ProfileEntry _otherProfile() => ProfileEntry(
+      id: 'p2',
+      name: '备用订阅',
+      kind: ProfileKind.subscription,
+      updatedAt: DateTime(2026, 1, 1),
+      nodes: const [
+        ProxyNode(
+          tag: '新加坡 01',
+          protocol: 'trojan',
+          server: 'sg.example.net',
+          serverPort: 443,
+          outboundConfig: {
+            'type': 'trojan',
+            'tag': '新加坡 01',
+            'server': 'sg.example.net',
+            'server_port': 443,
+            'password': 'p',
+          },
+        ),
+      ],
+    );
+
 Future<void> _settle(WidgetTester tester, {int rounds = 12}) async {
   for (var i = 0; i < rounds; i++) {
     await tester.runAsync(() async {
@@ -75,6 +99,14 @@ Future<void> _pumpPage(WidgetTester tester, AppController controller) async {
     home: Scaffold(body: TemplateDeployScreen(controller: controller)),
   ));
   await _settle(tester);
+}
+
+/// 读取预览区（含 outbounds 的文本框）里的生成结果。
+String _previewText(WidgetTester tester) {
+  return tester
+      .widgetList<TextField>(find.byType(TextField))
+      .map((field) => field.controller?.text ?? '')
+      .firstWhere((text) => text.contains('"outbounds"'), orElse: () => '');
 }
 
 void main() {
@@ -110,7 +142,7 @@ void main() {
             '{"proxy":"remote","direct":"local"}}}',
       ),
     ]);
-    await storage.saveProfiles([_profile()]);
+    await storage.saveProfiles([_profile(), _otherProfile()]);
     await storage.saveActiveProfileId('p');
 
     controller = AppController(
@@ -321,6 +353,121 @@ void main() {
     expect(find.text('正在读取本机模板…'), findsNothing);
     expect(find.text('尚未生成配置'), findsNothing);
     expect(find.text('占位符变量'), findsOneWidget);
+  });
+
+  testWidgets('分组增强模板在占位符变量面板立即显示 {all}', (tester) async {
+    controller.templateConfig.reset();
+    await _pumpPage(tester, controller);
+
+    await tester.tap(find.textContaining('内置 · TUN 完整模板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('分组增强模板').last);
+    await _settle(tester);
+
+    expect(
+      find.byKey(const ValueKey<String>('variable-all')),
+      findsOneWidget,
+      reason: '分组模板必须出现 {all} 变量行',
+    );
+    expect(find.text('{all}'), findsWidgets);
+    // 分组模板没有 {机场1} 这类静态占位符。
+    expect(find.text('{机场1}'), findsNothing);
+  });
+
+  testWidgets('分组模板把 {all} 改绑到其他订阅后只用该订阅节点', (tester) async {
+    controller.templateConfig.reset();
+    await _pumpPage(tester, controller);
+
+    await tester.tap(find.textContaining('内置 · TUN 完整模板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('分组增强模板').last);
+    await _settle(tester);
+
+    final allRow = find.byKey(const ValueKey<String>('variable-all'));
+    expect(allRow, findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: allRow,
+        matching: find.byType(DropdownButton<String>),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('备用订阅').last);
+    await _settle(tester);
+
+    final preview = _previewText(tester);
+    expect(preview, contains('新加坡 01'));
+    expect(
+      preview,
+      isNot(contains('香港 IEPL 01')),
+      reason: '显式绑定其他订阅后不能混入当前配置的节点',
+    );
+
+    // 再改成「合并全部订阅」：两个订阅的节点都应进入分组。
+    await tester.tap(
+      find.descendant(
+        of: allRow,
+        matching: find.byType(DropdownButton<String>),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('合并全部订阅').last);
+    await _settle(tester);
+
+    final merged = _previewText(tester);
+    expect(merged, contains('新加坡 01'));
+    expect(merged, contains('香港 IEPL 01'));
+  });
+
+  testWidgets('TUN 模板把 {all} 改绑到其他订阅后 auto 只含该订阅节点', (tester) async {
+    controller.templateConfig.reset();
+    await _pumpPage(tester, controller);
+
+    // 默认选中的就是内置 TUN 完整模板。
+    final allRow = find.byKey(const ValueKey<String>('variable-all'));
+    expect(allRow, findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: allRow,
+        matching: find.byType(DropdownButton<String>),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('备用订阅').last);
+    await _settle(tester);
+
+    final preview = jsonDecode(_previewText(tester)) as Map<String, dynamic>;
+    final outbounds = (preview['outbounds'] as List).cast<Map<String, dynamic>>();
+    final auto = outbounds.firstWhere((outbound) => outbound['tag'] == 'auto');
+    expect(auto['outbounds'], ['新加坡 01']);
+  });
+
+  testWidgets('规则精简模板也显示 {all} 并遵循绑定', (tester) async {
+    controller.templateConfig.reset();
+    await _pumpPage(tester, controller);
+
+    await tester.tap(find.textContaining('内置 · TUN 完整模板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('规则模式精简模板').last);
+    await _settle(tester);
+
+    final allRow = find.byKey(const ValueKey<String>('variable-all'));
+    expect(allRow, findsOneWidget, reason: 'rule-lite 也必须显示 {all}');
+
+    await tester.tap(
+      find.descendant(
+        of: allRow,
+        matching: find.byType(DropdownButton<String>),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('备用订阅').last);
+    await _settle(tester);
+
+    final preview = jsonDecode(_previewText(tester)) as Map<String, dynamic>;
+    final outbounds = (preview['outbounds'] as List).cast<Map<String, dynamic>>();
+    final auto = outbounds.firstWhere((outbound) => outbound['tag'] == 'auto');
+    expect(auto['outbounds'], ['新加坡 01']);
   });
 
   testWidgets('导入为当前配置写入订阅与配置并设为当前', (tester) async {

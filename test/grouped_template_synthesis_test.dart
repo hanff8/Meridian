@@ -190,6 +190,65 @@ void main() {
       expect(r.configJson, contains('新加坡 01'));
     });
 
+    test('显式绑定 {all} 到其他订阅时只使用该订阅的节点', () {
+      final t = SubscribeTemplateCatalog.builtIns.firstWhere(
+        (x) => x.id == 'grouped',
+      );
+      const other = ProxyNode(
+        tag: '新加坡 01',
+        protocol: 'trojan',
+        server: 'sg.example.net',
+        serverPort: 443,
+        outboundConfig: {
+          'type': 'trojan',
+          'tag': '新加坡 01',
+          'server': 'sg.example.net',
+          'server_port': 443,
+          'password': 'p',
+        },
+      );
+      final r = synth().synthesize(
+        template: t,
+        profile: _profile(),
+        settings: const AppSettings(),
+        // groups['all'] 表示用户显式把 {all} 绑到了另一个订阅。
+        groups: {
+          'all': [other],
+        },
+      );
+      final map = jsonDecode(r.configJson) as Map<String, dynamic>;
+      final tags =
+          (map['outbounds'] as List).map((e) => e['tag']).toList();
+
+      expect(tags, contains('region-sg'));
+      // 当前配置里的三个节点不能被悄悄混入。
+      expect(tags, isNot(contains('香港 IEPL 01')));
+      expect(tags, isNot(contains('region-hk')));
+      expect(r.nodeCount, 1);
+      expect(findOutboundGraphIssues(map), isEmpty);
+    });
+
+    test('显式绑定 {all} 为空时生成无节点配置而不是回退当前配置', () {
+      final t = SubscribeTemplateCatalog.builtIns.firstWhere(
+        (x) => x.id == 'grouped',
+      );
+      final r = synth().synthesize(
+        template: t,
+        profile: _profile(),
+        settings: const AppSettings(),
+        groups: const {'all': <ProxyNode>[]},
+      );
+      final map = jsonDecode(r.configJson) as Map<String, dynamic>;
+      final tags =
+          (map['outbounds'] as List).map((e) => e['tag']).toList();
+
+      expect(r.nodeCount, 0);
+      expect(tags, isNot(contains('region-hk')));
+      expect(tags, isNot(contains('香港 IEPL 01')));
+      expect(tags, contains('direct'));
+      expect(findOutboundGraphIssues(map), isEmpty);
+    });
+
     test('生成的配置能通过真实内核校验', () async {
       final t = SubscribeTemplateCatalog.builtIns.firstWhere(
         (x) => x.id == 'grouped',

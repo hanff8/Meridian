@@ -114,6 +114,8 @@ class SubscribeTemplateSynthesizer {
     required SubscribeTemplate template,
     required ProfileEntry profile,
     required AppSettings settings,
+    // groups['all'] 表示用户在「占位符变量」里显式绑定了 {all}；没有该键时
+    // 仍按 `{all}` 语义汇总 profile.nodes 与各分组（见 _resolveGroup）。
     Map<String, List<ProxyNode>> groups = const {},
     Map<String, String> customTextVariables = const {},
   }) {
@@ -311,15 +313,32 @@ class SubscribeTemplateSynthesizer {
 
   /// 动态生成分组模板的配置。
   ///
-  /// 节点来源优先用订阅分组里汇总的节点；没有分组时退回当前配置的节点。
+  /// 节点来源：
+  ///   * `groups['all']` 存在表示用户在「占位符变量」里显式绑定了 `{all}`
+  ///     （可能是另一个订阅或「合并全部订阅」）。此时**只**用绑定的节点，
+  ///     不再混入 profile.nodes——否则用户明确选择的订阅会被悄悄覆盖。
+  ///   * 没有显式绑定时保持旧行为：合并各订阅分组节点与当前配置节点。
   TemplateSynthesizeResult _synthesizeGrouped({
     required ProfileEntry profile,
     required AppSettings settings,
     required Map<String, List<ProxyNode>> groups,
   }) {
+    // 与 _resolveGroup 一致，按大小写不敏感识别显式绑定的 {all}。
+    List<ProxyNode>? explicitAll;
+    for (final entry in groups.entries) {
+      if (entry.key.toLowerCase() == 'all') {
+        explicitAll = entry.value;
+        break;
+      }
+    }
     final nodes = <ProxyNode>[
-      for (final list in groups.values) ...list,
-      ...profile.nodes,
+      if (explicitAll != null)
+        ...explicitAll
+      else ...[
+        for (final entry in groups.entries)
+          if (entry.key.toLowerCase() != 'all') ...entry.value,
+        ...profile.nodes,
+      ],
     ];
 
     // 按 tag 去重，避免分组与配置里出现同一节点
@@ -329,7 +348,9 @@ class SubscribeTemplateSynthesizer {
         if (seen.add(node.tag)) node,
     ];
 
-    final effective = unique.isEmpty
+    // 显式绑定即使为空也照用（生成无节点配置）；只有未绑定时才回退到
+    // profile，避免用户选择空订阅后又悄悄生成当前配置的节点。
+    final effective = unique.isEmpty && explicitAll == null
         ? profile
         : profile.copyWith(nodes: unique);
 
@@ -360,12 +381,14 @@ class SubscribeTemplateSynthesizer {
   /// 转义（如 `\u007b`、`\"`）与嵌入在 URL / 文本中的多个占位符；
   /// 若模板暂不是合法 JSON（如含注释的草稿），则回退到正则扫描。
   ///
-  /// 按出现顺序去重返回变量名（不含花括号），排除内置的
-  /// `all` / `default` / `默认`——它们由 `{all}` 语义统一处理，
-  /// 不需要用户再绑定。分组增强模板只存一个标记，返回空列表。
+  /// 按出现顺序、大小写不敏感去重返回变量名（不含花括号）。`{all}` 也是
+  /// 可绑定变量：它默认绑定当前活动订阅，用户可以在「占位符变量」里改绑到
+  /// 其他订阅。分组增强模板的模板体只有动态标记，但它的骨架固定用 `{all}`
+  /// 汇总节点，所以直接返回 `['all']`，保证面板能立即显示并允许绑定。
   static List<String> extractPlaceholders(String templateJson) {
-    if (templateJson.isEmpty || templateJson.contains(_groupedMarker)) {
-      return const <String>[];
+    if (templateJson.isEmpty) return const <String>[];
+    if (templateJson.contains(_groupedMarker)) {
+      return const <String>['all'];
     }
     final cached = _placeholderCache[templateJson];
     if (cached != null) return cached;
@@ -378,8 +401,8 @@ class SubscribeTemplateSynthesizer {
       if (inner.isEmpty) return;
       final label = inner.split('|').first.trim();
       if (label.isEmpty) return;
-      if (_isReservedPlaceholder(label)) return;
-      if (seen.add(label)) result.add(label);
+      // `{All}` 与 `{all}` 是同一个变量，保留首次出现的写法。
+      if (seen.add(label.toLowerCase())) result.add(label);
     }
 
     void scanString(String text) {
@@ -446,15 +469,19 @@ class SubscribeTemplateSynthesizer {
   static final RegExp _rawPlaceholderPattern =
       RegExp(r'\{\s*([^"{}|\s\r\n][^{}|\r\n]*?)\s*(?:\|[^{}\r\n]*)?\}');
 
-  static const Set<String> _reservedPlaceholderLabels = {
+  /// 文本变量不能覆盖的占位符名：`{all}` / `{default}` / `{默认}` 是节点组
+  /// 别名，由合成器统一展开成节点列表。它们可以在「占位符变量」面板里显示
+  /// 并绑定订阅，但文本替换若命中它们会把模板里的节点引用变成普通字符串，
+  /// 出站会因此为空，所以这里单独保留。
+  static const Set<String> _textReservedLabels = {
     'all',
     'default',
     '默认',
   };
 
   static bool _isReservedPlaceholder(String label) {
-    return _reservedPlaceholderLabels.contains(label) ||
-        _reservedPlaceholderLabels.contains(label.toLowerCase());
+    return _textReservedLabels.contains(label) ||
+        _textReservedLabels.contains(label.toLowerCase());
   }
 
   /// 递归替换模板 JSON 字符串值（及字符串键）里的文本型变量占位符。
@@ -754,6 +781,8 @@ class SubscribeTemplateSynthesizer {
     Map<String, List<ProxyNode>> groups,
     ProfileEntry profile,
   ) {
+    // 用户显式绑定的变量优先，包括 {all}：groups['all'] 表示用户把 {all}
+    // 绑到了某个订阅或「合并全部订阅」，必须先于下面的别名汇总分支命中。
     if (groups.containsKey(label)) {
       return _ResolvedGroup(label, groups[label] ?? const <ProxyNode>[]);
     }

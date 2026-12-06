@@ -479,15 +479,73 @@ void main() {
     );
   });
 
-  test('extractPlaceholders 识别节点组占位符并排除 {all}', () {
+  test('extractPlaceholders 识别节点组占位符并包含 {all}', () {
     final template = SubscribeTemplateCatalog.byId('tun-full');
     expect(template, isNotNull);
     final keys = SubscribeTemplateSynthesizer.extractPlaceholders(
       template!.configJson,
     );
 
-    expect(keys, ['机场1', '机场2']);
-    expect(keys, isNot(contains('all')));
+    // {all} 现在是可显示、可绑定的变量，顺序按模板里首次出现的位置。
+    expect(keys, ['all', '机场1', '机场2']);
+  });
+
+  test('extractPlaceholders 对分组增强模板返回 {all}', () {
+    final template = SubscribeTemplateCatalog.byId('grouped');
+    expect(template, isNotNull);
+    expect(
+      SubscribeTemplateSynthesizer.extractPlaceholders(template!.configJson),
+      ['all'],
+    );
+  });
+
+  test('extractPlaceholders 对规则精简模板也包含 {all}', () {
+    final template = SubscribeTemplateCatalog.byId('rule-lite');
+    expect(template, isNotNull);
+    expect(
+      SubscribeTemplateSynthesizer.extractPlaceholders(template!.configJson),
+      contains('all'),
+    );
+  });
+
+  test('extractPlaceholders 大小写不敏感去重', () {
+    final keys = SubscribeTemplateSynthesizer.extractPlaceholders(
+      '{"outbounds":[{"outbounds":["{all}","{All}","{机场1}"]}]}',
+    );
+    expect(keys, ['all', '机场1']);
+  });
+
+  test('显式绑定 groups[all] 时 {all} 只使用绑定的节点', () {
+    final template = SubscribeTemplate(
+      id: 't',
+      name: 't',
+      description: '',
+      configJson: _template({
+        'outbounds': [
+          {'type': 'selector', 'tag': 'proxy', 'outbounds': ['{all}']},
+          {'type': 'direct', 'tag': 'direct'},
+        ],
+      }),
+    );
+    final result = synthesizer.synthesize(
+      template: template,
+      profile: _profile([_node('hk-01')]),
+      settings: settings,
+      // 用户把 {all} 绑到了另一个订阅：不能再混入当前配置的节点。
+      groups: {
+        'all': [_node('jp-01')],
+      },
+    );
+    final config = _config(result);
+    final proxy = _outbounds(config)
+        .firstWhere((outbound) => outbound['tag'] == 'proxy');
+
+    expect(proxy['outbounds'], ['jp-01']);
+    // 当前配置的节点仍会作为出站追加，但不应进入 {all} 的展开结果。
+    expect(
+      _outbounds(config).map((outbound) => outbound['tag']),
+      contains('hk-01'),
+    );
   });
 
   test('groups 非空且没有 all 键时 {all} 仍汇总全部节点', () {

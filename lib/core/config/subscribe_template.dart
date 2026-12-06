@@ -242,5 +242,7 @@ const String _ruleLiteConfigJson = r'''{
 /// 分组增强模板的占位标记。
 ///
 /// 该模板无法用静态 JSON 表达：地区组与应用组依赖当前配置里的节点。
-/// 合成器识别到这个标记后会走动态生成分支。
+/// 合成器识别到这个标记后会走动态生成分支；它的骨架固定用 `{all}` 汇总
+/// 节点，所以 `extractPlaceholders` 对这种模板直接返回 `['all']`，
+/// 「占位符变量」面板可以显示并改绑 `{all}`。
 const String _groupedConfigJson = '{"__builtin_grouped__": true}';
