@@ -1,0 +1,457 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:meridian/core/models/telemetry_snapshot.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/screens/connections_screen.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
+
+class _FakeConnectedController extends AppController {
+  _FakeConnectedController({super.storage});
+
+  final List<String> closedIds = [];
+  bool closedAll = false;
+
+  @override
+  bool get isConnected => true;
+
+  @override
+  Future<void> closeConnection(String id) async {
+    closedIds.add(id);
+    telemetry.replaceConnections(
+      connections.where((c) => c.id != id).toList(),
+    );
+  }
+
+  @override
+  Future<void> closeAllConnections() async {
+    closedAll = true;
+    telemetry.replaceConnections(const []);
+  }
+}
+
+List<ActiveConnection> _sampleConnections() {
+  final now = DateTime.now();
+  return [
+    ActiveConnection(
+      id: 'c-1',
+      network: 'TCP',
+      type: 'Mixed',
+      destination: 'zeta.example.com:443',
+      rule: 'RuleSet (zeta)',
+      chains: const ['HK-01', 'proxy'],
+      uploadBytes: 1024,
+      downloadBytes: 2048,
+      uploadSpeed: 500,
+      downloadSpeed: 1000,
+      startTime: now.subtract(const Duration(seconds: 10)),
+      processName: 'safari.exe',
+    ),
+    ActiveConnection(
+      id: 'c-2',
+      network: 'UDP',
+      type: 'Tun',
+      destination: 'alpha.example.com:443',
+      rule: 'DomainSuffix (alpha.org)',
+      chains: const ['US-02', 'auto'],
+      uploadBytes: 50000,
+      downloadBytes: 100000,
+      uploadSpeed: 100,
+      downloadSpeed: 200,
+      startTime: now.subtract(const Duration(minutes: 5)),
+      processName: 'chrome.exe',
+    ),
+    ActiveConnection(
+      id: 'c-3',
+      network: 'TCP',
+      type: 'Mixed',
+      destination: 'mid.example.com:80',
+      rule: 'Match',
+      chains: const ['direct'],
+      uploadBytes: 10000,
+      downloadBytes: 20000,
+      uploadSpeed: 8000,
+      downloadSpeed: 12000,
+      startTime: now.subtract(const Duration(minutes: 2)),
+      processName: '',
+    ),
+  ];
+}
+
+void _setViewport(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
+
+Widget _wrapScreen(AppController controller, {bool dark = false}) {
+  return MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: MeridianTheme.build(dark: dark),
+    home: Scaffold(
+      body: ConnectionsScreen(controller: controller),
+    ),
+  );
+}
+
+List<String> _visibleRowDestinationsByY(
+  WidgetTester tester,
+  List<String> destinations,
+) {
+  final pairs = <(double, String)>[];
+  for (final dest in destinations) {
+    final finder = find.text(dest);
+    expect(finder, findsOneWidget, reason: '未找到目标行 $dest');
+    pairs.add((tester.getTopLeft(finder).dy, dest));
+  }
+  pairs.sort((a, b) => a.$1.compareTo(b.$1));
+  return pairs.map((e) => e.$2).toList();
+}
+
+void main() {
+  late Directory tempDir;
+
+  setUp(() {
+    tempDir = Directory.systemTemp.createTempSync('merdian_conn_test_');
+  });
+
+  tearDown(() {
+    if (tempDir.existsSync()) {
+      tempDir.deleteSync(recursive: true);
+    }
+  });
+
+  _FakeConnectedController createController() {
+    final ctrl = _FakeConnectedController(
+      storage: StorageService(overrideBaseDir: tempDir.path),
+    );
+    ctrl.telemetry.replaceConnections(_sampleConnections());
+    addTearDown(ctrl.dispose);
+    return ctrl;
+  }
+
+  testWidgets('桌面宽屏 1280x800 渲染全部独立表头列且不存在合并列', (tester) async {
+    _setViewport(tester, const Size(1280, 800));
+    final controller = createController();
+
+    await tester.pumpWidget(_wrapScreen(controller));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('规则/链路'), findsNothing);
+
+    // 默认按「时长」降序排列，所以时长表头带 ▼ 指示。
+    final headerFinders = <String, Finder>{
+      '协议': find.text('协议'),
+      '目标': find.text('目标'),
+      '进程': find.text('进程'),
+      '规则': find.text('规则'),
+      '链路': find.text('链路'),
+      '流量': find.text('流量'),
+      '速度': find.text('速度'),
+      '时长': find.text('时长 ▼'),
+    };
+
+    final headerPositions = <String, Offset>{};
+    for (final entry in headerFinders.entries) {
+      expect(entry.value, findsOneWidget, reason: '缺少独立列头 ${entry.key}');
+      headerPositions[entry.key] = tester.getCenter(entry.value);
+    }
+
+    // 所有 8 个表头位于同一水平行（Y 坐标一致）且 X 坐标严格递增（无上下堆叠）。
+    final orderedKeys = const ['协议', '目标', '进程', '规则', '链路', '流量', '速度', '时长'];
+    final baseY = headerPositions[orderedKeys.first]!.dy;
+    for (var i = 0; i < orderedKeys.length; i++) {
+      final pos = headerPositions[orderedKeys[i]]!;
+      expect((pos.dy - baseY).abs(), lessThan(2.0), reason: '列头 ${orderedKeys[i]} 不在同一行');
+      if (i > 0) {
+        final prevPos = headerPositions[orderedKeys[i - 1]]!;
+        expect(
+          pos.dx,
+          greaterThan(prevPos.dx),
+          reason: '列头 ${orderedKeys[i]} 应在 ${orderedKeys[i - 1]} 右侧',
+        );
+      }
+    }
+
+    // 数据行中的目标、进程、规则、链路也在各自独立列中单行排布。
+    final destPos = tester.getCenter(find.text('zeta.example.com:443'));
+    final procPos = tester.getCenter(find.text('safari.exe'));
+    final rulePos = tester.getCenter(find.text('RuleSet (zeta)'));
+    final chainPos = tester.getCenter(find.text('proxy › HK-01'));
+    expect((procPos.dy - destPos.dy).abs(), lessThan(2.0));
+    expect((rulePos.dy - destPos.dy).abs(), lessThan(2.0));
+    expect((chainPos.dy - destPos.dy).abs(), lessThan(2.0));
+    expect(destPos.dx, lessThan(procPos.dx));
+    expect(procPos.dx, lessThan(rulePos.dx));
+    expect(rulePos.dx, lessThan(chainPos.dx));
+
+    // 表头与数据单元格左边界像素级对齐。
+    expect(
+      (tester.getTopLeft(find.text('目标')).dx -
+              tester.getTopLeft(find.text('zeta.example.com:443')).dx)
+          .abs(),
+      lessThan(0.5),
+    );
+    expect(
+      (tester.getTopLeft(find.text('进程')).dx -
+              tester.getTopLeft(find.text('safari.exe')).dx)
+          .abs(),
+      lessThan(0.5),
+    );
+    expect(
+      (tester.getTopLeft(find.text('规则')).dx -
+              tester.getTopLeft(find.text('RuleSet (zeta)')).dx)
+          .abs(),
+      lessThan(0.5),
+    );
+    expect(
+      (tester.getTopLeft(find.text('链路')).dx -
+              tester.getTopLeft(find.text('proxy › HK-01')).dx)
+          .abs(),
+      lessThan(0.5),
+    );
+
+    // 进程为空时显示占位符「—」，不再与规则拼在一起。
+    expect(find.text('—'), findsOneWidget);
+    expect(find.textContaining('safari.exe ·'), findsNothing);
+  });
+
+  testWidgets('支持所有独立列排序（含规则与链路）及升降序切换', (tester) async {
+    _setViewport(tester, const Size(1280, 800));
+    final controller = createController();
+    const allDestinations = [
+      'zeta.example.com:443',
+      'alpha.example.com:443',
+      'mid.example.com:80',
+    ];
+
+    await tester.pumpWidget(_wrapScreen(controller));
+    await tester.pumpAndSettle();
+
+    // 默认按时长（开始时间）倒序：最新建立的 c-1 在最前，最旧的 c-2 在最后。
+    expect(
+      _visibleRowDestinationsByY(tester, allDestinations),
+      equals(['zeta.example.com:443', 'mid.example.com:80', 'alpha.example.com:443']),
+    );
+
+    // 点击「规则」：文本列默认升序 -> DomainSuffix < Match < RuleSet
+    await tester.tap(find.text('规则'));
+    await tester.pumpAndSettle();
+    expect(find.text('规则 ▲'), findsOneWidget);
+    expect(
+      _visibleRowDestinationsByY(tester, allDestinations),
+      equals(['alpha.example.com:443', 'mid.example.com:80', 'zeta.example.com:443']),
+    );
+
+    // 再次点击「规则」切换降序 -> RuleSet > Match > DomainSuffix
+    await tester.tap(find.text('规则 ▲'));
+    await tester.pumpAndSettle();
+    expect(find.text('规则 ▼'), findsOneWidget);
+    expect(
+      _visibleRowDestinationsByY(tester, allDestinations),
+      equals(['zeta.example.com:443', 'mid.example.com:80', 'alpha.example.com:443']),
+    );
+
+    // 点击「链路」：升序 -> 'auto › US-02' < 'direct' < 'proxy › HK-01'
+    await tester.tap(find.text('链路'));
+    await tester.pumpAndSettle();
+    expect(find.text('链路 ▲'), findsOneWidget);
+    expect(
+      _visibleRowDestinationsByY(tester, allDestinations),
+      equals(['alpha.example.com:443', 'mid.example.com:80', 'zeta.example.com:443']),
+    );
+
+    // 点击「进程」：升序 -> '' < 'chrome.exe' < 'safari.exe'
+    await tester.tap(find.text('进程'));
+    await tester.pumpAndSettle();
+    expect(find.text('进程 ▲'), findsOneWidget);
+    expect(
+      _visibleRowDestinationsByY(tester, allDestinations),
+      equals(['mid.example.com:80', 'alpha.example.com:443', 'zeta.example.com:443']),
+    );
+
+    // 点击「目标」：升序 -> alpha < mid < zeta
+    await tester.tap(find.text('目标'));
+    await tester.pumpAndSettle();
+    expect(find.text('目标 ▲'), findsOneWidget);
+    expect(
+      _visibleRowDestinationsByY(tester, allDestinations),
+      equals(['alpha.example.com:443', 'mid.example.com:80', 'zeta.example.com:443']),
+    );
+
+    // 点击「协议」：升序 -> TCP (c-1, c-3) 在 UDP (c-2) 之前
+    await tester.tap(find.text('协议'));
+    await tester.pumpAndSettle();
+    expect(find.text('协议 ▲'), findsOneWidget);
+    expect(
+      _visibleRowDestinationsByY(tester, allDestinations),
+      equals(['zeta.example.com:443', 'mid.example.com:80', 'alpha.example.com:443']),
+    );
+
+    // 点击「流量」：数值列默认降序 -> 150000 (alpha) > 30000 (mid) > 3072 (zeta)
+    await tester.tap(find.text('流量'));
+    await tester.pumpAndSettle();
+    expect(find.text('流量 ▼'), findsOneWidget);
+    expect(
+      _visibleRowDestinationsByY(tester, allDestinations),
+      equals(['alpha.example.com:443', 'mid.example.com:80', 'zeta.example.com:443']),
+    );
+
+    // 点击「速度」：数值列默认降序 -> 20000 (mid) > 1500 (zeta) > 300 (alpha)
+    await tester.tap(find.text('速度'));
+    await tester.pumpAndSettle();
+    expect(find.text('速度 ▼'), findsOneWidget);
+    expect(
+      _visibleRowDestinationsByY(tester, allDestinations),
+      equals(['mid.example.com:80', 'zeta.example.com:443', 'alpha.example.com:443']),
+    );
+
+    // 再次点击「时长」：回到默认降序，再点切换升序
+    await tester.tap(find.text('时长'));
+    await tester.pumpAndSettle();
+    expect(find.text('时长 ▼'), findsOneWidget);
+    await tester.tap(find.text('时长 ▼'));
+    await tester.pumpAndSettle();
+    expect(find.text('时长 ▲'), findsOneWidget);
+    expect(
+      _visibleRowDestinationsByY(tester, allDestinations),
+      equals(['alpha.example.com:443', 'mid.example.com:80', 'zeta.example.com:443']),
+    );
+  });
+
+  testWidgets('窄屏手机 360x800 无溢出并支持横向滚动查看完整列', (tester) async {
+    _setViewport(tester, const Size(360, 800));
+    final controller = createController();
+
+    await tester.pumpWidget(_wrapScreen(controller));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('规则/链路'), findsNothing);
+
+    // 横向滚动视口存在且可向右滚动查看右侧「时长」列。
+    final horizontalScrollFinder = find.byWidgetPredicate(
+      (w) =>
+          w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+    );
+    expect(horizontalScrollFinder, findsOneWidget);
+
+    final initialAgeX = tester.getTopLeft(find.text('时长 ▼')).dx;
+    await tester.drag(horizontalScrollFinder, const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    final scrolledAgeX = tester.getTopLeft(find.text('时长 ▼')).dx;
+
+    expect(scrolledAgeX, lessThan(initialAgeX));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('暗色主题与行点击详情/筛选/关闭交互正常', (tester) async {
+    _setViewport(tester, const Size(1280, 800));
+    final controller = createController();
+
+    await tester.pumpWidget(_wrapScreen(controller, dark: true));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 点击数据行打开连接详情弹窗。
+    await tester.tap(find.text('zeta.example.com:443'));
+    await tester.pumpAndSettle();
+    expect(find.text('连接详情'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+
+    // 按协议筛选 UDP（限定在 ChoiceChip 内，避免与数据行中的 UDP 徽章重名）。
+    await tester.tap(find.widgetWithText(ChoiceChip, 'UDP'));
+    await tester.pumpAndSettle();
+    expect(find.text('alpha.example.com:443'), findsOneWidget);
+    expect(find.text('zeta.example.com:443'), findsNothing);
+
+    // 切回全部协议并测试关键词搜索（按规则名匹配）。
+    await tester.tap(find.widgetWithText(ChoiceChip, '全部协议'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'RuleSet');
+    await tester.pumpAndSettle();
+    expect(find.text('zeta.example.com:443'), findsOneWidget);
+    expect(find.text('alpha.example.com:443'), findsNothing);
+
+    // 清空搜索后终止单条连接。
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('终止此连接').first);
+    await tester.pumpAndSettle();
+    expect(controller.closedIds, equals(['c-1']));
+
+    // 点击断开全部。
+    await tester.tap(find.text('断开全部'));
+    await tester.pumpAndSettle();
+    expect(controller.closedAll, isTrue);
+    expect(find.text('当前暂无活动连接'), findsOneWidget);
+  });
+
+  testWidgets('多条连接在 360x800 下纵向滚动固定表头且横向滚动同步对齐', (tester) async {
+    _setViewport(tester, const Size(360, 800));
+    final now = DateTime.now();
+    final many = List.generate(
+      20,
+      (i) => ActiveConnection(
+        id: 'conn-$i',
+        network: i.isEven ? 'TCP' : 'UDP',
+        type: 'Mixed',
+        destination: 'host-$i.example.com:443',
+        rule: 'Rule-$i',
+        chains: ['Node-$i', 'proxy'],
+        uploadBytes: 1000 * (i + 1),
+        downloadBytes: 2000 * (i + 1),
+        uploadSpeed: 100 * (i + 1),
+        downloadSpeed: 200 * (i + 1),
+        startTime: now.subtract(Duration(seconds: i * 5)),
+        processName: 'app$i.exe',
+      ),
+    );
+    final controller = _FakeConnectedController(
+      storage: StorageService(overrideBaseDir: tempDir.path),
+    );
+    controller.telemetry.replaceConnections(many);
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_wrapScreen(controller));
+    await tester.pumpAndSettle();
+
+    final headerYBefore = tester.getTopLeft(find.text('协议')).dy;
+    final firstRowYBefore = tester.getTopLeft(find.text('host-0.example.com:443')).dy;
+    final listFinder = find.byType(ListView);
+    expect(listFinder, findsOneWidget);
+
+    // 纵向滚动列表（从可视区域内拖拽），首行向上移动且表头 Y 坐标保持固定。
+    await tester.dragFrom(Offset(180, firstRowYBefore + 20), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('协议')).dy, equals(headerYBefore));
+    final host0Finder = find.text('host-0.example.com:443');
+    if (host0Finder.evaluate().isNotEmpty) {
+      expect(tester.getTopLeft(host0Finder).dy, lessThan(firstRowYBefore));
+    }
+
+    // 横向滚动后，表头与可见行仍保持同一列左对齐。
+    final horizontalScrollFinder = find.byWidgetPredicate(
+      (w) =>
+          w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+    );
+    await tester.drag(horizontalScrollFinder, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+
+    expect(
+      (tester.getTopLeft(find.text('规则')).dx -
+              tester.getTopLeft(find.textContaining('Rule-').first).dx)
+          .abs(),
+      lessThan(0.5),
+    );
+    expect(tester.takeException(), isNull);
+  });
+}
