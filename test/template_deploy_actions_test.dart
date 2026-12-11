@@ -21,62 +21,62 @@ import 'package:meridian/ui/widgets/json_code_viewer.dart';
 ///   1. 预览模板本体（名称 / 描述 / 来源 / 字节数 / 完整 JSON）；
 ///   2. 把生成后的配置导入「订阅与配置」并自动生效。
 ProfileEntry _profile() => ProfileEntry(
-      id: 'p',
-      name: 'demo',
-      kind: ProfileKind.subscription,
-      updatedAt: DateTime(2026, 1, 1),
-      nodes: const [
-        ProxyNode(
-          tag: '香港 IEPL 01',
-          protocol: 'vless',
-          server: 'hk1.example.net',
-          serverPort: 443,
-          outboundConfig: {
-            'type': 'vless',
-            'tag': '香港 IEPL 01',
-            'server': 'hk1.example.net',
-            'server_port': 443,
-            'uuid': '11111111-1111-1111-1111-111111111111',
-          },
-        ),
-        ProxyNode(
-          tag: '日本 东京 01',
-          protocol: 'trojan',
-          server: 'jp1.example.net',
-          serverPort: 443,
-          outboundConfig: {
-            'type': 'trojan',
-            'tag': '日本 东京 01',
-            'server': 'jp1.example.net',
-            'server_port': 443,
-            'password': 'p',
-          },
-        ),
-      ],
-    );
+  id: 'p',
+  name: 'demo',
+  kind: ProfileKind.subscription,
+  updatedAt: DateTime(2026, 1, 1),
+  nodes: const [
+    ProxyNode(
+      tag: '香港 IEPL 01',
+      protocol: 'vless',
+      server: 'hk1.example.net',
+      serverPort: 443,
+      outboundConfig: {
+        'type': 'vless',
+        'tag': '香港 IEPL 01',
+        'server': 'hk1.example.net',
+        'server_port': 443,
+        'uuid': '11111111-1111-1111-1111-111111111111',
+      },
+    ),
+    ProxyNode(
+      tag: '日本 东京 01',
+      protocol: 'trojan',
+      server: 'jp1.example.net',
+      serverPort: 443,
+      outboundConfig: {
+        'type': 'trojan',
+        'tag': '日本 东京 01',
+        'server': 'jp1.example.net',
+        'server_port': 443,
+        'password': 'p',
+      },
+    ),
+  ],
+);
 
 /// 第二个订阅：用于验证 `{all}` 改绑到其他订阅后只使用该订阅的节点。
 ProfileEntry _otherProfile() => ProfileEntry(
-      id: 'p2',
-      name: '备用订阅',
-      kind: ProfileKind.subscription,
-      updatedAt: DateTime(2026, 1, 1),
-      nodes: const [
-        ProxyNode(
-          tag: '新加坡 01',
-          protocol: 'trojan',
-          server: 'sg.example.net',
-          serverPort: 443,
-          outboundConfig: {
-            'type': 'trojan',
-            'tag': '新加坡 01',
-            'server': 'sg.example.net',
-            'server_port': 443,
-            'password': 'p',
-          },
-        ),
-      ],
-    );
+  id: 'p2',
+  name: '备用订阅',
+  kind: ProfileKind.subscription,
+  updatedAt: DateTime(2026, 1, 1),
+  nodes: const [
+    ProxyNode(
+      tag: '新加坡 01',
+      protocol: 'trojan',
+      server: 'sg.example.net',
+      serverPort: 443,
+      outboundConfig: {
+        'type': 'trojan',
+        'tag': '新加坡 01',
+        'server': 'sg.example.net',
+        'server_port': 443,
+        'password': 'p',
+      },
+    ),
+  ],
+);
 
 Future<void> _settle(WidgetTester tester, {int rounds = 12}) async {
   for (var i = 0; i < rounds; i++) {
@@ -94,10 +94,33 @@ Future<void> _pumpPage(WidgetTester tester, AppController controller) async {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
-  await tester.pumpWidget(MaterialApp(
-    theme: MeridianTheme.build(dark: false),
-    home: Scaffold(body: TemplateDeployScreen(controller: controller)),
-  ));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: MeridianTheme.build(dark: false),
+      home: Scaffold(body: TemplateDeployScreen(controller: controller)),
+    ),
+  );
+  await _settle(tester);
+}
+
+/// 以指定视口渲染页面，用于窄屏 / 宽屏的响应式与溢出验证。
+Future<void> _pumpPageAtSize(
+  WidgetTester tester,
+  AppController controller,
+  Size size,
+) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: MeridianTheme.build(dark: false),
+      home: Scaffold(body: TemplateDeployScreen(controller: controller)),
+    ),
+  );
   await _settle(tester);
 }
 
@@ -162,44 +185,40 @@ void main() {
     await _pumpPage(tester, controller);
 
     expect(find.text('模板生成'), findsOneWidget);
-    // 四步工作流里也有同名步骤，加上页签本身共两处。
-    expect(find.text('路由草稿编辑'), findsNWidgets(2));
+    // 冗余的四步胶囊栏已合并进一体化三段页签，标题只出现一次。
+    expect(find.text('路由草稿编辑'), findsOneWidget);
     expect(find.text('OpenWrt 部署'), findsOneWidget);
     expect(find.text('路由编辑'), findsNothing);
 
-    await tester.tap(find.text('路由草稿编辑').last);
+    await tester.tap(find.text('路由草稿编辑'));
     await tester.pumpAndSettle();
     // 页面会先说明编辑对象是草稿，再渲染编辑器（可能是引导或已有草稿）。
-    expect(
-      find.textContaining('不直接影响当前运行配置'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('不直接影响当前运行配置'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('路由草稿编辑共享模板生成的配置草稿', (tester) async {
     await _pumpPage(tester, controller);
 
-    controller.templateConfig.controller.text = const JsonEncoder.withIndent(
-      '  ',
-    ).convert(<String, dynamic>{
-      'outbounds': [
-        {
-          'type': 'selector',
-          'tag': 'proxy',
-          'outbounds': ['direct'],
-        },
-        {'type': 'direct', 'tag': 'direct'},
-      ],
-      'route': {
-        'rules': [
-          {
-            'domain_suffix': ['.cn'],
-            'outbound': 'direct',
+    controller.templateConfig.controller.text =
+        const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
+          'outbounds': [
+            {
+              'type': 'selector',
+              'tag': 'proxy',
+              'outbounds': ['direct'],
+            },
+            {'type': 'direct', 'tag': 'direct'},
+          ],
+          'route': {
+            'rules': [
+              {
+                'domain_suffix': ['.cn'],
+                'outbound': 'direct',
+              },
+            ],
           },
-        ],
-      },
-    });
+        });
 
     await tester.tap(find.text('路由草稿编辑').last);
     await tester.pumpAndSettle();
@@ -216,10 +235,7 @@ void main() {
     await tester.tap(find.text('预览模板'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.textContaining('模板预览 · TUN 完整模板'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('模板预览 · TUN 完整模板'), findsOneWidget);
     expect(find.text('内置模板'), findsOneWidget);
     expect(find.textContaining('字节数'), findsOneWidget);
     // 预览展示模板本体：TUN 入站字段与 {all} / {机场1} 占位符都要保留，
@@ -237,40 +253,24 @@ void main() {
       matching: find.byType(Scrollable),
     );
     Finder inViewer(String text) => find.descendant(
-          of: viewerFinder,
-          matching: find.textContaining(text, findRichText: true),
-        );
+      of: viewerFinder,
+      matching: find.textContaining(text, findRichText: true),
+    );
 
     await tester.scrollUntilVisible(
       inViewer('"tun-in"'),
       200,
       scrollable: viewerScrollable,
     );
-    expect(
-      inViewer('"tun-in"'),
-      findsWidgets,
-      reason: '预览应展示模板本体的完整 JSON',
-    );
+    expect(inViewer('"tun-in"'), findsWidgets, reason: '预览应展示模板本体的完整 JSON');
     await tester.scrollUntilVisible(
       inViewer('{机场1}'),
       200,
       scrollable: viewerScrollable,
     );
-    expect(
-      inViewer('{all}'),
-      findsWidgets,
-      reason: '模板占位符 {all} 必须保留',
-    );
-    expect(
-      inViewer('{机场1}'),
-      findsWidgets,
-      reason: '模板占位符 {机场1} 必须保留',
-    );
-    expect(
-      inViewer('"filter"'),
-      findsWidgets,
-      reason: '模板扩展字段 filter 必须保留',
-    );
+    expect(inViewer('{all}'), findsWidgets, reason: '模板占位符 {all} 必须保留');
+    expect(inViewer('{机场1}'), findsWidgets, reason: '模板占位符 {机场1} 必须保留');
+    expect(inViewer('"filter"'), findsWidgets, reason: '模板扩展字段 filter 必须保留');
 
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
@@ -287,10 +287,7 @@ void main() {
     await tester.tap(find.text('预览模板'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.textContaining('分组增强模板按当前订阅动态生成地区组与应用组'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('分组增强模板按当前订阅动态生成地区组与应用组'), findsOneWidget);
     expect(
       find.textContaining('region-hk', findRichText: true),
       findsWidgets,
@@ -327,10 +324,7 @@ void main() {
     await tester.tap(find.text('预览模板'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.textContaining('{机场1}', findRichText: true),
-      findsWidgets,
-    );
+    expect(find.textContaining('{机场1}', findRichText: true), findsWidgets);
     expect(
       find.textContaining('{机场2|❤️ }', findRichText: true),
       findsWidgets,
@@ -381,16 +375,20 @@ void main() {
     expect(controller.templateConfig.hasConfig, isTrue);
 
     // 模拟切到其他导航页（销毁 TemplateDeployScreen），再切回。
-    await tester.pumpWidget(MaterialApp(
-      theme: MeridianTheme.build(dark: false),
-      home: const Scaffold(body: SizedBox.shrink()),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: MeridianTheme.build(dark: false),
+        home: const Scaffold(body: SizedBox.shrink()),
+      ),
+    );
     await tester.pump();
 
-    await tester.pumpWidget(MaterialApp(
-      theme: MeridianTheme.build(dark: false),
-      home: Scaffold(body: TemplateDeployScreen(controller: controller)),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(body: TemplateDeployScreen(controller: controller)),
+      ),
+    );
     // 仅 pump 一帧（不触发任何异步磁盘 IO）：应直接展示已缓存的模板和预览，无加载闪烁。
     await tester.pump();
 
@@ -481,7 +479,8 @@ void main() {
     await _settle(tester);
 
     final preview = jsonDecode(_previewText(tester)) as Map<String, dynamic>;
-    final outbounds = (preview['outbounds'] as List).cast<Map<String, dynamic>>();
+    final outbounds = (preview['outbounds'] as List)
+        .cast<Map<String, dynamic>>();
     final auto = outbounds.firstWhere((outbound) => outbound['tag'] == 'auto');
     expect(auto['outbounds'], ['新加坡 01']);
   });
@@ -509,9 +508,58 @@ void main() {
     await _settle(tester);
 
     final preview = jsonDecode(_previewText(tester)) as Map<String, dynamic>;
-    final outbounds = (preview['outbounds'] as List).cast<Map<String, dynamic>>();
+    final outbounds = (preview['outbounds'] as List)
+        .cast<Map<String, dynamic>>();
     final auto = outbounds.firstWhere((outbound) => outbound['tag'] == 'auto');
     expect(auto['outbounds'], ['新加坡 01']);
+  });
+
+  testWidgets('窄屏 360×800 模板工作台单列堆叠且无溢出', (tester) async {
+    controller.templateConfig.reset();
+    await _pumpPageAtSize(tester, controller, const Size(360, 800));
+
+    expect(find.text('模板生成'), findsOneWidget);
+    // 单列布局下预览卡片在下方，滚动到它确认能正常渲染。
+    await tester.dragUntilVisible(
+      find.text('配置预览'),
+      find.byType(ListView).first,
+      const Offset(0, -200),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('配置预览'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 三段页签在窄屏下横向滚动，部署页的输入与按钮分组应换行而不是溢出。
+    await tester.ensureVisible(find.text('OpenWrt 部署'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OpenWrt 部署'));
+    await _settle(tester);
+
+    expect(find.text('设备预设'), findsOneWidget);
+    await tester.dragUntilVisible(
+      find.text('部署与服务控制'),
+      find.byType(ListView).first,
+      const Offset(0, -200),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('部署与服务控制'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('宽屏 1440×900 模板工作台双栏且无溢出', (tester) async {
+    controller.templateConfig.reset();
+    await _pumpPageAtSize(tester, controller, const Size(1440, 900));
+
+    expect(find.text('模板生成'), findsOneWidget);
+    expect(find.text('配置预览'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('OpenWrt 部署'));
+    await _settle(tester);
+
+    expect(find.text('部署与服务控制'), findsOneWidget);
+    expect(find.text('执行结果'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('导入为当前配置写入订阅与配置并设为当前', (tester) async {
@@ -529,11 +577,7 @@ void main() {
     final imported = controller.profiles.last;
     expect(imported.name, contains('模板配置'));
     expect(controller.activeProfile?.id, imported.id);
-    expect(
-      find.textContaining('并设为当前配置'),
-      findsOneWidget,
-      reason: '导入成功应给出提示',
-    );
+    expect(find.textContaining('并设为当前配置'), findsOneWidget, reason: '导入成功应给出提示');
   });
 
   test('内置模板的旧落盘副本会被代码中的最新定义替换', () async {
@@ -578,7 +622,9 @@ void main() {
   });
 
   test('模板占位符变量以 .tmp 原子写入并可读回', () async {
-    final dir = Directory.systemTemp.createTempSync('merdian_template_variables');
+    final dir = Directory.systemTemp.createTempSync(
+      'merdian_template_variables',
+    );
     addTearDown(() {
       try {
         dir.deleteSync(recursive: true);
@@ -588,7 +634,10 @@ void main() {
     expect(await storage.loadTemplateVariables(), isEmpty);
 
     await storage.saveTemplateVariables(const [
-      TemplateVariable(key: '机场1', profileId: TemplateVariable.allProfilesToken),
+      TemplateVariable(
+        key: '机场1',
+        profileId: TemplateVariable.allProfilesToken,
+      ),
       TemplateVariable(
         key: 'custom_dns',
         kind: TemplateVariableKind.text,

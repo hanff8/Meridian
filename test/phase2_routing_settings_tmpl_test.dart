@@ -30,7 +30,7 @@ import 'package:meridian/ui/widgets/route_strategy_panel.dart';
 ///   * 核心下载的 SHA256 校验、备份与回滚；
 ///   * OpenWrt 多设备预设、连通性测试、备份开关与日志读取；
 ///   * 设置页四组折叠区域与移动端差异；
-///   * 「模板与部署」四步工作流与保存为本地配置文件。
+///   * 「模板与部署」一体化三段页签与保存为本地配置文件。
 
 String _tmpDir(String name) {
   final dir = Directory('${Directory.systemTemp.path}/merdian_p2_$name');
@@ -49,17 +49,17 @@ Future<void> _settle(WidgetTester tester, {int rounds = 12}) async {
 }
 
 ProfileEntry _profile() => ProfileEntry(
-      id: 'p1',
-      name: '原配置',
-      kind: ProfileKind.localConfig,
-      updatedAt: DateTime(2026, 1, 1),
-      rawSingBoxJson: jsonEncode({
-        'outbounds': [
-          {'type': 'direct', 'tag': 'direct'},
-        ],
-        'route': {'final': 'direct'},
-      }),
-    );
+  id: 'p1',
+  name: '原配置',
+  kind: ProfileKind.localConfig,
+  updatedAt: DateTime(2026, 1, 1),
+  rawSingBoxJson: jsonEncode({
+    'outbounds': [
+      {'type': 'direct', 'tag': 'direct'},
+    ],
+    'route': {'final': 'direct'},
+  }),
+);
 
 class _FakeProcessRunner implements ProcessRunner {
   // ignore: library_private_types_in_public_api
@@ -96,16 +96,23 @@ void main() {
       final byTag = {
         for (final preset in kSingBoxRuleSetPresets) preset.tag: preset,
       };
-      expect(byTag.keys, containsAll(<String>[
-        'geosite-cn',
-        'geoip-cn',
-        'category-ads-all',
-        'geosite-geolocation-!cn',
-      ]));
-      expect(byTag['geosite-cn']!.url,
-          'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs');
-      expect(byTag['geoip-cn']!.url,
-          'https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs');
+      expect(
+        byTag.keys,
+        containsAll(<String>[
+          'geosite-cn',
+          'geoip-cn',
+          'category-ads-all',
+          'geosite-geolocation-!cn',
+        ]),
+      );
+      expect(
+        byTag['geosite-cn']!.url,
+        'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs',
+      );
+      expect(
+        byTag['geoip-cn']!.url,
+        'https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs',
+      );
       expect(
         byTag['category-ads-all']!.url,
         contains('geosite-category-ads-all.srs'),
@@ -157,26 +164,32 @@ void main() {
         isTrue,
       );
       expect(calls.first.$1, 'reg');
-      expect(calls.first.$2, containsAllInOrder(<String>[
-        'add',
-        WindowsAutostart.registryKey,
-        '/v',
-        WindowsAutostart.valueName,
-        '/t',
-        'REG_SZ',
-        '/d',
-        r'"C:\Apps\Meridian.exe"',
-        '/f',
-      ]));
+      expect(
+        calls.first.$2,
+        containsAllInOrder(<String>[
+          'add',
+          WindowsAutostart.registryKey,
+          '/v',
+          WindowsAutostart.valueName,
+          '/t',
+          'REG_SZ',
+          '/d',
+          r'"C:\Apps\Meridian.exe"',
+          '/f',
+        ]),
+      );
 
       expect(await autostart.setEnabled(false), isTrue);
-      expect(calls.last.$2, containsAllInOrder(<String>[
-        'delete',
-        WindowsAutostart.registryKey,
-        '/v',
-        WindowsAutostart.valueName,
-        '/f',
-      ]));
+      expect(
+        calls.last.$2,
+        containsAllInOrder(<String>[
+          'delete',
+          WindowsAutostart.registryKey,
+          '/v',
+          WindowsAutostart.valueName,
+          '/f',
+        ]),
+      );
     });
 
     test('关闭时值不存在（reg 返回 unable to find）也视为成功', () async {
@@ -218,30 +231,28 @@ void main() {
           '',
         ),
       );
-      expect(
-        await autostart.registeredCommand(),
-        r'C:\Apps\Meridian.exe',
-      );
+      expect(await autostart.registeredCommand(), r'C:\Apps\Meridian.exe');
     });
   });
 
   group('核心下载校验、备份与回滚', () {
     test('parseChecksumText 优先匹配目标文件，其次回退唯一摘要', () {
       const asset = 'sing-box-1.14.6-windows-amd64.zip';
-      final text = '''
+      final text =
+          '''
 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  other.zip
 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
 ''';
-      expect(
-        CoreDownloadService.parseChecksumText(text, asset),
-        'b' * 64,
-      );
+      expect(CoreDownloadService.parseChecksumText(text, asset), 'b' * 64);
       // 单行只有摘要（.sha256 文件）时也接受。
       expect(
         CoreDownloadService.parseChecksumText('${'c' * 64}\n', asset),
         'c' * 64,
       );
-      expect(CoreDownloadService.parseChecksumText('not a hash', asset), isNull);
+      expect(
+        CoreDownloadService.parseChecksumText('not a hash', asset),
+        isNull,
+      );
     });
 
     test('sha256OfBytes 与标准向量一致', () {
@@ -308,10 +319,9 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       );
       // 临时归档在失败时被清理。
       expect(
-        Directory(dir)
-            .listSync()
-            .whereType<File>()
-            .any((file) => file.path.contains('_download_')),
+        Directory(dir).listSync().whereType<File>().any(
+          (file) => file.path.contains('_download_'),
+        ),
         isFalse,
       );
     });
@@ -325,8 +335,9 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       });
       final binaryName = Platform.isWindows ? 'sing-box.exe' : 'sing-box';
       final binary = File('$dir/$binaryName')..writeAsStringSync('new-core');
-      File('$dir/$binaryName${CoreDownloadService.backupSuffix}')
-          .writeAsStringSync('old-core');
+      File(
+        '$dir/$binaryName${CoreDownloadService.backupSuffix}',
+      ).writeAsStringSync('old-core');
 
       final service = CoreDownloadService();
       addTearDown(service.dispose);
@@ -338,8 +349,9 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       expect(restored, binary.path);
       expect(binary.readAsStringSync(), 'old-core');
       expect(
-        File('${binary.path}${CoreDownloadService.backupSuffix}.json')
-            .existsSync(),
+        File(
+          '${binary.path}${CoreDownloadService.backupSuffix}.json',
+        ).existsSync(),
         isTrue,
       );
     });
@@ -402,10 +414,7 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       );
 
       await deployer.recentLogs();
-      expect(
-        runner.calls.last.$2.last,
-        'logread -e sing-box | tail -n 20',
-      );
+      expect(runner.calls.last.$2.last, 'logread -e sing-box | tail -n 20');
 
       await deployer.recentLogs(lines: 500);
       expect(runner.calls.last.$2.last, endsWith('tail -n 200'));
@@ -457,9 +466,7 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       });
 
       final controller = AppController(
-        storage: StorageService(
-          overrideBaseDir: _tmpDir('per_app_dialog'),
-        ),
+        storage: StorageService(overrideBaseDir: _tmpDir('per_app_dialog')),
       );
       addTearDown(controller.dispose);
 
@@ -484,23 +491,25 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
         },
       ];
 
-      await tester.pumpWidget(MaterialApp(
-        theme: MeridianTheme.build(dark: false),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (_) => PerAppProxyDialog(
-                  controller: controller,
-                  injectedApps: apps,
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MeridianTheme.build(dark: false),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => PerAppProxyDialog(
+                    controller: controller,
+                    injectedApps: apps,
+                  ),
                 ),
+                child: const Text('打开'),
               ),
-              child: const Text('打开'),
             ),
           ),
         ),
-      ));
+      );
       await tester.tap(find.text('打开'));
       await tester.pumpAndSettle();
 
@@ -544,10 +553,12 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
       });
-      await tester.pumpWidget(MaterialApp(
-        theme: MeridianTheme.build(dark: false),
-        home: Scaffold(body: SettingsScreen(controller: controller)),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MeridianTheme.build(dark: false),
+          home: Scaffold(body: SettingsScreen(controller: controller)),
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -591,7 +602,7 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
   });
 
   group('模板与部署工作流', () {
-    testWidgets('展示四步工作流与部署页设备预设/备份开关', (tester) async {
+    testWidgets('展示一体化三段页签与部署页设备预设/备份开关', (tester) async {
       tester.view.physicalSize = const Size(1400, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(() {
@@ -604,16 +615,18 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       );
       addTearDown(controller.dispose);
 
-      await tester.pumpWidget(MaterialApp(
-        theme: MeridianTheme.build(dark: false),
-        home: Scaffold(body: TemplateDeployScreen(controller: controller)),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MeridianTheme.build(dark: false),
+          home: Scaffold(body: TemplateDeployScreen(controller: controller)),
+        ),
+      );
       await _settle(tester);
 
-      expect(find.text('模板与变量'), findsOneWidget);
-      expect(find.text('路由草稿编辑'), findsWidgets);
-      expect(find.text('预览 JSON'), findsOneWidget);
-      expect(find.text('本地保存 / OpenWrt 部署'), findsOneWidget);
+      // 冗余的四步胶囊栏与页签栏已合并为一体化三步分段切换条。
+      expect(find.text('模板生成'), findsOneWidget);
+      expect(find.text('路由草稿编辑'), findsOneWidget);
+      expect(find.text('OpenWrt 部署'), findsOneWidget);
 
       await tester.tap(find.text('OpenWrt 部署'));
       await _settle(tester);
@@ -644,19 +657,20 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
         await storage.saveActiveProfileId('p1');
         await controller.initialize();
       });
-      controller.templateConfig.controller.text = const JsonEncoder.withIndent(
-        '  ',
-      ).convert(<String, dynamic>{
-        'outbounds': [
-          {'type': 'direct', 'tag': 'direct'},
-        ],
-        'route': {'final': 'direct'},
-      });
+      controller.templateConfig.controller.text =
+          const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
+            'outbounds': [
+              {'type': 'direct', 'tag': 'direct'},
+            ],
+            'route': {'final': 'direct'},
+          });
 
-      await tester.pumpWidget(MaterialApp(
-        theme: MeridianTheme.build(dark: false),
-        home: Scaffold(body: TemplateDeployScreen(controller: controller)),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MeridianTheme.build(dark: false),
+          home: Scaffold(body: TemplateDeployScreen(controller: controller)),
+        ),
+      );
       await _settle(tester);
 
       final saveButton = find.text('保存为本地配置文件');
