@@ -1057,10 +1057,16 @@ class AppController extends ChangeNotifier {
 
   /// 缓存键只包含真正影响策略组的输入，避免每次 getter 调用都 jsonEncode
   /// 整个 settings。`updatedAt` 覆盖订阅刷新 / 节点增删 / raw JSON 改写；
-  /// `selectedOutboundTag` 决定 proxy 组的当前选中项。
+  /// 每个策略组的选择都会影响 `now`，必须全部纳入缓存键，否则切换
+  /// `final` / `app-*` / 自定义组后仍会拿到旧缓存。
   String _configGroupsKeyFor(ProfileEntry profile) {
+    final selectedByGroup = profile.selectedOutboundsByGroup.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
     return '${profile.id}|${profile.updatedAt.millisecondsSinceEpoch}'
-        '|${profile.selectedOutboundTag}';
+        '|${profile.selectedOutboundTag}'
+        '|${jsonEncode([
+          for (final e in selectedByGroup) [e.key, e.value],
+        ])}';
   }
 
   void _invalidateConfigGroupsCache() {
@@ -1107,6 +1113,7 @@ class AppController extends ChangeNotifier {
           strategyGroupsFromConfig(
             Map<String, dynamic>.from(decoded),
             selectedTag: profile.selectedOutboundTag,
+            selectedByGroup: profile.selectedOutboundsByGroup,
           ),
           profile,
         );
@@ -1285,6 +1292,10 @@ class AppController extends ChangeNotifier {
       if (ready) {
         await api.setRoutingMode(_settings.routingMode);
         await _refreshProxiesFromApi();
+        await _restorePersistedSelectionsToRuntime(
+          api,
+          activeProfile ?? profile,
+        );
         await _bindRealtimeStreams(api);
       } else if (lastStatus == ClashPingStatus.unauthorized) {
         // 内核起来了但拒绝我们的凭据：多半是配置里的 secret 被外部改写，
@@ -1307,7 +1318,9 @@ class AppController extends ChangeNotifier {
       }
 
       _lifecycleState = TunnelLifecycleState.connected;
-      _startTelemetryPolling(useMacosHelper || useWindowsHelper ? null : engine);
+      _startTelemetryPolling(
+        useMacosHelper || useWindowsHelper ? null : engine,
+      );
       _pushAppLog(
         'info',
         '隧道已就绪 · Mixed 入站 :$effectiveMixedPort · 控制面 ${effectiveSettings.clashApiAddress}',
@@ -1494,6 +1507,7 @@ class AppController extends ChangeNotifier {
       }
       await api.setRoutingMode(_settings.routingMode);
       await _refreshProxiesFromApi();
+      await _restorePersistedSelectionsToRuntime(api, activeProfile ?? profile);
       await _bindRealtimeStreams(api);
       _errorBanner = null;
       _pushAppLog('info', '核心配置已热重载生效');
@@ -1699,18 +1713,68 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// 把持久化的策略组选择对齐到运行时。
+  ///
+  /// 配置里已经写入 `selector.default`，但启用 `experimental.cache_file`
+  /// （`store_selected: true`）时，sing-box 可能用 cache.db 里的旧选择覆盖
+  /// default。连接成功后逐组比对 `group.now`，不一致才通过 Clash API 纠正；
+  /// 单个组失败不影响启动，最后统一刷新一次让 UI 立即显示正确状态。
+  Future<void> _restorePersistedSelectionsToRuntime(
+    ClashApiClient api,
+    ProfileEntry profile,
+  ) async {
+    if (_runtimeGroups.isEmpty) return;
+    var synced = false;
+    for (final group in _runtimeGroups) {
+      if (group.name == 'GLOBAL') continue;
+      if (group.type.toLowerCase() != 'selector') continue;
+      final saved = profile.selectedOutboundForGroup(group.name);
+      if (saved == null || saved.isEmpty) continue;
+      if (!group.all.contains(saved) || group.now == saved) continue;
+      try {
+        await api.selectOutbound(groupName: group.name, outboundName: saved);
+        synced = true;
+      } catch (_) {
+        // 单个组同步失败（例如组刚被配置移除）不阻塞其余组与启动流程。
+      }
+    }
+    if (synced) {
+      await _refreshProxiesFromApi();
+    }
+  }
+
   Future<void> selectOutbound({
     required String groupName,
     required String outboundTag,
   }) async {
-    // connect（分组模板默认出站组）与 proxy（普通配置）的选择都写回 profile，
-    // 其余组（auto/region-*/app-* 等）只切换运行时，不落盘。
-    if (groupName == 'proxy' || groupName == 'connect') {
-      final profile = activeProfile;
-      if (profile != null) {
-        final updated = profile.copyWith(selectedOutboundTag: outboundTag);
-        await _replaceProfile(updated);
+    // GLOBAL 是 Clash API 注入的全局组，不属于用户配置，任何选择都不该落盘。
+    if (groupName == 'GLOBAL') return;
+
+    // URLTest 等组的成员只读：运行时由测速决定，点击不能改出站，更不能
+    // 写进持久化选择。找不到组名时按调用方意图当作 Selector 处理。
+    ProxyGroup? targetGroup;
+    for (final group in displayGroups) {
+      if (group.name == groupName) {
+        targetGroup = group;
+        break;
       }
+    }
+    if (targetGroup != null && !targetGroup.isSelectable) return;
+
+    // 所有可切换的 Selector 组（proxy / connect / final / app-* / 自定义组）
+    // 都按组名落盘；proxy/connect 同时维护旧标量字段，兼容旧版本与旧数据。
+    final profile = activeProfile;
+    if (profile != null) {
+      final selectedByGroup = Map<String, String>.from(
+        profile.selectedOutboundsByGroup,
+      )..[groupName] = outboundTag;
+      final updated = profile.copyWith(
+        selectedOutboundsByGroup: selectedByGroup,
+        selectedOutboundTag: (groupName == 'proxy' || groupName == 'connect')
+            ? outboundTag
+            : null,
+      );
+      await _replaceProfile(updated);
     }
 
     if (isConnected && _clashApi != null) {
@@ -2449,14 +2513,16 @@ class AppController extends ChangeNotifier {
   Future<void> refreshDueSubscriptionsSilently() async {
     if (_profiles.isEmpty) return;
     final now = DateTime.now();
-    final due = _profiles.where((profile) {
-      if (profile.kind != ProfileKind.subscription) return false;
-      if (profile.subscriptionUrl.trim().isEmpty) return false;
-      if (profile.updateOnStartup) return true;
-      if (!profile.autoUpdateEnabled) return false;
-      return now.difference(profile.updatedAt).inHours >=
-          profile.autoUpdateHours;
-    }).toList(growable: false);
+    final due = _profiles
+        .where((profile) {
+          if (profile.kind != ProfileKind.subscription) return false;
+          if (profile.subscriptionUrl.trim().isEmpty) return false;
+          if (profile.updateOnStartup) return true;
+          if (!profile.autoUpdateEnabled) return false;
+          return now.difference(profile.updatedAt).inHours >=
+              profile.autoUpdateHours;
+        })
+        .toList(growable: false);
     if (due.isEmpty) return;
 
     var refreshed = 0;
@@ -2711,7 +2777,8 @@ class AppController extends ChangeNotifier {
       final existingIndex = indexByKey[key];
       if (existingIndex != null) {
         final existing = working[existingIndex];
-        final sameTarget = existing.action == sanitized.action &&
+        final sameTarget =
+            existing.action == sanitized.action &&
             existing.outbound == sanitized.outbound &&
             existing.rejectMethod == sanitized.rejectMethod;
         if (sameTarget) {

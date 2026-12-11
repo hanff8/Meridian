@@ -43,11 +43,11 @@ class SubscriptionQuota {
       : null;
 
   Map<String, dynamic> toJson() => {
-        'uploadBytes': uploadBytes,
-        'downloadBytes': downloadBytes,
-        'totalBytes': totalBytes,
-        'expireEpochSec': expireEpochSec,
-      };
+    'uploadBytes': uploadBytes,
+    'downloadBytes': downloadBytes,
+    'totalBytes': totalBytes,
+    'expireEpochSec': expireEpochSec,
+  };
 
   factory SubscriptionQuota.fromJson(Map<String, dynamic> json) {
     return SubscriptionQuota(
@@ -120,6 +120,7 @@ class ProfileEntry {
     this.nodes = const [],
     this.rawSingBoxJson,
     this.selectedOutboundTag = '',
+    this.selectedOutboundsByGroup = const <String, String>{},
     this.quota,
     this.autoUpdateHours = 24,
     this.autoUpdateEnabled = false,
@@ -134,6 +135,7 @@ class ProfileEntry {
   final List<ProxyNode> nodes;
   final String? rawSingBoxJson;
   final String selectedOutboundTag;
+  final Map<String, String> selectedOutboundsByGroup;
   final SubscriptionQuota? quota;
   final int autoUpdateHours;
   final bool autoUpdateEnabled;
@@ -141,6 +143,20 @@ class ProfileEntry {
 
   bool get hasRawJson =>
       rawSingBoxJson != null && rawSingBoxJson!.trim().isNotEmpty;
+
+  /// 某个策略组上次保存的选择。
+  ///
+  /// 旧版只记录了 `selectedOutboundTag`，且仅用于 proxy/connect；这里保留
+  /// 标量回退，保证旧 profiles.json 与旧调用方行为不变。
+  String? selectedOutboundForGroup(String groupName) {
+    final saved = selectedOutboundsByGroup[groupName];
+    if (saved != null && saved.isNotEmpty) return saved;
+    if ((groupName == 'proxy' || groupName == 'connect') &&
+        selectedOutboundTag.isNotEmpty) {
+      return selectedOutboundTag;
+    }
+    return null;
+  }
 
   ProfileEntry copyWith({
     String? id,
@@ -152,6 +168,7 @@ class ProfileEntry {
     String? rawSingBoxJson,
     bool clearRawJson = false,
     String? selectedOutboundTag,
+    Map<String, String>? selectedOutboundsByGroup,
     SubscriptionQuota? quota,
     int? autoUpdateHours,
     bool? autoUpdateEnabled,
@@ -164,9 +181,12 @@ class ProfileEntry {
       updatedAt: updatedAt ?? this.updatedAt,
       subscriptionUrl: subscriptionUrl ?? this.subscriptionUrl,
       nodes: nodes ?? this.nodes,
-      rawSingBoxJson:
-          clearRawJson ? null : (rawSingBoxJson ?? this.rawSingBoxJson),
+      rawSingBoxJson: clearRawJson
+          ? null
+          : (rawSingBoxJson ?? this.rawSingBoxJson),
       selectedOutboundTag: selectedOutboundTag ?? this.selectedOutboundTag,
+      selectedOutboundsByGroup:
+          selectedOutboundsByGroup ?? this.selectedOutboundsByGroup,
       quota: quota ?? this.quota,
       autoUpdateHours: autoUpdateHours ?? this.autoUpdateHours,
       autoUpdateEnabled: autoUpdateEnabled ?? this.autoUpdateEnabled,
@@ -184,6 +204,7 @@ class ProfileEntry {
       'nodes': nodes.map((n) => n.toJson()).toList(),
       'rawSingBoxJson': rawSingBoxJson,
       'selectedOutboundTag': selectedOutboundTag,
+      'selectedOutboundsByGroup': selectedOutboundsByGroup,
       'quota': quota?.toJson(),
       'autoUpdateHours': autoUpdateHours,
       'autoUpdateEnabled': autoUpdateEnabled,
@@ -194,11 +215,26 @@ class ProfileEntry {
   factory ProfileEntry.fromJson(Map<String, dynamic> json) {
     final nodesRaw = (json['nodes'] as List?) ?? const [];
     final quotaMap = json['quota'];
+    final selectedByGroupRaw = json['selectedOutboundsByGroup'];
+    final selectedByGroup = <String, String>{};
+    if (selectedByGroupRaw is Map) {
+      for (final entry in selectedByGroupRaw.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is String &&
+            key.isNotEmpty &&
+            value is String &&
+            value.isNotEmpty) {
+          selectedByGroup[key] = value;
+        }
+      }
+    }
     return ProfileEntry(
       id: (json['id'] as String?) ?? 'default',
       name: (json['name'] as String?) ?? '默认配置',
       kind: ProfileKind.fromId(json['kind'] as String?),
-      updatedAt: DateTime.tryParse((json['updatedAt'] as String?) ?? '') ??
+      updatedAt:
+          DateTime.tryParse((json['updatedAt'] as String?) ?? '') ??
           DateTime.now(),
       subscriptionUrl: (json['subscriptionUrl'] as String?) ?? '',
       nodes: nodesRaw
@@ -207,6 +243,7 @@ class ProfileEntry {
           .toList(),
       rawSingBoxJson: json['rawSingBoxJson'] as String?,
       selectedOutboundTag: (json['selectedOutboundTag'] as String?) ?? '',
+      selectedOutboundsByGroup: selectedByGroup,
       quota: quotaMap is Map
           ? SubscriptionQuota.fromJson(Map<String, dynamic>.from(quotaMap))
           : null,

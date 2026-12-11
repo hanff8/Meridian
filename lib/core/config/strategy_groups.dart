@@ -13,11 +13,13 @@ const Set<String> _urlTestTypes = {'urltest', 'url-test'};
 ///
 /// [selectedTag] 用于还原用户上次选择的节点：没有运行时 Clash API 时，
 /// 内核不会告诉我们 `now`，只能从配置里的 `default` 与用户选择推断。
+/// [selectedByGroup] 按组名记录用户上次选择，优先于标量 [selectedTag]。
 ///
 /// 顺序保持配置原样，但 `proxy` 组提到最前面——它是用户最常打开的入口。
 List<ProxyGroup> strategyGroupsFromConfig(
   Map<String, dynamic> config, {
   String selectedTag = '',
+  Map<String, String> selectedByGroup = const {},
 }) {
   final outbounds = config['outbounds'];
   if (outbounds is! List) return const [];
@@ -47,8 +49,14 @@ List<ProxyGroup> strategyGroupsFromConfig(
 
     final String now;
     if (isSelector) {
+      final saved = selectedByGroup[tag];
+      final hasSaved = saved != null && saved.isNotEmpty;
       final defaultTag = raw['default'];
-      if (selectedTag.isNotEmpty && members.contains(selectedTag)) {
+      if (hasSaved && members.contains(saved)) {
+        now = saved;
+      } else if (!hasSaved &&
+          selectedTag.isNotEmpty &&
+          members.contains(selectedTag)) {
         now = selectedTag;
       } else if (defaultTag is String && members.contains(defaultTag)) {
         now = defaultTag;

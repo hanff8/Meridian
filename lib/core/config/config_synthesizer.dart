@@ -32,7 +32,7 @@ class ConfigSynthesizer {
       ).configJson;
     }
     if (profile.hasRawJson) {
-      return _patchRawConfig(profile.rawSingBoxJson!, settings);
+      return _patchRawConfig(profile.rawSingBoxJson!, settings, profile);
     }
     // 分组增强模板不再由核心设置里的开关触发：它作为「模板与部署」页的
     // 内置模板（`BuiltinTemplate`）存在，需要时通过 `template` 参数传入，
@@ -68,9 +68,11 @@ class ConfigSynthesizer {
     required AppSettings settings,
   }) {
     final nodeOutbounds = profile.nodes
-        .map((n) => ProxyNode.sanitizeOutbound(
-              Map<String, dynamic>.from(n.outboundConfig),
-            ))
+        .map(
+          (n) => ProxyNode.sanitizeOutbound(
+            Map<String, dynamic>.from(n.outboundConfig),
+          ),
+        )
         .where((m) => m.isNotEmpty && (m['tag'] as String?)?.isNotEmpty == true)
         .toList();
 
@@ -84,9 +86,11 @@ class ConfigSynthesizer {
     ];
 
     String defaultOutbound = 'direct';
-    if (profile.selectedOutboundTag.isNotEmpty &&
-        selectorMembers.contains(profile.selectedOutboundTag)) {
-      defaultOutbound = profile.selectedOutboundTag;
+    final savedProxy = profile.selectedOutboundForGroup('proxy');
+    if (savedProxy != null &&
+        savedProxy.isNotEmpty &&
+        selectorMembers.contains(savedProxy)) {
+      defaultOutbound = savedProxy;
     } else if (hasNodes) {
       defaultOutbound = nodeTags.first;
     }
@@ -109,10 +113,7 @@ class ConfigSynthesizer {
           'tolerance': 50,
         },
       ...nodeOutbounds,
-      {
-        'type': 'direct',
-        'tag': 'direct',
-      },
+      {'type': 'direct', 'tag': 'direct'},
     ];
 
     final inbounds = buildAppInbounds(settings);
@@ -137,10 +138,7 @@ class ConfigSynthesizer {
     );
 
     return {
-      'log': {
-        'level': settings.logLevel,
-        'timestamp': true,
-      },
+      'log': {'level': settings.logLevel, 'timestamp': true},
       // dnsEnabled=false: 省略整个 dns 块（sing-box 会退回系统/直连解析，
       // 避免因缺少自定义 DNS 服务器导致解析失败）。这是二选一的退化策略，
       // 选择了「省略 dns 块」而非「仅保留 local」，语义更贴近“关闭 DNS 接管”。
@@ -148,13 +146,15 @@ class ConfigSynthesizer {
       'inbounds': inbounds,
       'outbounds': outbounds,
       'route': routeBlock,
-      'experimental': {
-        'clash_api': clashApiSettings(settings),
-      },
+      'experimental': {'clash_api': clashApiSettings(settings)},
     };
   }
 
-  static String _patchRawConfig(String rawJson, AppSettings settings) {
+  static String _patchRawConfig(
+    String rawJson,
+    AppSettings settings,
+    ProfileEntry profile,
+  ) {
     final decoded = jsonDecode(rawJson);
     if (decoded is! Map) {
       throw const FormatException('配置文件根节点必须是 JSON 对象');
@@ -181,6 +181,49 @@ class ConfigSynthesizer {
       settings,
       origin: ConfigOrigin.raw,
     );
+    _applySavedSelectorDefaults(patched, profile);
     return _prettyEncoder.convert(patched);
+  }
+
+  /// 把用户保存的策略组选择写回原生 JSON 的 `selector.default`。
+  ///
+  /// 只在保存值确实是该 selector 的成员时才写入：节点下线、改名或订阅
+  /// 换源后旧 tag 会悬空，内核会拒绝整份配置。缓存文件（cache.db）里可能
+  /// 残留旧选择，运行时还会由 AppController 通过 Clash API 再对齐一次。
+  static void _applySavedSelectorDefaults(
+    Map<String, dynamic> root,
+    ProfileEntry profile,
+  ) {
+    final outbounds = root['outbounds'];
+    if (outbounds is! List) return;
+
+    final patched = <dynamic>[];
+    for (final raw in outbounds) {
+      if (raw is! Map) {
+        patched.add(raw);
+        continue;
+      }
+      final outbound = Map<String, dynamic>.from(raw);
+      final type = outbound['type'];
+      final tag = outbound['tag'];
+      if (type is String &&
+          tag is String &&
+          tag.isNotEmpty &&
+          tag != 'GLOBAL') {
+        final normalized = type.toLowerCase();
+        if (normalized == 'selector' || normalized == 'select') {
+          final members = <String>[
+            for (final member in (outbound['outbounds'] as List? ?? const []))
+              if (member is String && member.isNotEmpty) member,
+          ];
+          final saved = profile.selectedOutboundForGroup(tag);
+          if (saved != null && saved.isNotEmpty && members.contains(saved)) {
+            outbound['default'] = saved;
+          }
+        }
+      }
+      patched.add(outbound);
+    }
+    root['outbounds'] = patched;
   }
 }
