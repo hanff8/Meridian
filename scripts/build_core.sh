@@ -85,7 +85,7 @@ case "${TARGET}" in
   android)
     OUT_DIR="${ROOT_DIR}/android/app/libs"
     mkdir -p "${OUT_DIR}"
-    export PATH="${PATH}:${HOME}/go/bin"
+    export PATH="${PATH}:$(go env GOPATH)/bin:${HOME}/go/bin"
     # Let gomobile pick the newest compatible side-by-side NDK under ANDROID_HOME.
     # A stale ANDROID_NDK_HOME (e.g. a Homebrew placeholder) breaks detection.
     unset ANDROID_NDK_HOME
@@ -101,7 +101,7 @@ case "${TARGET}" in
   ios)
     OUT_DIR="${ROOT_DIR}/ios/Frameworks"
     mkdir -p "${OUT_DIR}"
-    export PATH="${PATH}:${HOME}/go/bin"
+    export PATH="${PATH}:$(go env GOPATH)/bin:${HOME}/go/bin"
     echo "==> Building gomobile XCFramework for iOS NetworkExtension..."
     gomobile bind -v -target=ios \
       -tags "${BUILD_TAGS}" \

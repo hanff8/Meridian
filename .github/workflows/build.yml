@@ -3,6 +3,7 @@ name: Build release artifacts
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,18 +51,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install \
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDK_BIN="${SDK_ROOT}/cmdline-tools/latest/bin"
+          else
+            SDK_BIN="$(dirname "$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)")"
+          fi
+          test -x "${SDK_BIN}/sdkmanager"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "${SDK_BIN}" >> "$GITHUB_PATH"
+          export PATH="${SDK_BIN}:${PATH}"
+          yes | sdkmanager --sdk_root="${SDK_ROOT}" --licenses >/dev/null || true
+          sdkmanager --sdk_root="${SDK_ROOT}" --install \
+            "platforms;android-36" \
             "platforms;android-35" \
+            "build-tools;36.0.0" \
             "build-tools;35.0.0" \
             "ndk;28.2.13676358"
 
@@ -87,7 +99,9 @@ jobs:
           restore-keys: gradle-${{ runner.os }}-
 
       - name: Patch gomobile environment handling
-        run: bash scripts/ci_patch_gomobile.sh
+        run: |
+          bash scripts/ci_patch_gomobile.sh
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Build sing-box AAR
         run: bash scripts/build_core.sh android
@@ -162,17 +176,28 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Ensure MinGW compiler
+      - name: Ensure MinGW compiler and add to PATH
         shell: powershell
         run: |
-          if (-not (Test-Path "C:\msys64\mingw64\bin\gcc.exe")) {
+          $ErrorActionPreference = "Stop"
+          $candidates = @(
+            "C:\msys64\mingw64\bin",
+            "C:\tools\mingw64\bin",
+            "C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin"
+          )
+          $mingwBin = $candidates | Where-Object { Test-Path (Join-Path $_ "gcc.exe") } | Select-Object -First 1
+          if (-not $mingwBin) {
             choco install mingw -y --no-progress
+            $mingwBin = $candidates | Where-Object { Test-Path (Join-Path $_ "gcc.exe") } | Select-Object -First 1
           }
-
-      - name: Add MinGW to PATH
-        run: |
-          echo "/c/msys64/mingw64/bin" >> "$GITHUB_PATH"
-          echo "/c/tools/mingw64/bin" >> "$GITHUB_PATH"
+          if (-not $mingwBin) {
+            $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+            if ($gcc) { $mingwBin = Split-Path -Parent $gcc.Source }
+          }
+          if (-not $mingwBin) { throw "MinGW gcc.exe not found" }
+          Write-Host "Using MinGW at $mingwBin"
+          $mingwBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $mingwBin "gcc.exe") --version
 
       - name: Build sing-box DLL
         run: bash scripts/build_core.sh windows
@@ -189,7 +214,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          dotnet tool update --global wix --version 6.*
+          dotnet tool update --global wix --version 6.* --ignore-failed-sources
           if ($LASTEXITCODE -ne 0) { throw "Failed to install WiX Toolset v6" }
           "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
@@ -306,7 +331,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Meridian-checksums
-          path: dist/*.sha256
+          path: |
+            dist/*.sha256
+            dist/SHA256SUMS
           if-no-files-found: error
 
   release:

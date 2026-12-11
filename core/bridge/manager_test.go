@@ -6,12 +6,31 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sagernet/sing-box/log"
 )
+
+// tempWorkDir 为启动真实内核的用例创建独立临时目录，并在清理阶段先切回
+// 原工作目录再删除临时目录：Manager.Start 会调用 os.Chdir(workDir)，
+// 若不还原 cwd，Linux 下后续传入 "" 的用例会在已删除目录里因 open cache.db
+// 失败，Windows 下 t.TempDir() 清理则会因目录被当前进程占用而报错。
+func tempWorkDir(t *testing.T) string {
+	t.Helper()
+	origDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd failed: %v", err)
+	}
+	dir := t.TempDir()
+	// t.Cleanup 按 LIFO 执行：后注册的 Chdir 先执行，保证 t.TempDir 删除时不占用目录。
+	t.Cleanup(func() {
+		_ = os.Chdir(origDir)
+	})
+	return dir
+}
 
 func freePort(t *testing.T) int {
 	t.Helper()
@@ -91,7 +110,7 @@ func TestCheckStartClashAPIAndStop(t *testing.T) {
 		t.Fatalf("expected invalid config to fail CheckConfig")
 	}
 
-	workDir := t.TempDir()
+	workDir := tempWorkDir(t)
 	if err := mgr.Start(cfg, workDir); err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
@@ -239,8 +258,9 @@ func TestStartRespectsLogLevelOnRealCore(t *testing.T) {
 }`, level, mixedPort, clashPort)
 	}
 
+	workDir := tempWorkDir(t)
 	mgr := &Manager{logger: newRingLogger()}
-	if err := mgr.Start(buildCfg("error"), ""); err != nil {
+	if err := mgr.Start(buildCfg("error"), workDir); err != nil {
 		t.Fatalf("Start(error) failed: %v", err)
 	}
 	defer mgr.Stop()
@@ -278,7 +298,7 @@ func TestStartRespectsLogLevelOnRealCore(t *testing.T) {
 	}
 
 	// 热重载切换为 info 后，启动信息应当能够正常写入环形日志。
-	if err := mgr.Reload(buildCfg("info"), ""); err != nil {
+	if err := mgr.Reload(buildCfg("info"), workDir); err != nil {
 		t.Fatalf("Reload(info) failed: %v", err)
 	}
 	time.Sleep(150 * time.Millisecond)

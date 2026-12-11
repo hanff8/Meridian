@@ -210,7 +210,9 @@ ProfileEntry _demoProfile() {
       uploadBytes: 42 * 1024 * 1024 * 1024,
       downloadBytes: 178 * 1024 * 1024 * 1024,
       totalBytes: 500 * 1024 * 1024 * 1024,
-      expireEpochSec: 1798732800,
+      // 2027-01-01 12:00:00 UTC：在 UTC 与 UTC+8 均格式化为 2027-01-01，
+      // 避免 GitHub Actions（UTC）与本机（UTC+8）日期差一天导致 golden 失败。
+      expireEpochSec: 1798804800,
     ),
   );
 }
@@ -273,6 +275,8 @@ Widget _wrap(Widget page, {required bool dark}) {
 void main() {
   setUpAll(() async {
     AppController.debugAppMemoryBytesOverride = 96 * 1024 * 1024;
+    FfiSingBoxEngine.debugSimulateMissingLibrary = true;
+    SubprocessSingBoxEngine.debugSimulateMissingBinary = true;
     goldenFileComparator = _TolerantGoldenComparator(
       Uri.file('${Directory.current.path}/test/ui_snapshot_test.dart'),
     );
@@ -288,6 +292,8 @@ void main() {
 
   tearDownAll(() {
     AppController.debugAppMemoryBytesOverride = null;
+    FfiSingBoxEngine.debugSimulateMissingLibrary = false;
+    SubprocessSingBoxEngine.debugSimulateMissingBinary = false;
     for (final controller in _controllers.values) {
       controller.dispose();
     }

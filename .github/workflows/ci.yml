@@ -77,6 +77,7 @@ jobs:
             test/clash_api_client_test.dart \
             test/outbound_graph_test.dart \
             test/strategy_groups_test.dart \
+            test/strategy_group_persistence_test.dart \
             test/dns_route_rules_editor_test.dart \
             test/dns_route_settings_test.dart \
             test/storage_service_resilience_test.dart \

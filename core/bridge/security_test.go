@@ -166,7 +166,7 @@ func TestStartAppliesCORSAllowListOnRealCore(t *testing.T) {
 }`, mixedPort, clashPort)
 
 	mgr := Default()
-	if err := mgr.Start(cfg, ""); err != nil {
+	if err := mgr.Start(cfg, tempWorkDir(t)); err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
 	defer mgr.Stop()
