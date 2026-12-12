@@ -1,6 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
+typedef MacosProcessRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
+typedef MacosProcessAliveProbe = bool Function(int pid);
+typedef MacosFileDigest = Future<String> Function(String path);
+typedef MacosAdminRunner = Future<ProcessResult> Function(String shellCommand);
+typedef MacosStatRunner = Future<ProcessResult> Function(String path);
+
 /// Runs the TUN-capable sing-box core in a setuid-root helper process on macOS.
 ///
 /// macOS only lets a process open a `utun` interface when that process has an
@@ -21,9 +32,35 @@ import 'dart:io';
 ///      Because the real uid is still 501, the GUI can `kill` it normally and
 ///      receive another admin prompt only when reinstalling.
 class MacosTunHelper {
-  MacosTunHelper({String? helperPath}) : _helperOverride = helperPath;
+  MacosTunHelper({
+    String? helperPath,
+    MacosProcessRunner? processRunner,
+    MacosProcessAliveProbe? processAliveProbe,
+    MacosFileDigest? fileDigest,
+    MacosAdminRunner? adminRunner,
+    MacosStatRunner? statRunner,
+    this.readyTimeout = const Duration(seconds: 15),
+    this.stopTimeout = const Duration(seconds: 12),
+    this.reloadTimeout = const Duration(seconds: 12),
+    this.pollInterval = const Duration(milliseconds: 150),
+  }) : _helperOverride = helperPath,
+       _processRunner = processRunner,
+       _processAliveProbe = processAliveProbe,
+       _fileDigest = fileDigest,
+       _adminRunner = adminRunner,
+       _statRunner = statRunner;
 
   final String? _helperOverride;
+  final MacosProcessRunner? _processRunner;
+  final MacosProcessAliveProbe? _processAliveProbe;
+  final MacosFileDigest? _fileDigest;
+  final MacosAdminRunner? _adminRunner;
+  final MacosStatRunner? _statRunner;
+
+  final Duration readyTimeout;
+  final Duration stopTimeout;
+  final Duration reloadTimeout;
+  final Duration pollInterval;
 
   static const String helperFileName = 'meridian-tun-helper';
 
@@ -75,6 +112,14 @@ class MacosTunHelper {
       _join(privilegedDir(workDir), 'tun-helper.log');
   String pidPathFor(String workDir) =>
       _join(privilegedDir(workDir), 'tun-helper.pid');
+  String readyPathFor(String workDir) =>
+      _join(privilegedDir(workDir), 'tun-helper.ready');
+  String errPathFor(String workDir) =>
+      _join(privilegedDir(workDir), 'tun-helper.err');
+  String reloadPathFor(String workDir) =>
+      _join(privilegedDir(workDir), 'tun-helper.reload');
+  String reloadResultPathFor(String workDir) =>
+      '${reloadPathFor(workDir)}.result';
 
   /// Makes sure the setuid copy of the helper is installed and up to date.
   ///
@@ -92,7 +137,7 @@ class MacosTunHelper {
     // Copy as the current user (owned by 501), then elevate ownership+mode.
     final tmpTarget = '$target.new';
     await File(bundled).copy(tmpTarget);
-    await Process.run('chmod', ['755', tmpTarget]);
+    await _runProcess('chmod', ['755', tmpTarget]);
 
     // Single one-line shell command — multi-line scripts through `do shell
     // script` behaved unreliably on this host, a one-liner does not.
@@ -119,22 +164,45 @@ class MacosTunHelper {
   /// `Symbolic Link`。
   Future<bool> _isInstalledValid(String target, String bundled) async {
     if (!await _isSetuidRootRegularFile(target)) return false;
+    // mtime 会被拷贝、备份工具改写，不能作为「需要重新授权」的依据。
+    // 只比较内容摘要：升级包里的二进制变了才重新安装并请求授权。
+    try {
+      final installedDigest = await _digestFor(target);
+      final bundledDigest = await _digestFor(bundled);
+      return installedDigest == bundledDigest;
+    } catch (_) {
+      return false;
+    }
+  }
 
-    // Refresh when the bundled binary is newer than the installed copy.
-    final installedMtime = await File(target).lastModified();
-    final bundledMtime = await File(bundled).lastModified();
-    return !bundledMtime.isAfter(installedMtime);
+  /// 校验已安装助手与随包二进制是否一致（供 AppController 在崩溃重启前
+  /// 判断能否直接复用，不触发授权）。
+  Future<bool> isInstalledHelperValid(String appSupportDir) async {
+    try {
+      final bundled = await resolveBundledHelperPath();
+      return _isInstalledValid(installedHelperPath(appSupportDir), bundled);
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> _isSetuidRootRegularFile(String target) async {
-    final stat = await Process.run('stat', ['-f', '%HT|%u|%g|%p', target]);
+    final stat = await _stat(target);
     if (stat.exitCode != 0) return false;
-    final fields = '${stat.stdout}'.trim().split('|');
+    return parseSetuidRootStat('${stat.stdout}');
+  }
+
+  /// 解析 macOS `stat -f '%HT|%u|%g|%p'` 的输出。
+  ///
+  /// `%p` 是八进制字符串（例如 104755）。Dart 的 int.tryParse 默认十进制，
+  /// 必须显式 radix: 8，否则 104755 会被解析成完全不同的位图。
+  static bool parseSetuidRootStat(String raw) {
+    final fields = raw.trim().split('|');
     if (fields.length < 4) return false;
     final type = fields[0].trim();
     final uid = fields[1].trim();
     final gid = fields[2].trim();
-    final modeOctal = int.tryParse(fields[3].trim()) ?? 0;
+    final modeOctal = int.tryParse(fields[3].trim(), radix: 8) ?? 0;
     // macOS stat reports the full mode including file-type bits (e.g.
     // 104755). The low 12 bits carry the permission + setuid/setgid bits.
     final perms = modeOctal & 0xFFF;
@@ -151,7 +219,7 @@ class MacosTunHelper {
       throw Exception('特权工作目录是符号链接，拒绝使用: $dir');
     }
     await Directory(dir).create(recursive: true);
-    await Process.run('chmod', ['700', dir]);
+    await _runProcess('chmod', ['700', dir]);
   }
 
   /// Writes the TUN config and starts the setuid helper as the current user.
@@ -180,9 +248,23 @@ class MacosTunHelper {
     final configPath = configPathFor(workDir);
     final logPath = logPathFor(workDir);
     final pidPath = pidPathFor(workDir);
-    await File(configPath).writeAsString(configJson);
-    // 配置只含出站/入站参数，但仍是特权进程读取的内容；收紧到仅属主可读。
-    await Process.run('chmod', ['600', configPath]);
+    final readyPath = readyPathFor(workDir);
+    final errPath = errPathFor(workDir);
+    final reloadPath = reloadPathFor(workDir);
+
+    // 上次崩溃可能留下失效的 pid / ready / err / reload 文件；不清理会让
+    // 新进程还没写自己的状态时被误判成「已就绪」或「已退出」。
+    for (final path in [
+      pidPath,
+      readyPath,
+      errPath,
+      reloadPath,
+      reloadResultPathFor(workDir),
+    ]) {
+      await _deleteIfExists(path);
+    }
+
+    await _writeFileAtomic(configPath, configJson);
 
     final sink = File(logPath).openWrite();
     final process = await Process.start(
@@ -196,28 +278,69 @@ class MacosTunHelper {
         // 持有 utun 与控制端口的 root 孤儿进程。
         '-parent-pid',
         '$pid',
+        '-pid-file',
+        pidPath,
+        '-ready-file',
+        readyPath,
+        '-err-file',
+        errPath,
+        '-reload-file',
+        reloadPath,
       ],
       workingDirectory: privDir,
       environment: {'HOME': Platform.environment['HOME'] ?? privDir},
     );
-    await File(pidPath).writeAsString('${process.pid}');
     // Stream child output into the log file without blocking.
     process.stdout.listen(sink.add);
     process.stderr.listen(sink.add);
     _active = process;
     _logSink = sink;
 
-    // Give the core a moment to fail fast if utun cannot be created.
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    final exitCode = await process.exitCode.timeout(
-      const Duration(milliseconds: 1),
-      onTimeout: () => -1000,
-    );
-    if (exitCode != -1000 && exitCode != 0) {
-      final tail = await readLogTail(workDir, lines: 20);
-      throw Exception(tail.isEmpty ? 'TUN 内核启动即退出（code=$exitCode）' : tail);
-    }
+    await _waitForReady(workDir);
     return logPath;
+  }
+
+  /// 通过 `.reload` 哨兵让已运行的助手原地热重载，不重新授权。
+  ///
+  /// 助手已经退出时抛出包含「已退出」的异常，调用方据此决定是否直接复用
+  /// 有效的已装助手重新拉起。
+  Future<void> reload({
+    required String workDir,
+    required String configJson,
+  }) async {
+    final helperPid = await _readPid(workDir);
+    if (helperPid == null || !_isProcessAlive(helperPid)) {
+      throw Exception('TUN 助手已退出，需要重新拉起');
+    }
+
+    final resultPath = reloadResultPathFor(workDir);
+    final reloadPath = reloadPathFor(workDir);
+    await _deleteIfExists(resultPath);
+    await _writeFileAtomic(configPathFor(workDir), configJson);
+    await _deleteIfExists(reloadPath);
+    await _writeFileAtomic(reloadPath, 'reload');
+
+    final deadline = DateTime.now().add(reloadTimeout);
+    while (DateTime.now().isBefore(deadline)) {
+      final resultFile = File(resultPath);
+      if (await resultFile.exists()) {
+        final text = (await resultFile.readAsString()).trim();
+        await _deleteIfExists(resultPath);
+        if (text == 'ok') return;
+        if (text.startsWith('err:')) {
+          final message = text.substring(4).trim();
+          throw Exception(message.isEmpty ? 'TUN 助手热重载失败' : message);
+        }
+        throw Exception('TUN 助手热重载返回未知结果: $text');
+      }
+      if (!await File(pidPathFor(workDir)).exists() ||
+          !_isProcessAlive(helperPid)) {
+        throw Exception('TUN 助手在热重载过程中已退出');
+      }
+      await Future<void>.delayed(pollInterval);
+    }
+    await _deleteIfExists(reloadPath);
+    throw Exception('等待 TUN 助手热重载超时');
   }
 
   Process? _active;
@@ -237,13 +360,13 @@ class MacosTunHelper {
       if (!await pidFile.exists()) continue;
       final pid = int.tryParse((await pidFile.readAsString()).trim());
       if (pid != null && pid > 0) {
-        await Process.run('kill', ['-TERM', '$pid']);
+        await _runProcess('kill', ['-TERM', '$pid']);
         for (var i = 0; i < 20; i++) {
-          final alive = await Process.run('kill', ['-0', '$pid']);
+          final alive = await _runProcess('kill', ['-0', '$pid']);
           if (alive.exitCode != 0) break;
           await Future<void>.delayed(const Duration(milliseconds: 100));
         }
-        await Process.run('kill', ['-KILL', '$pid']);
+        await _runProcess('kill', ['-KILL', '$pid']);
       }
       await pidFile.delete().catchError((_) => pidFile);
     }
@@ -255,6 +378,7 @@ class MacosTunHelper {
     await _logSink?.flush();
     await _logSink?.close();
     _logSink = null;
+    await _cleanupControlFiles(workDir);
   }
 
   List<String> _pidPathCandidates(String workDir) => [
@@ -268,8 +392,7 @@ class MacosTunHelper {
       if (!await pidFile.exists()) continue;
       final pid = int.tryParse((await pidFile.readAsString()).trim());
       if (pid == null || pid <= 0) continue;
-      final probe = await Process.run('kill', ['-0', '$pid']);
-      if (probe.exitCode == 0) return true;
+      if (_isProcessAlive(pid)) return true;
     }
     return false;
   }
@@ -281,7 +404,117 @@ class MacosTunHelper {
     return result.exitCode == 0 ? '${result.stdout}' : '';
   }
 
+  Future<void> _waitForReady(String workDir) async {
+    final deadline = DateTime.now().add(readyTimeout);
+    while (DateTime.now().isBefore(deadline)) {
+      if (await File(readyPathFor(workDir)).exists()) return;
+      final errFile = File(errPathFor(workDir));
+      if (await errFile.exists()) {
+        final message = (await errFile.readAsString()).trim();
+        throw Exception(message.isEmpty ? 'TUN 助手启动失败' : message);
+      }
+      final helperPid = await _readPid(workDir);
+      if (helperPid != null && !_isProcessAlive(helperPid)) {
+        final tail = await readLogTail(workDir, lines: 20);
+        throw Exception(tail.isEmpty ? 'TUN 助手启动后立即退出' : tail);
+      }
+      await Future<void>.delayed(pollInterval);
+    }
+    final tail = await readLogTail(workDir, lines: 20);
+    throw Exception(tail.isEmpty ? '等待 TUN 助手就绪超时' : '等待 TUN 助手就绪超时：$tail');
+  }
+
+  Future<void> _cleanupControlFiles(String workDir) async {
+    for (final path in [
+      readyPathFor(workDir),
+      errPathFor(workDir),
+      reloadPathFor(workDir),
+      reloadResultPathFor(workDir),
+    ]) {
+      await _deleteIfExists(path);
+    }
+  }
+
+  Future<int?> _readPid(String workDir) async {
+    final file = File(pidPathFor(workDir));
+    if (!await file.exists()) return null;
+    final value = int.tryParse((await file.readAsString()).trim());
+    return value != null && value > 0 ? value : null;
+  }
+
+  bool _isProcessAlive(int pid) {
+    final injected = _processAliveProbe;
+    if (injected != null) return injected(pid);
+    return _defaultProcessAlive(pid);
+  }
+
+  bool _defaultProcessAlive(int pid) {
+    try {
+      final result = Process.runSync('kill', ['-0', '$pid']);
+      return result.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<ProcessResult> _runProcess(
+    String executable,
+    List<String> arguments,
+  ) {
+    final injected = _processRunner;
+    if (injected != null) return injected(executable, arguments);
+    return Process.run(executable, arguments);
+  }
+
+  Future<ProcessResult> _stat(String path) {
+    final injected = _statRunner;
+    if (injected != null) return injected(path);
+    return Process.run('stat', ['-f', '%HT|%u|%g|%p', path]);
+  }
+
+  Future<String> _digestFor(String path) async {
+    final injected = _fileDigest;
+    if (injected != null) return injected(path);
+    final bytes = await File(path).readAsBytes();
+    return sha256.convert(bytes).toString();
+  }
+
+  Future<void> _writeFileAtomic(String path, String content) async {
+    final tmp = File('$path.${DateTime.now().microsecondsSinceEpoch}.tmp');
+    try {
+      await tmp.writeAsString(content, flush: true);
+      final target = File(path);
+      if (await target.exists()) await target.delete();
+      await tmp.rename(path);
+      final chmod = await _runProcess('chmod', ['600', path]);
+      if (chmod.exitCode != 0) {
+        throw Exception('设置 TUN 配置文件权限失败: ${chmod.stderr}');
+      }
+    } catch (_) {
+      if (await tmp.exists()) {
+        try {
+          await tmp.delete();
+        } catch (_) {
+          // 清理失败不掩盖原始错误。
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _deleteIfExists(String path) async {
+    final file = File(path);
+    if (!await file.exists()) return;
+    try {
+      await file.delete();
+    } catch (_) {
+      // 助手可能正持有该文件；清理失败不阻断启动 / 停止。
+    }
+  }
+
   Future<ProcessResult> _runWithAdmin(String shellCommand) {
+    final injected = _adminRunner;
+    if (injected != null) return injected(shellCommand);
     final encoded = base64.encode(utf8.encode(shellCommand));
     final appleScript =
         'do shell script "echo $encoded | /usr/bin/base64 -D | /bin/bash" '

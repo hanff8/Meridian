@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meridian/core/config/config_synthesizer.dart';
+import 'package:meridian/core/config/config_importer.dart';
 import 'package:meridian/core/config/outbound_graph.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/dns_route_options.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
@@ -75,6 +77,52 @@ ProfileEntry _generatedEntry() {
 }
 
 void main() {
+  test('导入配置保留用户规则集，配置自带条目按 tag 优先', () {
+    final result = importDnsRouteFromConfig(
+      {
+        'outbounds': [
+          {'type': 'direct', 'tag': 'direct'},
+        ],
+        'route': {
+          'rule_set': [
+            {
+              'type': 'remote',
+              'tag': 'geosite-cn',
+              'format': 'binary',
+              'url': 'https://config.example/geosite-cn.srs',
+            },
+          ],
+          'rules': <dynamic>[],
+          'final': 'direct',
+        },
+      },
+      const AppSettings(
+        routeRuleSets: [
+          RouteRuleSetEntry(
+            id: 'user-keep',
+            tag: 'custom-set',
+            url: 'https://user.example/custom-set.srs',
+          ),
+          RouteRuleSetEntry(
+            id: 'user-same-tag',
+            tag: 'geosite-cn',
+            url: 'https://user.example/geosite-cn.srs',
+          ),
+        ],
+      ),
+    );
+
+    expect(
+      result.settings.routeRuleSets.map((entry) => entry.tag),
+      ['geosite-cn', 'custom-set'],
+    );
+    // 配置文件自带的定义优先，用户同 tag 条目被去重。
+    expect(
+      result.settings.routeRuleSets.first.url,
+      'https://config.example/geosite-cn.srs',
+    );
+  });
+
   test('切换配置时反向导入，切回生成类配置时复位真实 tag', () async {
     final base = _tmpDir('import_switch');
     final storage = StorageService(overrideBaseDir: base);
@@ -163,5 +211,25 @@ void main() {
       ),
       contains('17777'),
     );
+  });
+
+  test('启动恢复保留已持久化的 DNS / 路由覆盖开关', () async {
+    final base = _tmpDir('import_startup_overrides');
+    final storage = StorageService(overrideBaseDir: base);
+    await storage.saveSettings(
+      const AppSettings(
+        overrideProfileDns: true,
+        overrideProfileRoute: true,
+      ),
+    );
+    await storage.saveProfiles([_rawEntry(id: 'raw', proxyTag: '节点A')]);
+    await storage.saveActiveProfileId('raw');
+
+    final controller = AppController(storage: storage);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    expect(controller.settings.overrideProfileDns, isTrue);
+    expect(controller.settings.overrideProfileRoute, isTrue);
   });
 }

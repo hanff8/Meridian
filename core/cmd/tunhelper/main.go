@@ -216,9 +216,16 @@ func watchControlFiles(opts options, manager *bridge.Manager, exit func()) {
 //
 // 先读配置再删哨兵：GUI 侧只在看到 result 文件后才继续，所以顺序不能反。
 func handleReload(opts options, manager *bridge.Manager) {
-	data, err := os.ReadFile(opts.configPath)
+	var err error
+	// GUI 可以在写入与助手读取之间替换路径；每次 reload 都重新做一次
+	// 常规文件 / 非符号链接校验，不能只信启动时那一次。
+	err = validatePaths(opts.configPath, opts.workDir)
 	if err == nil {
-		err = manager.Reload(string(data), opts.workDir)
+		var data []byte
+		data, err = os.ReadFile(opts.configPath)
+		if err == nil {
+			err = manager.Reload(string(data), opts.workDir)
+		}
 	}
 	if writeErr := writeFileAtomic(opts.reloadFile+".result", reloadResult(err)); writeErr != nil {
 		errorf("tunhelper: write reload result: %v", writeErr)
@@ -316,7 +323,12 @@ func writeFileAtomic(path, content string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	// setuid-root 助手创建的控制文件默认属于 root:0600，非特权 GUI 读不到。
+	// 写完后把属主还给真实 uid/gid（Windows 上是 no-op）。
+	return adjustControlFileOwner(path)
 }
 
 func fileExists(path string) bool {

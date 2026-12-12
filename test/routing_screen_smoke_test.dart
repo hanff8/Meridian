@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/strategy_group_config.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/routing_screen.dart';
@@ -23,6 +24,9 @@ late AppController _dnsOnlyController;
 
 /// 只打开「覆盖原配置的路由」：路由规则可编辑，DNS 规则仍只读。
 late AppController _routeOnlyController;
+
+/// 带一个自定义策略组的控制器：用于验证它出现在路由页的出站候选里。
+late AppController _customGroupController;
 
 void main() {
   setUpAll(() async {
@@ -134,6 +138,29 @@ void main() {
       dns: false,
       route: true,
     );
+
+    // 自定义策略组：raw 配置只有 direct + node 两个 outbound，没有
+    // profile.nodes，所以候选成员只能用 direct（availableMembers 只认
+    // displayGroups + direct）。
+    final customDir = Directory(
+      '${Directory.systemTemp.path}/merdian_routing_custom_group',
+    );
+    if (!customDir.existsSync()) customDir.createSync(recursive: true);
+    final customStorage = StorageService(overrideBaseDir: customDir.path);
+    await customStorage.saveProfiles(await storage.loadProfiles());
+    await customStorage.saveActiveProfileId('raw');
+    _customGroupController = AppController(storage: customStorage);
+    await _customGroupController.initialize();
+    await _customGroupController.updateSettings(
+      _customGroupController.settings.copyWith(overrideProfileRoute: true),
+    );
+    await _customGroupController.saveCustomStrategyGroup(
+      const CustomStrategyGroup(
+        id: 'cg-route',
+        tag: '自定义路由组',
+        members: ['direct'],
+      ),
+    );
   });
 
   tearDownAll(() {
@@ -141,6 +168,7 @@ void main() {
     _overrideController.dispose();
     _dnsOnlyController.dispose();
     _routeOnlyController.dispose();
+    _customGroupController.dispose();
   });
 
   testWidgets('RoutingScreen renders five tabs without error', (tester) async {
@@ -419,6 +447,32 @@ void main() {
 
     expect(routeFinalEnabled(tester), isTrue);
     expect(find.textContaining('当前以配置文件为准'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('自定义策略组出现在 route.final 与路由规则出站候选中', (tester) async {
+    final controller = _customGroupController;
+    expect(controller.findCustomStrategyGroupByTag('自定义路由组'), isNotNull);
+
+    await pumpRouteStrategy(tester, controller);
+
+    // 下拉展开后应能看到带「自定义策略组」前缀的候选。
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    expect(find.text('自定义策略组 (自定义路由组)'), findsWidgets);
+    // 点遮罩关闭下拉，避免挡住后续页签点击。
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+
+    // 路由规则对话框的出站候选同样包含自定义组。
+    await tester.tap(find.text('路由规则').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新增路由规则'));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(ChoiceChip, '自定义路由组'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

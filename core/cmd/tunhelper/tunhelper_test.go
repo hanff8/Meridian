@@ -133,3 +133,60 @@ func TestHandleReloadWritesErrorResultWhenConfigMissing(t *testing.T) {
 		t.Fatal("reload sentinel should be removed after handling")
 	}
 }
+
+func TestHandleReloadRejectsInvalidJSON(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "tun-config.json")
+	if err := os.WriteFile(config, []byte(`{"outbounds": [`), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	reloadFile := filepath.Join(dir, "tun-helper.reload")
+	if err := os.WriteFile(reloadFile, []byte("reload"), 0o600); err != nil {
+		t.Fatalf("write sentinel: %v", err)
+	}
+	handleReload(options{
+		configPath: config,
+		workDir:    dir,
+		reloadFile: reloadFile,
+	}, bridge.Default())
+
+	result, err := os.ReadFile(reloadFile + ".result")
+	if err != nil {
+		t.Fatalf("read reload result: %v", err)
+	}
+	if !strings.HasPrefix(string(result), "err:") {
+		t.Fatalf("result = %q, want err: prefix", result)
+	}
+	if fileExists(reloadFile) {
+		t.Fatal("reload sentinel should be removed after handling")
+	}
+}
+
+func TestHandleReloadRejectsSymlinkConfig(t *testing.T) {
+	dir := t.TempDir()
+	realConfig := filepath.Join(dir, "real.json")
+	if err := os.WriteFile(realConfig, []byte(`{}`), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(realConfig, link); err != nil {
+		t.Skipf("symlink unsupported on this host: %v", err)
+	}
+	reloadFile := filepath.Join(dir, "tun-helper.reload")
+	if err := os.WriteFile(reloadFile, []byte("reload"), 0o600); err != nil {
+		t.Fatalf("write sentinel: %v", err)
+	}
+	handleReload(options{
+		configPath: link,
+		workDir:    dir,
+		reloadFile: reloadFile,
+	}, bridge.Default())
+
+	result, err := os.ReadFile(reloadFile + ".result")
+	if err != nil {
+		t.Fatalf("read reload result: %v", err)
+	}
+	if !strings.Contains(string(result), "symlink") {
+		t.Fatalf("result = %q, want symlink rejection", result)
+	}
+}

@@ -137,6 +137,15 @@ class ConfigSynthesizer {
       {'type': 'direct', 'tag': 'direct'},
     ];
 
+    // 自定义策略组要参与后面的规则集 / route.final 校验，所以先注入并取回
+    // 实际 outbounds。inject 只追加，不会改动 proxy / auto / 节点本身。
+    final outboundRoot = <String, dynamic>{'outbounds': outbounds};
+    injectCustomStrategyGroups(outboundRoot, settings, profile: profile);
+    final effectiveOutbounds = <Map<String, dynamic>>[
+      for (final outbound in (outboundRoot['outbounds'] as List))
+        if (outbound is Map) Map<String, dynamic>.from(outbound),
+    ];
+
     final inbounds = buildAppInbounds(settings);
 
     // DNS / 路由规则由设置（结构化规则 + 绕过开关）驱动，块结构在
@@ -148,8 +157,10 @@ class ConfigSynthesizer {
     // 拒绝整份配置。所以这里同样要开 requireExistingTags 过滤。
     final ruleSetEntries = buildRuleSetEntries(
       settings,
-      outbounds: outbounds,
-      outboundTags: {for (final o in outbounds) o['tag'] as String},
+      outbounds: effectiveOutbounds,
+      outboundTags: {
+        for (final o in effectiveOutbounds) o['tag'] as String,
+      },
       localRuleSetPaths: localRuleSetPaths,
       skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );
@@ -179,7 +190,7 @@ class ConfigSynthesizer {
       // 选择了「省略 dns 块」而非「仅保留 local」，语义更贴近“关闭 DNS 接管”。
       if (settings.dnsEnabled) 'dns': dnsBlock,
       'inbounds': inbounds,
-      'outbounds': outbounds,
+      'outbounds': effectiveOutbounds,
       'route': routeBlock,
       'experimental': {
         'clash_api': clashApiSettings(settings),
@@ -220,6 +231,7 @@ class ConfigSynthesizer {
       root,
       settings,
       origin: ConfigOrigin.raw,
+      profile: profile,
       localRuleSetPaths: localRuleSetPaths,
       skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );

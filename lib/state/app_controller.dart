@@ -11,6 +11,7 @@ import '../core/config/config_policy.dart';
 import '../core/config/config_synthesizer.dart';
 import '../core/config/dns_route_builder.dart';
 import '../core/config/dynamic_rule_parser.dart';
+import '../core/config/outbound_graph.dart';
 import '../core/config/rule_set_catalog.dart';
 import '../core/config/rule_set_service.dart';
 import '../core/config/strategy_groups.dart';
@@ -25,6 +26,7 @@ import '../core/models/dns_connection_record.dart';
 import '../core/models/dns_route_options.dart';
 import '../core/models/profile_entry.dart';
 import '../core/models/proxy_node.dart';
+import '../core/models/strategy_group_config.dart';
 import '../core/models/dns_query_result.dart';
 import '../core/models/telemetry_snapshot.dart';
 import '../core/util/log_level.dart';
@@ -54,13 +56,15 @@ class AppController extends ChangeNotifier {
     WindowsTunHelper? windowsTunHelper,
     RuleSetService? ruleSetService,
     SingBoxEngine? engineOverride,
+    MacosTunHelper? macosTunHelper,
   }) : _storage = storage ?? StorageService(),
        _systemProxy = systemProxy ?? SystemProxyManager(),
        _fetcher = subscriptionFetcher ?? SubscriptionFetcher(),
        _outboundIpDetector = outboundIpDetector,
        _windowsTunHelper = windowsTunHelper ?? WindowsTunHelper(),
        _ruleSetService = ruleSetService ?? RuleSetService(),
-       _engineOverride = engineOverride;
+       _engineOverride = engineOverride,
+       _macosTunHelper = macosTunHelper ?? MacosTunHelper();
 
   /// 视觉回归测试注入固定应用内存，避免 `ProcessInfo.currentRss` 抖动导致
   /// golden 不稳定。非空时 [appMemoryBytes] 直接返回该值。
@@ -85,7 +89,7 @@ class AppController extends ChangeNotifier {
 
   final SystemProxyManager _systemProxy;
   final SubscriptionFetcher _fetcher;
-  final MacosTunHelper _macosTunHelper = MacosTunHelper();
+  final MacosTunHelper _macosTunHelper;
 
   /// Windows 普通用户开启 TUN 时通过 UAC 拉起提权助手；停止与热重载走
   /// 控制文件，不再弹第二次授权。
@@ -276,6 +280,9 @@ class AppController extends ChangeNotifier {
   bool _refreshingRuleSets = false;
   bool get isRefreshingRuleSets => _refreshingRuleSets;
 
+  Future<void>? _ruleSetRefreshFuture;
+  bool _ruleSetRefreshRequested = false;
+
   /// `tag -> 本地有效规则集文件绝对路径`。
   ///
   /// 合成运行配置时传给 [ConfigSynthesizer.synthesize]，把已缓存的 remote
@@ -311,7 +318,9 @@ class AppController extends ChangeNotifier {
   /// 反向导入：精简合成的订阅本来就由设置生成，反向覆盖只会把用户设置改乱。
   ///
   /// 必须在 [reloadTunnelIfRunning] 之前调用，否则热重载用的还是旧设置。
-  Future<void> _syncDnsRouteFromActiveProfile() async {
+  Future<void> _syncDnsRouteFromActiveProfile({
+    bool isStartupRestore = false,
+  }) async {
     final profile = activeProfile;
     if (profile == null) {
       // 没有活动配置时仍要扫描用户自定义规则集，规则集页不能空白。
@@ -348,7 +357,16 @@ class AppController extends ChangeNotifier {
     }
 
     final result = importDnsRouteFromConfig(config, _settings);
-    _settings = result.settings;
+    var imported = result.settings;
+    if (isStartupRestore) {
+      // 启动恢复不是用户点「应用配置」：已持久化的覆盖开关必须保留，
+      // 否则重启一次就把用户选择的「覆盖原配置」悄悄关掉了。
+      imported = imported.copyWith(
+        overrideProfileDns: _settings.overrideProfileDns,
+        overrideProfileRoute: _settings.overrideProfileRoute,
+      );
+    }
+    _settings = imported;
     _unsupportedDnsRules = result.unsupportedDnsRules;
     _unsupportedRouteRules = result.unsupportedRouteRules;
     _configImportNotes = result.notes;
@@ -361,8 +379,37 @@ class AppController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   /// 重新扫描本地缓存并汇总生效配置 + 用户设置里的全部规则集。
-  Future<void> refreshRuleSetStatuses() async {
-    if (_refreshingRuleSets) return;
+  ///
+  /// 下载完成、初始化与用户手动刷新可能同时触发。并发调用不能直接丢弃，
+  /// 否则最后一次状态变化（例如刚写入的 .meta.json）要等下一次操作才显示。
+  /// 这里合并成「当前轮结束后再跑一轮」。
+  Future<void> refreshRuleSetStatuses() {
+    final running = _ruleSetRefreshFuture;
+    if (running != null) {
+      _ruleSetRefreshRequested = true;
+      return running;
+    }
+    final completer = Completer<void>();
+    _ruleSetRefreshFuture = completer.future;
+    unawaited(_runRuleSetRefresh(completer));
+    return completer.future;
+  }
+
+  Future<void> _runRuleSetRefresh(Completer<void> completer) async {
+    try {
+      do {
+        _ruleSetRefreshRequested = false;
+        await _refreshRuleSetStatusesOnce();
+      } while (_ruleSetRefreshRequested);
+      completer.complete();
+    } catch (error, stack) {
+      completer.completeError(error, stack);
+    } finally {
+      _ruleSetRefreshFuture = null;
+    }
+  }
+
+  Future<void> _refreshRuleSetStatusesOnce() async {
     _refreshingRuleSets = true;
     try {
       final dir = await _storage.getRuleSetsDir();
@@ -1006,7 +1053,7 @@ class AppController extends ChangeNotifier {
 
     // 恢复的当前配置如果是原生 JSON，它的 DNS / 路由就是运行时的真实内容，
     // 先把界面设置对齐过去，后面所有合成与热重载才用的是同一份。
-    await _syncDnsRouteFromActiveProfile();
+    await _syncDnsRouteFromActiveProfile(isStartupRestore: true);
 
     // Seed stored node latencies into lookup map
     for (final profile in _profiles) {
@@ -1367,6 +1414,9 @@ class AppController extends ChangeNotifier {
         '|${profile.selectedOutboundTag}'
         '|${jsonEncode([
           for (final e in selectedByGroup) [e.key, e.value],
+        ])}'
+        '|${jsonEncode([
+          for (final group in _settings.customStrategyGroups) group.toJson(),
         ])}';
   }
 
@@ -1475,6 +1525,320 @@ class AppController extends ChangeNotifier {
       if (tags.isNotEmpty)
         ProxyGroup(name: 'auto', type: 'URLTest', now: tags.first, all: tags),
     ];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Custom strategy groups
+  // ---------------------------------------------------------------------------
+
+  List<CustomStrategyGroup> get customStrategyGroups =>
+      List.unmodifiable(_settings.customStrategyGroups);
+
+  bool isCustomStrategyGroup(String tag) =>
+      findCustomStrategyGroupByTag(tag) != null;
+
+  CustomStrategyGroup? findCustomStrategyGroupByTag(String tag) {
+    final wanted = tag.trim();
+    if (wanted.isEmpty) return null;
+    for (final group in _settings.customStrategyGroups) {
+      if (group.tag.trim() == wanted) return group;
+    }
+    return null;
+  }
+
+  /// 编辑对话框的候选成员。
+  ///
+  /// urltest 只能包含真实节点；selector 还能引用已有策略组与 direct。
+  /// [excludeTag] 用于编辑时排除自身，避免把组加进自己形成环。
+  List<String> availableMembersForStrategyGroup(
+    StrategyGroupType type, {
+    String? excludeTag,
+  }) {
+    final exclude = excludeTag?.trim() ?? '';
+    final nodes = <String>[];
+    for (final node in activeProfile?.nodes ?? const <ProxyNode>[]) {
+      final tag = node.tag.trim();
+      if (tag.isEmpty || tag == exclude || nodes.contains(tag)) continue;
+      nodes.add(tag);
+    }
+    if (type == StrategyGroupType.urltest) return nodes;
+
+    final members = <String>[...nodes];
+    for (final group in displayGroups) {
+      final tag = group.name.trim();
+      if (tag.isEmpty ||
+          tag == 'GLOBAL' ||
+          tag == exclude ||
+          members.contains(tag)) {
+        continue;
+      }
+      members.add(tag);
+    }
+    if (exclude != logicalDirectTag && !members.contains(logicalDirectTag)) {
+      members.add(logicalDirectTag);
+    }
+    return members;
+  }
+
+  /// 按关键词匹配当前配置的节点 tag（大小写不敏感，任一关键词命中即可）。
+  List<String> matchNodesByKeywords(List<String> keywords) {
+    final normalized = keywords
+        .map((item) => item.trim().toLowerCase())
+        .where((item) => item.isNotEmpty)
+        .toList(growable: false);
+    if (normalized.isEmpty) return const [];
+    final matches = <String>[];
+    for (final node in activeProfile?.nodes ?? const <ProxyNode>[]) {
+      final tag = node.tag.trim();
+      if (tag.isEmpty || matches.contains(tag)) continue;
+      final lower = tag.toLowerCase();
+      if (normalized.any(lower.contains)) matches.add(tag);
+    }
+    return matches;
+  }
+
+  /// 保存前的完整校验；返回空列表表示可以落盘。
+  List<String> validateCustomStrategyGroup(
+    CustomStrategyGroup draft, {
+    String? editingId,
+  }) {
+    final errors = <String>[];
+    final tag = draft.tag.trim();
+    if (tag.isEmpty) errors.add('策略组 tag 不能为空');
+    if (kReservedStrategyGroupTags.contains(tag)) {
+      errors.add('tag「$tag」是保留名称，不能用作策略组');
+    }
+
+    CustomStrategyGroup? editing;
+    if (editingId != null) {
+      for (final group in _settings.customStrategyGroups) {
+        if (group.id == editingId) {
+          editing = group;
+          break;
+        }
+      }
+    }
+    final oldTag = editing?.tag.trim() ?? '';
+
+    for (final group in _settings.customStrategyGroups) {
+      if (group.id == editingId) continue;
+      if (group.tag.trim() == tag) {
+        errors.add('策略组 tag「$tag」已存在');
+        break;
+      }
+    }
+    if (tag.isNotEmpty &&
+        (activeProfile?.nodes.any((node) => node.tag.trim() == tag) ?? false)) {
+      errors.add('tag「$tag」与现有节点重名');
+    }
+    for (final group in displayGroups) {
+      final name = group.name.trim();
+      if (name.isEmpty || name == oldTag) continue;
+      if (name == tag) errors.add('tag「$tag」与现有策略组重名');
+    }
+
+    final members = <String>[];
+    for (final raw in draft.members) {
+      final member = raw.trim();
+      if (member.isNotEmpty && !members.contains(member)) {
+        members.add(member);
+      }
+    }
+    if (members.isEmpty) {
+      errors.add('至少选择一个成员');
+    }
+    final available = availableMembersForStrategyGroup(
+      draft.type,
+      excludeTag: oldTag.isEmpty ? tag : oldTag,
+    ).toSet();
+    for (final member in members) {
+      if (!available.contains(member)) {
+        errors.add(
+          draft.type == StrategyGroupType.urltest
+              ? 'urltest 成员「$member」不是真实节点'
+              : '成员「$member」不存在或不允许被引用',
+        );
+      }
+    }
+    if (draft.type == StrategyGroupType.selector) {
+      final defaultMember = draft.defaultMember.trim();
+      if (defaultMember.isNotEmpty && !members.contains(defaultMember)) {
+        errors.add('默认成员「$defaultMember」不在成员列表中');
+      }
+    } else {
+      if (draft.interval.trim().isEmpty) errors.add('测速间隔不能为空');
+      if (draft.tolerance < 0) errors.add('容差不能为负数');
+    }
+
+    // 环检测：只看自定义组之间的引用；已有模板组是单向的，不需要重复建图。
+    final graph = <String, List<String>>{
+      for (final group in _settings.customStrategyGroups)
+        if (group.id != editingId &&
+            group.enabled &&
+            group.tag.trim().isNotEmpty)
+          group.tag.trim(): [
+            for (final member in group.members)
+              if (member.trim().isNotEmpty) member.trim(),
+          ],
+      if (tag.isNotEmpty) tag: members,
+    };
+    bool reaches(String from, Set<String> visiting) {
+      if (from == tag) return true;
+      if (!graph.containsKey(from) || !visiting.add(from)) return false;
+      for (final next in graph[from]!) {
+        if (reaches(next, visiting)) return true;
+      }
+      visiting.remove(from);
+      return false;
+    }
+
+    if (tag.isNotEmpty &&
+        members.any((member) => reaches(member, <String>{}))) {
+      errors.add('策略组之间存在循环引用');
+    }
+
+    return errors;
+  }
+
+  /// 保存自定义策略组；落盘前用真实合成结果跑一遍出站图校验。
+  Future<({bool ok, String? error})> saveCustomStrategyGroup(
+    CustomStrategyGroup group,
+  ) async {
+    final errors = validateCustomStrategyGroup(
+      group,
+      editingId: group.id.trim().isEmpty ? null : group.id,
+    );
+    if (errors.isNotEmpty) {
+      return (ok: false, error: errors.join('；'));
+    }
+
+    final tag = group.tag.trim();
+    final uniqueMembers = <String>[];
+    for (final raw in group.members) {
+      final member = raw.trim();
+      if (member.isNotEmpty && !uniqueMembers.contains(member)) {
+        uniqueMembers.add(member);
+      }
+    }
+    final normalized = group.copyWith(
+      id: group.id.trim().isEmpty
+          ? 'group-${DateTime.now().microsecondsSinceEpoch}'
+          : group.id.trim(),
+      tag: tag,
+      members: uniqueMembers,
+      filterKeywords: <String>[
+        for (final keyword in group.filterKeywords)
+          if (keyword.trim().isNotEmpty) keyword.trim(),
+      ],
+      defaultMember: group.type == StrategyGroupType.selector
+          ? group.defaultMember.trim()
+          : '',
+      interruptExistConnections:
+          group.type == StrategyGroupType.selector &&
+              group.interruptExistConnections,
+    );
+
+    final groups = List<CustomStrategyGroup>.from(
+      _settings.customStrategyGroups,
+    );
+    final index = groups.indexWhere((item) => item.id == normalized.id);
+    if (index >= 0) {
+      groups[index] = normalized;
+    } else {
+      groups.add(normalized);
+    }
+    final updated = _settings.copyWith(customStrategyGroups: groups);
+
+    final profile = activeProfile;
+    if (profile != null) {
+      try {
+        final decoded = jsonDecode(
+          ConfigSynthesizer.synthesize(
+            profile: profile,
+            settings: updated,
+            localRuleSetPaths: _localRuleSetPaths,
+            skipUncachedRemoteRuleSets: true,
+          ),
+        );
+        if (decoded is Map) {
+          final issues = findOutboundGraphIssues(
+            Map<String, dynamic>.from(decoded),
+          );
+          if (issues.isNotEmpty) {
+            return (
+              ok: false,
+              error: '策略组会让配置出现悬空引用：${issues.take(3).join('；')}',
+            );
+          }
+        }
+      } catch (error) {
+        return (ok: false, error: '策略组配置合成失败：$error');
+      }
+    }
+
+    await updateSettings(updated, reloadCore: true);
+    return (ok: true, error: null);
+  }
+
+  /// 删除自定义策略组，并把引用它的规则 / 最终出口复位到当前代理出口。
+  Future<({bool ok, String? error})> deleteCustomStrategyGroup(String id) async {
+    final index = _settings.customStrategyGroups.indexWhere(
+      (group) => group.id == id,
+    );
+    if (index < 0) {
+      return (ok: false, error: '策略组不存在或已被删除');
+    }
+    final tag = _settings.customStrategyGroups[index].tag.trim();
+    final proxyTag = _settings.effectiveRouteProxyOutboundTag;
+    final groups = <CustomStrategyGroup>[];
+    for (final group in _settings.customStrategyGroups) {
+      if (group.id == id) continue;
+      if (!group.members.contains(tag)) {
+        groups.add(group);
+        continue;
+      }
+      final members = [
+        for (final member in group.members)
+          if (member.trim() != tag) member,
+      ];
+      groups.add(
+        group.copyWith(
+          members: members,
+          defaultMember: members.contains(group.defaultMember)
+              ? group.defaultMember
+              : '',
+        ),
+      );
+    }
+    final updated = _settings.copyWith(
+      customStrategyGroups: groups,
+      routeRules: [
+        for (final rule in _settings.routeRules)
+          rule.outbound == tag ? rule.copyWith(outbound: proxyTag) : rule,
+      ],
+      routeFinal: _settings.routeFinal == tag
+          ? proxyTag
+          : _settings.routeFinal,
+    );
+
+    final profile = activeProfile;
+    if (profile != null &&
+        profile.selectedOutboundsByGroup.containsKey(tag)) {
+      final selections = Map<String, String>.from(
+        profile.selectedOutboundsByGroup,
+      )..remove(tag);
+      _profiles = [
+        for (final item in _profiles)
+          item.id == profile.id
+              ? item.copyWith(selectedOutboundsByGroup: selections)
+              : item,
+      ];
+      await _storage.saveProfiles(_profiles);
+      _invalidateConfigGroupsCache();
+    }
+
+    await updateSettings(updated, reloadCore: true);
+    return (ok: true, error: null);
   }
 
   String get currentPrimaryOutboundTag {
@@ -1851,11 +2215,27 @@ class AppController extends ChangeNotifier {
       );
       _startTelemetryPolling(null);
     } else if (_tunHelperActive) {
-      // The privileged process owns the ports; restart it to apply config.
-      await _ensureTunHelperInstalled();
-      await _macosTunHelper.stop(workDir);
-      _tunHelperActive = false;
-      await _macosTunHelper.start(workDir: workDir, configJson: configJson);
+      // macOS setuid 助手支持通过 .reload 哨兵原地热重载：正常改规则不会
+      // 重新安装助手，也不会再弹管理员授权。
+      try {
+        await _macosTunHelper.reload(
+          workDir: workDir,
+          configJson: configJson,
+        );
+      } catch (e) {
+        if (await _macosTunHelper.isRunning(workDir)) rethrow;
+        _pushAppLog('warn', 'TUN 助手已退出，正在尝试无授权重启: $e');
+        final baseDir = await _storage.getBaseDir();
+        if (await _macosTunHelper.isInstalledHelperValid(baseDir)) {
+          // 已装助手仍然有效（摘要一致、权限正确）：直接拉起，不弹授权。
+          _macosTunHelper.installedHelper =
+              _macosTunHelper.installedHelperPath(baseDir);
+        } else {
+          // 只有缺失、损坏或升级时才重新安装并请求一次授权。
+          await _ensureTunHelperInstalled();
+        }
+        await _macosTunHelper.start(workDir: workDir, configJson: configJson);
+      }
       _tunHelperActive = true;
       _engineStatus = EngineRuntimeStatus(
         running: true,

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meridian/core/config/rule_set_catalog.dart';
+import 'package:meridian/core/models/app_settings.dart';
 import 'package:meridian/core/models/dns_route_options.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/storage/storage_service.dart';
@@ -352,5 +353,108 @@ void main() {
       expect(find.text(target), findsOneWidget);
       expect(tester.takeException(), isNull, reason: '$target 区块溢出');
     }
+  });
+
+  testWidgets('重启后从磁盘 .srs/.meta.json 重建的缓存条目正常展示', (tester) async {
+    final dirPath = _tmpDir('restart_cache');
+    final rulesets = Directory('$dirPath/rulesets')
+      ..createSync(recursive: true);
+    // 合法 .srs 魔数 + 完整 meta：模拟上次下载成功后重启。
+    File('${rulesets.path}/geosite-cn.srs').writeAsBytesSync(
+      const [0x53, 0x52, 0x53, 0, 1, 2],
+    );
+    File('${rulesets.path}/geosite-cn.meta.json').writeAsStringSync(
+      jsonEncode({
+        'tag': 'geosite-cn',
+        'sourceUrl': 'https://example.com/geosite-cn.srs',
+        'format': 'binary',
+        'updatedAt': '2026-01-02T03:04:05.000Z',
+        'sizeBytes': 6,
+      }),
+    );
+
+    final storage = StorageService(overrideBaseDir: dirPath);
+    late AppController controller;
+    await tester.runAsync(() async {
+      await storage.saveProfiles([
+        ProfileEntry(
+          id: 'raw',
+          name: 'raw',
+          kind: ProfileKind.localConfig,
+          updatedAt: DateTime(2026, 1, 1),
+          rawSingBoxJson: jsonEncode(_rawConfig()),
+        ),
+      ]);
+      await storage.saveActiveProfileId('raw');
+      controller = AppController(storage: storage);
+      await controller.initialize();
+      await controller.refreshRuleSetStatuses();
+    });
+    addTearDown(controller.dispose);
+
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(body: RuleSetPanel(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('已缓存'), findsWidgets);
+    expect(
+      find.byKey(const ValueKey('rule-set-source-geosite-cn')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('来源 https://example.com/geosite-cn.srs'),
+      findsOneWidget,
+    );
+    final meta = tester.widget<Text>(
+      find.byKey(const ValueKey('rule-set-meta-geosite-cn')),
+    );
+    expect(meta.data, contains('更新于'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('数据目录写入失败时规则集页显示轻量告警', (tester) async {
+    // 用一个普通文件当数据目录：目录创建与 settings.json 写入都会失败，
+    // StorageService 只记录 lastWriteError，界面必须给出可关闭的提示。
+    final blocker = File('${_tmpDir('write_blocked')}/not_a_dir');
+    blocker.writeAsStringSync('x');
+    final storage = StorageService(overrideBaseDir: blocker.path);
+    await tester.runAsync(() => storage.saveSettings(const AppSettings()));
+    expect(storage.lastWriteError, isNotNull);
+
+    final controller = AppController(storage: storage);
+    addTearDown(controller.dispose);
+
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(body: RuleSetPanel(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('rule-set-write-warning')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('本地写入失败'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

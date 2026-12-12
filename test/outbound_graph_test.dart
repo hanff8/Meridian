@@ -405,5 +405,27 @@ void main() {
       // 只有第三条规则带 outbound，前两条不应产生问题。
       expect(issues.where((i) => i.contains('路由规则')), hasLength(1));
     });
+
+    test('重复出站 tag / 空分组 / 非法 selector.default 会被报告', () {
+      final issues = findOutboundGraphIssues({
+        'outbounds': [
+          {
+            'type': 'selector',
+            'tag': 'proxy',
+            'outbounds': <String>[],
+            'default': 'missing',
+          },
+          {'type': 'direct', 'tag': 'direct'},
+          {'type': 'direct', 'tag': 'direct'},
+        ],
+        'route': {'rules': <dynamic>[], 'final': 'direct'},
+      });
+      expect(issues.any((i) => i.contains('出站 tag 重复：direct')), isTrue);
+      expect(issues.any((i) => i.contains('出站分组 proxy 的 outbounds 为空')), isTrue);
+      expect(
+        issues.any((i) => i.contains('selector proxy 的 default missing')),
+        isTrue,
+      );
+    });
   });
 }

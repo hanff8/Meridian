@@ -99,8 +99,12 @@ String renderRuleSetUrlTemplate(
 }) {
   var rendered = template.trim();
   if (rendered.isEmpty) return '';
-  final normalizedTag = tag.trim();
-  if (normalizedTag.isEmpty) return '';
+  final rawTag = tag.trim();
+  if (rawTag.isEmpty) return '';
+  // sing-geosite 的实际文件名带 `geosite-` 前缀，但预设 tag 为了贴近 Clash
+  // 习惯写成 `category-ads-all`。统一在这里归一化，UI 不再维护第二份特判。
+  final normalizedTag =
+      rawTag == 'category-ads-all' ? 'geosite-category-ads-all' : rawTag;
   final kind = normalizedTag.startsWith('geoip-') ? 'geoip' : 'geosite';
   final ext = format == RouteRuleSetFormat.binary ? 'srs' : 'json';
   rendered = rendered

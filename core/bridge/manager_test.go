@@ -153,6 +153,57 @@ func TestCheckStartClashAPIAndStop(t *testing.T) {
 	}
 }
 
+func TestInvalidReloadKeepsRunningInstance(t *testing.T) {
+	mixedPort := freePort(t)
+	clashPort := freePort(t)
+	cfg := fmt.Sprintf(`{
+  "log": {"level": "info"},
+  "inbounds": [
+    {"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": %d}
+  ],
+  "outbounds": [
+    {"type": "direct", "tag": "direct"}
+  ],
+  "route": {"final": "direct"},
+  "experimental": {
+    "clash_api": {
+      "external_controller": "127.0.0.1:%d",
+      "secret": "invalid-reload-secret",
+      "default_mode": "rule"
+    }
+  }
+}`, mixedPort, clashPort)
+
+	mgr := Default()
+	defer mgr.Stop()
+	workDir := tempWorkDir(t)
+	if err := mgr.Start(cfg, workDir); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+
+	// 新配置语法错误时不能先停旧实例；否则一次手滑就会把正在用的隧道打掉。
+	if err := mgr.Reload(`{"outbounds": [`, workDir); err == nil {
+		t.Fatal("expected invalid reload to fail")
+	}
+	if !mgr.Status().Running {
+		t.Fatal("invalid reload should keep the previous instance running")
+	}
+
+	req, err := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/version", clashPort), nil)
+	if err != nil {
+		t.Fatalf("NewRequest failed: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer invalid-reload-secret")
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("Clash API unreachable after invalid reload: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Clash API status = %d, want 200", resp.StatusCode)
+	}
+}
+
 func TestRingLoggerRespectsConfiguredLevel(t *testing.T) {
 	r := newRingLogger()
 

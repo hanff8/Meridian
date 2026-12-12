@@ -19,6 +19,18 @@ func validateElevation() error {
 	return nil
 }
 
+// adjustControlFileOwner 把助手写出的控制文件交还给真实用户。
+//
+// setuid-root 进程创建的文件默认属主是 root；GUI 以普通用户运行时读不到
+// ready/err/reload.result，会误判助手失败或热重载超时。os.Getuid/Getgid
+// 返回的是真实身份（501/20），正是 GUI 需要的属主。文件权限保持 0600。
+func adjustControlFileOwner(path string) error {
+	if err := os.Chown(path, os.Getuid(), os.Getgid()); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600)
+}
+
 // watchParent 每隔两秒检查父进程是否仍然存在，不存在则停止内核并退出。
 func watchParent(pid int, onExit func()) {
 	ticker := time.NewTicker(2 * time.Second)

@@ -34,10 +34,24 @@ List<String> findOutboundGraphIssues(Map<String, dynamic> config) {
   for (final outbound in outbounds) {
     final tag = outbound['tag'];
     if (tag is! String || tag.isEmpty) continue;
-    declaredTags.add(tag);
+    if (!declaredTags.add(tag)) {
+      issues.add('出站 tag 重复：$tag');
+    }
     final type = outbound['type'];
     if (type == 'selector' || type == 'urltest') {
-      groupMembers[tag] = _stringList(outbound['outbounds']);
+      final members = _stringList(outbound['outbounds']);
+      groupMembers.putIfAbsent(tag, () => members);
+      if (members.isEmpty) {
+        issues.add('出站分组 $tag 的 outbounds 为空');
+      }
+      if (type == 'selector') {
+        final defaultTag = outbound['default'];
+        if (defaultTag is String &&
+            defaultTag.isNotEmpty &&
+            !members.contains(defaultTag)) {
+          issues.add('selector $tag 的 default $defaultTag 不在成员列表中');
+        }
+      }
     }
   }
 

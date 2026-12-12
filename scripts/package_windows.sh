@@ -273,9 +273,14 @@ Meridian Windows portable package
 README
 
 log "Creating portable zip"
+# 便携标记只进入 ZIP，不留在 STAGE_DIR：后面的 Inno / WiX 会复用同一个
+# 目录收集文件，安装版不应把用户数据写到 Program Files 旁边。
+PORTABLE_MARKER="${STAGE_DIR}/portable.flag"
+: > "${PORTABLE_MARKER}"
 WIN_STAGE="$(to_win_path "${STAGE_DIR}")"
 WIN_ARCHIVE="$(to_win_path "${ARCHIVE_PATH}")"
 "${PS_EXE}" -NoProfile -Command "Compress-Archive -Path '${WIN_STAGE}\\*' -DestinationPath '${WIN_ARCHIVE}' -Force"
+rm -f "${PORTABLE_MARKER}"
 [[ -f "${ARCHIVE_PATH}" ]] || die "Compress-Archive did not create ${ARCHIVE_PATH}"
 
 BUILT_SETUP=0

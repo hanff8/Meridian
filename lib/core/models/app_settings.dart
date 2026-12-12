@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show TargetPlatform;
 
 import '../config/dns_route_builder.dart';
 import 'dns_route_options.dart';
+import 'strategy_group_config.dart';
 
 enum RoutingMode {
   rule('rule', '规则分流', '国内与局域网直连，海外流量走选中策略'),
@@ -123,6 +124,7 @@ class AppSettings {
     this.dnsDirectServerTag = defaultDnsDirectServerTag,
     this.dnsLocalServerTag = defaultDnsLocalServerTag,
     List<RouteRule>? routeRules,
+    List<CustomStrategyGroup>? customStrategyGroups,
     this.substoreEnabled = false,
     this.substorePort = 3001,
     this.substoreAutoStart = false,
@@ -139,6 +141,7 @@ class AppSettings {
     this.androidNetworkSwitchBehavior = 'auto',
   })  : dnsRules = dnsRules ?? DnsRouteDefaults.defaultDnsRules,
         routeRules = routeRules ?? DnsRouteDefaults.defaultRouteRules,
+        customStrategyGroups = customStrategyGroups ?? const [],
         customDnsServers = customDnsServers ?? const [],
         routeRuleSets = routeRuleSets ?? const [],
         ruleSetSources = ruleSetSources ?? const [],
@@ -252,6 +255,9 @@ class AppSettings {
   static const String defaultRuleSetHubTemplate =
       'https://raw.githubusercontent.com/SagerNet/sing-{kind}/rule-set/{tag}.{ext}';
   final List<RouteRule> routeRules; // 默认内置规则
+
+  /// 用户动态添加的策略组。只在 Meridian 里编辑，合成配置时注入 outbounds。
+  final List<CustomStrategyGroup> customStrategyGroups;
 
   /// 「当前生效配置里对应角色的真实 tag」。
   ///
@@ -391,6 +397,7 @@ class AppSettings {
     String? dnsDirectServerTag,
     String? dnsLocalServerTag,
     List<RouteRule>? routeRules,
+    List<CustomStrategyGroup>? customStrategyGroups,
     bool? substoreEnabled,
     int? substorePort,
     bool? substoreAutoStart,
@@ -472,6 +479,8 @@ class AppSettings {
       dnsDirectServerTag: dnsDirectServerTag ?? this.dnsDirectServerTag,
       dnsLocalServerTag: dnsLocalServerTag ?? this.dnsLocalServerTag,
       routeRules: routeRules ?? this.routeRules,
+      customStrategyGroups:
+          customStrategyGroups ?? this.customStrategyGroups,
       substoreEnabled: substoreEnabled ?? this.substoreEnabled,
       substorePort: substorePort ?? this.substorePort,
       substoreAutoStart: substoreAutoStart ?? this.substoreAutoStart,
@@ -543,6 +552,8 @@ class AppSettings {
       'dnsDirectServerTag': dnsDirectServerTag,
       'dnsLocalServerTag': dnsLocalServerTag,
       'routeRules': routeRules.map((r) => r.toJson()).toList(),
+      'customStrategyGroups':
+          customStrategyGroups.map((g) => g.toJson()).toList(),
       'substoreEnabled': substoreEnabled,
       'substorePort': substorePort,
       'substoreAutoStart': substoreAutoStart,
@@ -631,6 +642,8 @@ class AppSettings {
       dnsLocalServerTag: (json['dnsLocalServerTag'] as String?) ??
           defaultDnsLocalServerTag,
       routeRules: _parseRouteRules(json['routeRules']),
+      customStrategyGroups:
+          _parseCustomStrategyGroups(json['customStrategyGroups']),
       substoreEnabled: (json['substoreEnabled'] as bool?) ?? false,
       substorePort: (json['substorePort'] as num?)?.toInt() ?? 3001,
       substoreAutoStart: (json['substoreAutoStart'] as bool?) ?? false,
@@ -678,6 +691,19 @@ class AppSettings {
       return parsed;
     }
     return DnsRouteDefaults.routeRules();
+  }
+
+  /// 旧 settings.json 没有 `customStrategyGroups` 键时按空列表处理。
+  static List<CustomStrategyGroup> _parseCustomStrategyGroups(Object? raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map(
+          (item) =>
+              CustomStrategyGroup.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .where((group) => group.tag.trim().isNotEmpty)
+        .toList();
   }
 
   /// 旧 settings.json 没有 `customDnsServers` 键时按空列表处理。

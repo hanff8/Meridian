@@ -212,15 +212,9 @@ func (m *Manager) Reload(configJSON string, workDir string) error {
 }
 
 func (m *Manager) startLocked(configJSON string, workDir string) error {
-	if m.instance != nil {
-		_ = m.stopLocked()
-	}
-
-	if strings.TrimSpace(workDir) != "" {
-		_ = os.MkdirAll(workDir, 0o755)
-		_ = os.Chdir(workDir)
-	}
-
+	// 先校验新配置，再停旧实例。check config 不校验悬空引用，但 JSON 语法、
+	// 未知字段与 Clash API 暴露面必须在这里挡下：无效配置不能把正在运行的
+	// 隧道打掉。
 	opts, baseCtx, err := ParseAndValidate(configJSON)
 	if err != nil {
 		m.lastError = err.Error()
@@ -245,6 +239,15 @@ func (m *Manager) startLocked(configJSON string, workDir string) error {
 	}
 	applyClashAPIHardening(&opts)
 	m.logger.AppendInternal("info", describeClashAPI(&opts))
+
+	if m.instance != nil {
+		_ = m.stopLocked()
+	}
+
+	if strings.TrimSpace(workDir) != "" {
+		_ = os.MkdirAll(workDir, 0o755)
+		_ = os.Chdir(workDir)
+	}
 
 	if opts.Log == nil {
 		opts.Log = &option.LogOptions{}

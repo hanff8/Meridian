@@ -558,24 +558,36 @@ class _RoutingScreenState extends State<RoutingScreen>
     );
   }
 
-  /// 最终出站的候选值：代理 / 直连两个逻辑出口，外加当前值本身。
+  /// 最终出站的候选值：代理 / 直连两个逻辑出口、当前配置里的策略组（含
+  /// 界面新增的自定义策略组），外加当前值本身。
   List<String> _routeFinalOptions(AppSettings s) {
     final base = <String>[
       s.effectiveRouteProxyOutboundTag,
       _directOutboundTag,
+      ..._strategyGroupTags,
     ];
     final current = s.routeFinal;
     if (current.isEmpty || base.contains(current)) {
       return base.toSet().toList(growable: false);
     }
-    return [current, ...base];
+    return [current, ...base.toSet()];
   }
 
   String _routeFinalLabel(AppSettings s, String tag) {
+    if (widget.controller.isCustomStrategyGroup(tag)) {
+      return '自定义策略组 ($tag)';
+    }
+    if (_strategyGroupTags.contains(tag)) return '策略组 ($tag)';
     if (tag == s.effectiveRouteProxyOutboundTag) return '代理 ($tag)';
     if (tag == _directOutboundTag) return '直连 ($tag)';
     return tag;
   }
+
+  /// 当前生效配置里的策略组 tag（displayGroups 已过滤 GLOBAL）。
+  List<String> get _strategyGroupTags => [
+    for (final group in widget.controller.displayGroups)
+      if (group.name.trim().isNotEmpty) group.name.trim(),
+  ];
 
   // ---------------------------------------------------------------------------
   // Tab 4: 路由规则
@@ -659,12 +671,14 @@ class _RoutingScreenState extends State<RoutingScreen>
     return tags.toList(growable: false);
   }
 
-  /// 出站候选：逻辑出口 proxy / direct + 当前配置里真实的出站 tag。
+  /// 出站候选：逻辑出口 proxy / direct、当前配置里真实的出站 tag，以及
+  /// displayGroups 暴露的策略组（含自定义策略组），让路由规则可以直接分流到组。
   List<String> get _availableOutbounds {
     final tags = <String>{
       'proxy',
       _directOutboundTag,
       _settings.effectiveRouteProxyOutboundTag,
+      ..._strategyGroupTags,
     };
     for (final node in widget.controller.activeProfile?.nodes ?? const []) {
       if (node.tag.isNotEmpty) tags.add(node.tag);

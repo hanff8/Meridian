@@ -11,6 +11,104 @@ import '../models/template_variable.dart';
 import '../parser/share_uri_parser.dart';
 import '../system_proxy/system_proxy_snapshot.dart';
 
+/// Windows 便携包标记文件。
+///
+/// 只有便携 ZIP 里会带这个文件；Inno / WiX 安装目录不带，避免安装版把数据
+/// 写到 `Program Files` 旁边。
+const String kPortableMarkerFileName = 'portable.flag';
+
+/// 解析 Windows 数据目录。
+///
+/// 这是纯函数，平台相关输入全部由调用方传入，便于在任意宿主上覆盖三条
+/// 回退路径。优先级：
+///   overrideBaseDir → MERIDIAN_DATA_DIR → 同级可写 portable/data →
+///   APPDATA → USERPROFILE\AppData\Roaming → systemTemp。
+({String path, bool isPortable, bool isVolatileTemp}) resolveWindowsBaseDir({
+  String? overrideBaseDir,
+  required String executablePath,
+  required Map<String, String> environment,
+  required String systemTempDir,
+  bool Function(String path)? isDirWritable,
+  bool Function(String path)? pathExists,
+}) {
+  final override = overrideBaseDir?.trim() ?? '';
+  if (override.isNotEmpty) {
+    return (path: override, isPortable: false, isVolatileTemp: false);
+  }
+
+  final explicit = environment['MERIDIAN_DATA_DIR']?.trim() ?? '';
+  if (explicit.isNotEmpty) {
+    return (path: explicit, isPortable: false, isVolatileTemp: false);
+  }
+
+  final exists = pathExists ?? _defaultPathExists;
+  final writable = isDirWritable ?? _defaultIsDirWritable;
+  final exeDir = _parentPath(executablePath);
+  final marker = _joinPath(exeDir, kPortableMarkerFileName);
+  final portableDir = _joinPath(_joinPath(exeDir, 'portable'), 'data');
+  if (exeDir.isNotEmpty && exists(marker) && writable(portableDir)) {
+    return (path: portableDir, isPortable: true, isVolatileTemp: false);
+  }
+
+  final appData = environment['APPDATA']?.trim() ?? '';
+  if (appData.isNotEmpty) {
+    return (
+      path: _joinPath(appData, 'dev.meridian.singbox'),
+      isPortable: false,
+      isVolatileTemp: false,
+    );
+  }
+
+  final userProfile = environment['USERPROFILE']?.trim() ?? '';
+  if (userProfile.isNotEmpty) {
+    return (
+      path: _joinPath(
+        _joinPath(_joinPath(userProfile, 'AppData'), 'Roaming'),
+        'dev.meridian.singbox',
+      ),
+      isPortable: false,
+      isVolatileTemp: false,
+    );
+  }
+
+  return (
+    path: _joinPath(systemTempDir, 'dev.meridian.singbox'),
+    isPortable: false,
+    isVolatileTemp: true,
+  );
+}
+
+String _parentPath(String path) {
+  final trimmed = path.replaceFirst(RegExp(r'[\\/]+$'), '');
+  final index = trimmed.lastIndexOf(RegExp(r'[\\/]'));
+  return index <= 0 ? '' : trimmed.substring(0, index);
+}
+
+String _joinPath(String dir, String name) {
+  final trimmed = dir.replaceFirst(RegExp(r'[\\/]+$'), '');
+  if (trimmed.isEmpty) return name;
+  return '$trimmed${Platform.pathSeparator}$name';
+}
+
+bool _defaultPathExists(String path) =>
+    FileSystemEntity.typeSync(path, followLinks: false) !=
+    FileSystemEntityType.notFound;
+
+bool _defaultIsDirWritable(String path) {
+  try {
+    Directory(path).createSync(recursive: true);
+    final probe = File(
+      '$path${Platform.pathSeparator}.meridian-write-'
+      '${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
+    probe.writeAsStringSync('ok', flush: true);
+    probe.deleteSync();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 class StorageService {
   StorageService({String? overrideBaseDir})
     : _overrideBaseDir = overrideBaseDir;
@@ -21,6 +119,14 @@ class StorageService {
 
   final String? _overrideBaseDir;
   String? _resolvedBaseDir;
+  bool _isPortableMode = false;
+  bool _isVolatileBaseDir = false;
+
+  /// 当前数据目录是否来自便携包的 `portable/data`。
+  bool get isPortableMode => _isPortableMode;
+
+  /// 数据目录是否退化为系统临时目录（重启后可能被系统清理）。
+  bool get isVolatileBaseDir => _isVolatileBaseDir;
 
   Future<String> getBaseDir() async {
     if (_resolvedBaseDir != null) return _resolvedBaseDir!;
@@ -42,13 +148,20 @@ class StorageService {
       } catch (_) {
         dirPath = '${Directory.systemTemp.path}/dev.meridian.singbox';
       }
+      _isVolatileBaseDir =
+          dirPath.startsWith('${Directory.systemTemp.path}${Platform.pathSeparator}');
     } else if (Platform.isMacOS) {
       final home = Platform.environment['HOME'] ?? Directory.current.path;
       dirPath = '$home/Library/Application Support/dev.meridian.singbox';
     } else if (Platform.isWindows) {
-      final appData =
-          Platform.environment['APPDATA'] ?? Directory.systemTemp.path;
-      dirPath = '$appData\\dev.meridian.singbox';
+      final resolved = resolveWindowsBaseDir(
+        executablePath: Platform.resolvedExecutable,
+        environment: Platform.environment,
+        systemTempDir: Directory.systemTemp.path,
+      );
+      dirPath = resolved.path;
+      _isPortableMode = resolved.isPortable;
+      _isVolatileBaseDir = resolved.isVolatileTemp;
     } else {
       final xdg = Platform.environment['XDG_DATA_HOME'];
       final home = Platform.environment['HOME'] ?? Directory.current.path;
@@ -105,17 +218,36 @@ class StorageService {
     String encoded,
   ) async {
     try {
-      await tmp.writeAsString(encoded);
-      await tmp.rename(target.path);
+      await tmp.writeAsString(encoded, flush: true);
+      await _renameReplacing(tmp, target);
       lastWriteError = null;
     } on FileSystemException catch (error) {
       _recordWriteError(error);
     }
   }
 
+  /// Windows 上目标文件可能被杀软 / 索引器短暂占用；rename 失败时先删除
+  /// 旧文件再重试几次。POSIX 的 rename 本身是原子替换，不需要这段逻辑。
+  Future<void> _renameReplacing(File source, File target) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        await source.rename(target.path);
+        return;
+      } on FileSystemException {
+        if (!Platform.isWindows || attempt >= 4) rethrow;
+        try {
+          if (await target.exists()) await target.delete();
+        } on FileSystemException {
+          // 占用方还没释放，等下一轮。
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      }
+    }
+  }
+
   Future<void> _writeText(File target, String contents) async {
     try {
-      await target.writeAsString(contents);
+      await target.writeAsString(contents, flush: true);
       lastWriteError = null;
     } on FileSystemException catch (error) {
       _recordWriteError(error);

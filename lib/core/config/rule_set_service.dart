@@ -257,12 +257,39 @@ class RuleSetService {
       );
     }
 
+    // 磁盘上的孤儿缓存：settings.json 丢了 routeRuleSets、或配置文件切走
+    // 后，文件仍然存在。它们不参与当前配置，但必须展示为已缓存，否则用户
+    // 会以为下载成果在重启后蒸发了。
+    for (final entry in local.entries) {
+      final tag = entry.key.trim();
+      if (tag.isEmpty || descriptors.containsKey(tag)) continue;
+      final meta = _readMeta(
+        rulesetsDir,
+        _baseNameWithoutExtension(entry.value),
+      );
+      final lower = entry.value.toLowerCase();
+      descriptors[tag] = _RuleSetDescriptor(
+        tag: tag,
+        type: RouteRuleSetType.remote,
+        format: lower.endsWith('.srs')
+            ? RouteRuleSetFormat.binary
+            : RouteRuleSetFormat.source,
+        origin: findRuleSetPreset(tag) == null
+            ? RuleSetOrigin.userCustom
+            : RuleSetOrigin.preset,
+        url: meta?.sourceUrl ?? '',
+        path: '',
+        inActiveConfig: false,
+      );
+    }
+
     final statuses = <RuleSetCacheStatus>[];
     for (final descriptor in descriptors.values) {
       statuses.add(_statusFor(
         descriptor,
         settings: settings,
         local: local,
+        rulesetsDir: rulesetsDir,
       ));
     }
     statuses.sort((a, b) => a.tag.compareTo(b.tag));
@@ -380,6 +407,9 @@ class RuleSetService {
   }
 
   Future<void> _writeBytesAtomically(String targetPath, List<int> bytes) async {
+    // 便携版首次启动时 rulesets/ 可能还不存在；落盘前自己补齐，不能依赖
+    // 调用方一定先创建目录。
+    await Directory(File(targetPath).parent.path).create(recursive: true);
     final tmp = File(
       '$targetPath.${DateTime.now().microsecondsSinceEpoch}.tmp',
     );
@@ -438,6 +468,7 @@ class RuleSetService {
     _RuleSetDescriptor descriptor, {
     required AppSettings settings,
     required Map<String, String> local,
+    required String rulesetsDir,
   }) {
     final tag = descriptor.tag;
     final entry = descriptor.entry;
@@ -481,6 +512,12 @@ class RuleSetService {
     if (cachedPath != null) {
       final file = File(cachedPath);
       final stat = file.existsSync() ? file.statSync() : null;
+      final meta = _readMeta(
+        rulesetsDir,
+        _baseNameWithoutExtension(cachedPath),
+      );
+      final metaSource = meta?.sourceUrl.trim() ?? '';
+      if (metaSource.isNotEmpty) sourceUrl = metaSource;
       return RuleSetCacheStatus(
         tag: tag,
         origin: descriptor.origin,
@@ -489,8 +526,10 @@ class RuleSetService {
         state: RuleSetDownloadState.cached,
         sourceUrl: sourceUrl,
         localPath: file.absolute.path,
-        sizeBytes: stat?.size ?? 0,
-        updatedAt: stat?.modified,
+        sizeBytes: (meta?.sizeBytes ?? 0) > 0
+            ? meta!.sizeBytes
+            : (stat?.size ?? 0),
+        updatedAt: meta?.updatedAt ?? stat?.modified,
         inActiveConfig: descriptor.inActiveConfig,
       );
     }
@@ -507,20 +546,36 @@ class RuleSetService {
   }
 
   String? _tagFromMeta(String rulesetsDir, String base) {
+    final tag = _readMeta(rulesetsDir, base)?.tag.trim() ?? '';
+    return tag.isEmpty ? null : tag;
+  }
+
+  /// 读取并完整解析 `<base>.meta.json`。
+  ///
+  /// meta 损坏时返回 null，由调用方按文件名 / 文件 mtime 兜底；不要让一次
+  /// 脏 meta 把整批缓存状态打空。
+  _RuleSetMeta? _readMeta(String rulesetsDir, String base) {
     final file = File(
       '$rulesetsDir${Platform.pathSeparator}$base.meta.json',
     );
     if (!file.existsSync()) return null;
     try {
       final decoded = jsonDecode(file.readAsStringSync());
-      if (decoded is Map) {
-        final tag = (decoded['tag'] as String?)?.trim() ?? '';
-        if (tag.isNotEmpty) return tag;
-      }
+      if (decoded is! Map) return null;
+      final map = Map<String, dynamic>.from(decoded);
+      final tag = (map['tag'] as String?)?.trim() ?? '';
+      final sourceUrl = (map['sourceUrl'] as String?)?.trim() ?? '';
+      final updatedRaw = (map['updatedAt'] as String?)?.trim() ?? '';
+      return _RuleSetMeta(
+        tag: tag,
+        sourceUrl: sourceUrl,
+        format: RouteRuleSetFormat.fromId(map['format'] as String?),
+        updatedAt: DateTime.tryParse(updatedRaw),
+        sizeBytes: (map['sizeBytes'] as num?)?.toInt() ?? 0,
+      );
     } catch (_) {
-      // meta 损坏时按文件名兜底。
+      return null;
     }
-    return null;
   }
 
   List<int>? _readBytesQuietly(File file) {
@@ -601,4 +656,20 @@ class _RuleSetDescriptor {
       entry: entry ?? this.entry,
     );
   }
+}
+
+class _RuleSetMeta {
+  const _RuleSetMeta({
+    required this.tag,
+    required this.sourceUrl,
+    required this.format,
+    required this.updatedAt,
+    required this.sizeBytes,
+  });
+
+  final String tag;
+  final String sourceUrl;
+  final RouteRuleSetFormat format;
+  final DateTime? updatedAt;
+  final int sizeBytes;
 }

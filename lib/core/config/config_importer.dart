@@ -167,8 +167,9 @@ const Set<String> _routeRuleKeys = {
 /// 从 [config] 推导 DNS / 路由设置，以 [base] 为底（其余字段保持不变）。
 ConfigImportResult importDnsRouteFromConfig(
   Map<String, dynamic> config,
-  AppSettings base,
-) {
+  AppSettings base, {
+  bool preserveUserRuleSets = true,
+}) {
   final notes = <String>[];
   final unsupportedDnsRules = <Map<String, dynamic>>[];
   final unsupportedRouteRules = <Map<String, dynamic>>[];
@@ -311,6 +312,25 @@ ConfigImportResult importDnsRouteFromConfig(
     );
   }
 
+  // 配置文件自带 `route.rule_set` 是运行时真源，按 tag 优先；用户自己新增
+  // 的规则集（id 不是 import-rule-set-*）不能被一次导入整表清空。便携版
+  // 重启后若丢了这些条目，磁盘上的 .srs 缓存就再也没人引用。
+  if (preserveUserRuleSets) {
+    final importedTags = <String>{
+      for (final entry in routeRuleSets)
+        if (entry.tag.trim().isNotEmpty) entry.tag.trim(),
+    };
+    for (final entry in base.routeRuleSets) {
+      final tag = entry.tag.trim();
+      if (tag.isEmpty ||
+          entry.id.startsWith('import-rule-set-') ||
+          !importedTags.add(tag)) {
+        continue;
+      }
+      routeRuleSets = [...routeRuleSets, entry];
+    }
+  }
+
   settings = settings.copyWith(
     routeFinal: routeFinal,
     routeAutoDetectInterface: autoDetect,
@@ -366,6 +386,12 @@ AppSettings resetDnsRouteTagsToGenerated(AppSettings settings) {
     for (final server in settings.customDnsServers)
       if (server.tag.trim().isNotEmpty) server.tag.trim(),
   };
+  // 启用中的自定义策略组会被注入精简配置，引用它们的路由规则 / 最终出口
+  // / 拨号 detour 在切回生成类配置后仍然真实存在，不能一并复位。
+  final customGroupTags = <String>{
+    for (final group in settings.customStrategyGroups)
+      if (group.enabled && group.tag.trim().isNotEmpty) group.tag.trim(),
+  };
   final safeDnsTags = <String>{
     AppSettings.defaultDnsDirectServerTag,
     AppSettings.defaultDnsRemoteServerTag,
@@ -414,11 +440,13 @@ AppSettings resetDnsRouteTagsToGenerated(AppSettings settings) {
             : tag;
     if (mapped == AppSettings.defaultRouteProxyOutboundTag) return mapped;
     if (mapped == logicalDirectTag) return mapped;
+    if (customGroupTags.contains(mapped)) return mapped;
     return '';
   }
 
   String mapRouteOutbound(String tag) {
     if (tag == oldDirect || tag == logicalDirectTag) return logicalDirectTag;
+    if (customGroupTags.contains(tag)) return tag;
     return logicalProxyTag;
   }
 
@@ -453,7 +481,9 @@ AppSettings resetDnsRouteTagsToGenerated(AppSettings settings) {
   final routeFinal = settings.routeFinal == oldDirect ||
           settings.routeFinal == logicalDirectTag
       ? logicalDirectTag
-      : logicalProxyTag;
+      : customGroupTags.contains(settings.routeFinal)
+          ? settings.routeFinal
+          : logicalProxyTag;
   final defaultDomainResolver =
       safeResolver(settings.routeDefaultDomainResolver);
 

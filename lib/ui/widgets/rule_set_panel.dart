@@ -133,6 +133,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
     final mc = context.mc;
     final statuses = widget.controller.ruleSetStatuses;
     final downloading = widget.controller.downloadingRuleSetTags;
+    final writeError = widget.controller.storage.lastWriteError;
     return _SectionCard(
       title: '规则集状态',
       children: [
@@ -141,6 +142,37 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
           '已缓存的文件会以 local 规则集注入运行配置，启动与热重载不再联网下载。',
           style: TextStyle(fontSize: 10.5, height: 1.5, color: mc.inkMuted),
         ),
+        if (writeError != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            key: const ValueKey('rule-set-write-warning'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: mc.warningSoft,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: mc.warning.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 15, color: mc.warning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '本地写入失败：$writeError。规则集缓存可能无法保存，'
+                    '请检查数据目录权限或安全软件拦截。',
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.45,
+                      color: mc.warning,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 10),
         Wrap(
           spacing: 8,
@@ -663,16 +695,14 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
 
   /// 按当前规则集中心模板展开某个 tag 的下载地址。
   ///
-  /// `category-ads-all` 这类预设的 tag 本身不带 `geosite-` 前缀，直接用
-  /// 模板会拼出 404 地址，这里补上前缀再交给模板渲染。
+  /// `category-ads-all` → `geosite-category-ads-all` 的归一化由
+  /// `renderRuleSetUrlTemplate` 统一处理，这里不再维护第二份特判。
   String _renderHubUrl(String tag, RouteRuleSetFormat format) {
     final template = _settings.ruleSetHubTemplate.trim();
     if (template.isEmpty) return '';
-    final renderTag =
-        tag == 'category-ads-all' ? 'geosite-category-ads-all' : tag;
     return renderRuleSetUrlTemplate(
       template,
-      tag: renderTag,
+      tag: tag,
       format: format,
     );
   }
@@ -1058,9 +1088,10 @@ class _RuleSetStatusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final tone = _stateTone(mc);
+    final source = status.sourceUrl.trim();
     final detail = status.localPath.trim().isNotEmpty
         ? status.localPath.trim()
-        : status.sourceUrl.trim();
+        : source;
     final meta = _metaText();
     final cached = status.localPath.trim().isNotEmpty;
     return MeridianCard(
@@ -1137,10 +1168,26 @@ class _RuleSetStatusCard extends StatelessWidget {
                         color: mc.inkSecondary,
                       ),
                     ),
+                    // 已缓存时上面显示的是本地路径，来源 URL 单独一行，
+                    // 让用户能核对这份缓存到底来自哪个源。
+                    if (cached && source.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '来源 $source',
+                        key: ValueKey('rule-set-source-${status.tag}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: MeridianTheme.mono(
+                          size: 10.5,
+                          color: mc.inkMuted,
+                        ),
+                      ),
+                    ],
                     if (meta.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
                         meta,
+                        key: ValueKey('rule-set-meta-${status.tag}'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),

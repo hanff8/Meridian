@@ -90,6 +90,15 @@ void main() {
         ),
         isEmpty,
       );
+      expect(
+        renderRuleSetUrlTemplate(
+          template,
+          tag: 'category-ads-all',
+          format: RouteRuleSetFormat.binary,
+        ),
+        'https://raw.example/sing-geosite/rule-set/'
+        'geosite-category-ads-all.srs',
+      );
     });
 
     test('预设可从规则集中心模板生成 URL，空模板回退预设地址', () {
@@ -289,6 +298,36 @@ void main() {
       final custom = statuses.firstWhere((s) => s.tag == 'geosite-cn');
       expect(custom.origin, RuleSetOrigin.preset);
       expect(custom.state, RuleSetDownloadState.notCached);
+    });
+
+    test('磁盘孤儿缓存从 meta 回填来源与更新时间', () async {
+      final dir = _tempDir('orphan');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final bytes = _srsBytes();
+      File('${dir.path}/orphan.srs').writeAsBytesSync(bytes);
+      final updatedAt = DateTime.utc(2026, 2, 3, 4, 5, 6);
+      File('${dir.path}/orphan.meta.json').writeAsStringSync(
+        jsonEncode({
+          'tag': 'orphan',
+          'sourceUrl': 'https://source.example/orphan.srs',
+          'format': 'binary',
+          'updatedAt': updatedAt.toIso8601String(),
+          'sizeBytes': bytes.length,
+        }),
+      );
+
+      final service = RuleSetService(fetcher: _fakeFetcher([]));
+      final statuses = await service.inspectRuleSets(
+        rulesetsDir: dir.path,
+        settings: const AppSettings(),
+      );
+      final status = statuses.single;
+      expect(status.tag, 'orphan');
+      expect(status.state, RuleSetDownloadState.cached);
+      expect(status.inActiveConfig, isFalse);
+      expect(status.sourceUrl, 'https://source.example/orphan.srs');
+      expect(status.updatedAt, updatedAt);
+      expect(status.sizeBytes, bytes.length);
     });
   });
 
@@ -503,6 +542,137 @@ void main() {
       expect(engine.running, isTrue);
       expect(controller.isConnected, isTrue);
       expect(controller.errorBanner, contains('已回滚'));
+    });
+
+    test('重启后保留已下载规则集的缓存状态与本地路径（精简配置）', () async {
+      final base = _tempDir('restart_min');
+      addTearDown(() => base.deleteSync(recursive: true));
+      final storage = StorageService(overrideBaseDir: base.path);
+      await storage.saveSettings(const AppSettings(
+        ruleSetHubTemplate: 'https://good.example/{tag}.{ext}',
+        routeRuleSets: [
+          RouteRuleSetEntry(
+            id: 'rs',
+            tag: 'geosite-cn',
+            url: 'https://timeout.example/geosite-cn.srs',
+          ),
+        ],
+      ));
+      await storage.saveProfiles([
+        ProfileEntry(
+          id: 'p',
+          name: 'p',
+          kind: ProfileKind.builtIn,
+          updatedAt: DateTime(2026, 1, 1),
+        ),
+      ]);
+      await storage.saveActiveProfileId('p');
+
+      final first = AppController(
+        storage: storage,
+        ruleSetService: RuleSetService(
+          fetcher: _fakeFetcher([], bodies: {'good.example': _srsBytes()}),
+        ),
+      );
+      await first.initialize();
+      expect(await first.downloadRuleSet('geosite-cn'), isNull);
+      expect(
+        first.ruleSetStatuses.single.state,
+        RuleSetDownloadState.cached,
+      );
+      first.dispose();
+
+      final second = AppController(
+        storage: StorageService(overrideBaseDir: base.path),
+        ruleSetService: RuleSetService(fetcher: _fakeFetcher([])),
+      );
+      addTearDown(second.dispose);
+      await second.initialize();
+      final status = second.ruleSetStatuses.single;
+      expect(status.state, RuleSetDownloadState.cached);
+      expect(status.sourceUrl, contains('good.example'));
+      expect(status.updatedAt, isNotNull);
+      expect(
+        second.buildActiveConfigJson(),
+        contains('"type": "local"'),
+      );
+      final restartedConfig =
+          jsonDecode(second.buildActiveConfigJson()) as Map<String, dynamic>;
+      final restartedRuleSets =
+          ((restartedConfig['route'] as Map<String, dynamic>)['rule_set']
+                  as List<dynamic>)
+              .cast<Map<String, dynamic>>();
+      expect(restartedRuleSets.single['path'], status.localPath);
+    });
+
+    test('重启后保留已下载规则集（原生 JSON 配置）', () async {
+      final base = _tempDir('restart_raw');
+      addTearDown(() => base.deleteSync(recursive: true));
+      final storage = StorageService(overrideBaseDir: base.path);
+      await storage.saveSettings(const AppSettings(
+        ruleSetHubTemplate: 'https://good.example/{tag}.{ext}',
+        routeRuleSets: [
+          RouteRuleSetEntry(
+            id: 'rs',
+            tag: 'geosite-cn',
+            url: 'https://timeout.example/geosite-cn.srs',
+          ),
+        ],
+      ));
+      await storage.saveProfiles([
+        ProfileEntry(
+          id: 'raw',
+          name: 'raw',
+          kind: ProfileKind.localConfig,
+          updatedAt: DateTime(2026, 1, 1),
+          rawSingBoxJson: jsonEncode({
+            'outbounds': [
+              {'type': 'direct', 'tag': 'direct'},
+              {
+                'type': 'vless',
+                'tag': '节点A',
+                'server': 'a.example.net',
+                'server_port': 443,
+                'uuid': '11111111-1111-1111-1111-111111111111',
+              },
+            ],
+            'dns': {
+              'servers': [
+                {'type': 'local', 'tag': 'dns-local'},
+              ],
+              'final': 'dns-local',
+            },
+            'route': {
+              'rules': <dynamic>[],
+              'final': 'direct',
+            },
+          }),
+        ),
+      ]);
+      await storage.saveActiveProfileId('raw');
+
+      final first = AppController(
+        storage: storage,
+        ruleSetService: RuleSetService(
+          fetcher: _fakeFetcher([], bodies: {'good.example': _srsBytes()}),
+        ),
+      );
+      await first.initialize();
+      expect(await first.downloadRuleSet('geosite-cn'), isNull);
+      first.dispose();
+
+      final second = AppController(
+        storage: StorageService(overrideBaseDir: base.path),
+        ruleSetService: RuleSetService(fetcher: _fakeFetcher([])),
+      );
+      addTearDown(second.dispose);
+      await second.initialize();
+      final status = second.ruleSetStatuses.single;
+      expect(status.state, RuleSetDownloadState.cached);
+      expect(status.sourceUrl, contains('good.example'));
+      final config = second.buildActiveConfigJson();
+      expect(config, contains('"type": "local"'));
+      expect(config, contains(status.localPath.replaceAll('\\', '\\\\')));
     });
   });
 }

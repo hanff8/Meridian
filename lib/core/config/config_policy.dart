@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import '../models/app_settings.dart';
 import '../models/dns_route_options.dart';
+import '../models/profile_entry.dart';
+import '../models/strategy_group_config.dart';
 import 'dns_route_builder.dart';
 import 'rule_set_catalog.dart';
 
@@ -146,6 +148,226 @@ String effectiveRouteFinal(AppSettings settings) =>
 /// 名字；导入配置的出站 tag 不受 App 控制，需要经
 /// [resolveProfileProxyOutbound] 映射到真实出站。
 const String logicalProxyTag = 'proxy';
+
+/// 不允许被自定义策略组占用的 outbound tag。
+///
+/// 这些 tag 由 sing-box 或 App 的固定配置使用，重名会让路由规则指向错误
+/// 的对象；`GLOBAL` 还是 Clash API 自动注入的组。
+const Set<String> kReservedStrategyGroupTags = {
+  'GLOBAL',
+  'direct',
+  'block',
+  'dns-out',
+};
+
+const Set<String> _nonNodeOutboundTypes = {
+  'selector',
+  'urltest',
+  'direct',
+  'block',
+  'dns',
+};
+
+/// 把用户自定义策略组注入 `root['outbounds']`。
+///
+/// 只做能保证内核接受的转换：
+///   * 成员必须是配置里真实存在的 outbound；urltest 进一步限制为真实节点；
+///   * 关键词只用来补充成员，不写进运行时配置；
+///   * 重名、空成员与循环引用直接跳过，由保存前校验给出错误；
+///   * 组按依赖拓扑排序，selector 可以引用另一个自定义 urltest / selector。
+///
+/// 生成配置、原生 JSON 与订阅模板都会经过这里，保证「策略组」页展示的组
+/// 与内核实际加载的 outbounds 一致。
+void injectCustomStrategyGroups(
+  Map<String, dynamic> root,
+  AppSettings settings, {
+  ProfileEntry? profile,
+}) {
+  final rawOutbounds = root['outbounds'];
+  final outbounds = <Map<String, dynamic>>[
+    if (rawOutbounds is List)
+      for (final item in rawOutbounds)
+        if (item is Map) Map<String, dynamic>.from(item),
+  ];
+
+  final declaredTypes = <String, String>{};
+  for (final outbound in outbounds) {
+    final tag = outbound['tag'];
+    final type = outbound['type'];
+    if (tag is String && tag.isNotEmpty && type is String) {
+      declaredTypes[tag] = type;
+    }
+  }
+
+  bool isRealNode(String tag) {
+    final type = declaredTypes[tag];
+    return type != null && !_nonNodeOutboundTypes.contains(type);
+  }
+
+  final customByTag = <String, CustomStrategyGroup>{};
+  for (final group in settings.customStrategyGroups) {
+    final tag = group.tag.trim();
+    if (!group.enabled ||
+        tag.isEmpty ||
+        kReservedStrategyGroupTags.contains(tag) ||
+        declaredTypes.containsKey(tag) ||
+        customByTag.containsKey(tag)) {
+      continue;
+    }
+    customByTag[tag] = group;
+  }
+
+  // 依赖拓扑排序：被引用的自定义组先输出。循环引用在这里只是跳过尚未
+  // 输出的成员，保存前的 findOutboundGraphIssues 会把它变成明确错误。
+  final ordered = <String>[];
+  final state = <String, int>{};
+  void visit(String tag) {
+    final current = state[tag] ?? 0;
+    if (current == 2) return;
+    if (current == 1) return;
+    state[tag] = 1;
+    final group = customByTag[tag];
+    if (group != null) {
+      for (final member in group.members) {
+        final trimmed = member.trim();
+        if (customByTag.containsKey(trimmed)) visit(trimmed);
+      }
+    }
+    state[tag] = 2;
+    ordered.add(tag);
+  }
+
+  for (final tag in customByTag.keys) {
+    visit(tag);
+  }
+
+  var directDeclared = declaredTypes.containsKey(logicalDirectTag);
+  void ensureDirect() {
+    if (directDeclared) return;
+    outbounds.add(<String, dynamic>{
+      'type': 'direct',
+      'tag': logicalDirectTag,
+    });
+    declaredTypes[logicalDirectTag] = 'direct';
+    directDeclared = true;
+  }
+
+  for (final tag in ordered) {
+    final group = customByTag[tag];
+    if (group == null) continue;
+
+    final members = <String>[];
+    void addMember(String raw) {
+      final member = raw.trim();
+      if (member.isEmpty || members.contains(member)) return;
+      if (member == logicalDirectTag) {
+        ensureDirect();
+        members.add(member);
+        return;
+      }
+      // 自定义组按拓扑序输出，但循环引用时会先处理引用方。此时被引用的
+      // 自定义组还没写进 declaredTypes，允许前向引用，最后统一清理真正
+      // 没有输出的组，避免悬空 tag。
+      if (!declaredTypes.containsKey(member) &&
+          !customByTag.containsKey(member)) {
+        return;
+      }
+      if (group.type == StrategyGroupType.urltest && !isRealNode(member)) {
+        return;
+      }
+      if (group.type == StrategyGroupType.selector) {
+        final type = declaredTypes[member];
+        if (type == 'block' || type == 'dns') return;
+      }
+      members.add(member);
+    }
+
+    for (final member in group.members) {
+      addMember(member);
+    }
+    final keywords = group.filterKeywords
+        .map((item) => item.trim().toLowerCase())
+        .where((item) => item.isNotEmpty)
+        .toList(growable: false);
+    if (keywords.isNotEmpty) {
+      for (final entry in declaredTypes.entries) {
+        if (!isRealNode(entry.key)) continue;
+        final lower = entry.key.toLowerCase();
+        if (keywords.any(lower.contains)) addMember(entry.key);
+      }
+    }
+    if (members.isEmpty) continue;
+
+    final outbound = <String, dynamic>{
+      'type': group.type.id,
+      'tag': tag,
+      'outbounds': members,
+    };
+    if (group.type == StrategyGroupType.selector) {
+      final saved = profile?.selectedOutboundForGroup(tag);
+      final wantedDefault = group.defaultMember.trim();
+      final defaultMember = saved != null && members.contains(saved)
+          ? saved
+          : (members.contains(wantedDefault) ? wantedDefault : members.first);
+      outbound['default'] = defaultMember;
+      outbound['interrupt_exist_connections'] =
+          group.interruptExistConnections;
+    } else {
+      outbound['url'] =
+          group.url.trim().isEmpty ? settings.latencyTestUrl : group.url.trim();
+      outbound['interval'] =
+          group.interval.trim().isEmpty ? '3m' : group.interval.trim();
+      outbound['tolerance'] = group.tolerance < 0 ? 50 : group.tolerance;
+    }
+
+    outbounds.add(outbound);
+    declaredTypes[tag] = group.type.id;
+  }
+
+  // 成员全无效的自定义组会被跳过；如果别的组已经引用了它，这里必须一并
+  // 移除引用，否则内核 start 会报 outbound not found。
+  var pruned = true;
+  while (pruned) {
+    pruned = false;
+    final emitted = <String>{
+      for (final outbound in outbounds)
+        if (outbound['tag'] is String) outbound['tag'] as String,
+    };
+    for (var index = outbounds.length - 1; index >= 0; index--) {
+      final outbound = outbounds[index];
+      final outboundTag = outbound['tag'];
+      if (outboundTag is! String || !customByTag.containsKey(outboundTag)) {
+        continue;
+      }
+      final rawMembers = outbound['outbounds'];
+      if (rawMembers is! List) continue;
+      final members = <String>[
+        for (final member in rawMembers)
+          if (member is String &&
+              (!customByTag.containsKey(member) || emitted.contains(member)))
+            member,
+      ];
+      if (members.length == rawMembers.length) continue;
+      pruned = true;
+      if (members.isEmpty) {
+        outbounds.removeAt(index);
+        declaredTypes.remove(outboundTag);
+        continue;
+      }
+      final patched = Map<String, dynamic>.from(outbound)
+        ..['outbounds'] = members;
+      if (patched['type'] == 'selector') {
+        final currentDefault = patched['default'];
+        if (currentDefault is! String || !members.contains(currentDefault)) {
+          patched['default'] = members.first;
+        }
+      }
+      outbounds[index] = patched;
+    }
+  }
+
+  root['outbounds'] = outbounds;
+}
 
 /// 不能作为代理目标的出站类型：不转发流量，给它当 detour 会让 DNS 直接失效。
 const Set<String> _nonProxyTypes = {'direct', 'block', 'dns'};
@@ -744,6 +966,7 @@ Map<String, dynamic> applySettingsOverlay(
   Map<String, dynamic> input,
   AppSettings settings, {
   ConfigOrigin origin = ConfigOrigin.generated,
+  ProfileEntry? profile,
   Map<String, String> localRuleSetPaths = const <String, String>{},
   bool skipUncachedRemoteRuleSets = false,
 }) {
@@ -773,6 +996,10 @@ Map<String, dynamic> applySettingsOverlay(
   clashApi.addAll(clashApiSettings(settings));
   experimental['clash_api'] = clashApi;
   root['experimental'] = experimental;
+
+  // 自定义策略组必须在 DNS / 路由覆盖之前注入：后面的规则存在性检查与
+  // route.final 校准都要看到这些新 outbound。
+  injectCustomStrategyGroups(root, settings, profile: profile);
 
   final overrideDns =
       settings.overrideProfileDns && origin != ConfigOrigin.generated;

@@ -29,6 +29,10 @@ func validateElevation() error {
 	return nil
 }
 
+// adjustControlFileOwner 在 Windows 上是 no-op：控制文件本来就由提权进程
+// 创建在用户可访问的运行时目录，ACL 继承自父目录，不需要 chown。
+func adjustControlFileOwner(string) error { return nil }
+
 // isElevated 读取当前进程令牌的 TokenElevation 标志。
 func isElevated() (bool, error) {
 	process, err := syscall.GetCurrentProcess()

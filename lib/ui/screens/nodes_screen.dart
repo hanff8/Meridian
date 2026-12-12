@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/config/node_badge.dart';
 import '../../core/models/proxy_node.dart';
+import '../../core/models/strategy_group_config.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/strategy_group_editor_dialog.dart';
 
 enum _NodeSortMode {
   original('默认顺序'),
@@ -141,6 +143,92 @@ class _NodesScreenState extends State<NodesScreen> {
     });
   }
 
+  Future<void> _openCreateGroup() async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => StrategyGroupEditorDialog(controller: widget.controller),
+    );
+    if (saved == true && mounted) _snack('策略组已保存');
+  }
+
+  Future<void> _openEditGroup(CustomStrategyGroup group) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => StrategyGroupEditorDialog(
+        controller: widget.controller,
+        initial: group,
+      ),
+    );
+    if (saved == true && mounted) _snack('策略组「${group.tag}」已更新');
+  }
+
+  /// 删除前把仍指向该组的引用列出来。删除后这些引用会被后端复位到
+  /// 默认代理出站，用户需要知道哪些规则 / 策略组会因此改变行为。
+  List<String> _groupReferences(String tag) {
+    final ctrl = widget.controller;
+    final refs = <String>[];
+    for (final group in ctrl.displayGroups) {
+      if (group.name == tag) continue;
+      if (group.all.contains(tag)) refs.add('策略组「${group.name}」');
+    }
+    final settings = ctrl.settings;
+    final ruleHits = settings.routeRules
+        .where((rule) => rule.outbound?.trim() == tag)
+        .length;
+    if (ruleHits > 0) refs.add('$ruleHits 条路由规则');
+    if (settings.routeFinal.trim() == tag) refs.add('路由兜底');
+    return refs;
+  }
+
+  Future<void> _confirmDeleteGroup(CustomStrategyGroup group) async {
+    final refs = _groupReferences(group.tag);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除策略组'),
+        content: Text(
+          refs.isEmpty
+              ? '确定删除策略组「${group.tag}」？'
+              : '策略组「${group.tag}」仍被 ${refs.join('、')} 引用，'
+                    '删除后这些引用会回退到默认代理出站。确定继续？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const ValueKey('delete-strategy-group-confirm'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final result = await widget.controller.deleteCustomStrategyGroup(group.id);
+    if (!mounted) return;
+    if (!result.ok) {
+      _snack(result.error ?? '删除策略组失败');
+      return;
+    }
+    _snack('策略组「${group.tag}」已删除');
+  }
+
+  void _snack(String message) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
@@ -235,6 +323,26 @@ class _NodesScreenState extends State<NodesScreen> {
                                       group: entry.group,
                                       members: entry.members,
                                       groupNames: groupNames,
+                                      customGroup:
+                                          ctrl.findCustomStrategyGroupByTag(
+                                            entry.group.name,
+                                          ),
+                                      onEdit: () {
+                                        final group =
+                                            ctrl.findCustomStrategyGroupByTag(
+                                              entry.group.name,
+                                            );
+                                        if (group != null) _openEditGroup(group);
+                                      },
+                                      onDelete: () {
+                                        final group =
+                                            ctrl.findCustomStrategyGroupByTag(
+                                              entry.group.name,
+                                            );
+                                        if (group != null) {
+                                          _confirmDeleteGroup(group);
+                                        }
+                                      },
                                       expanded:
                                           query.isNotEmpty ||
                                           _expandedGroups.contains(
@@ -312,6 +420,20 @@ class _NodesScreenState extends State<NodesScreen> {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            FilledButton.icon(
+              key: const ValueKey('add-strategy-group'),
+              onPressed: _openCreateGroup,
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text(
+                '新增策略组',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+            ),
             _LatencyTestButton(
               key: const ValueKey('latency-test-all'),
               icon: Icons.speed_rounded,
@@ -563,6 +685,41 @@ class _LatencyTestButton extends StatelessWidget {
   }
 }
 
+/// 策略组卡片头部的轻量图标按钮（编辑 / 删除）。
+///
+/// 默认 IconButton 的 48px 点击区会把窄卡片头部撑爆，这里收缩到 28px，
+/// 仅图标本身可点；窄屏会改用 [_GroupCard] 里的弹出菜单。
+class _CardActionIcon extends StatelessWidget {
+  const _CardActionIcon({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final Color color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      icon: Icon(icon, size: 15),
+      color: color,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(28, 28),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+  }
+}
+
 /// 策略组折叠标题栏里的当前出口延迟徽章。
 class _GroupLatencyBadge extends StatelessWidget {
   const _GroupLatencyBadge({
@@ -670,6 +827,9 @@ class _GroupCard extends StatefulWidget {
     required this.groupNames,
     required this.expanded,
     required this.onToggle,
+    this.customGroup,
+    this.onEdit,
+    this.onDelete,
   });
 
   final AppController controller;
@@ -678,6 +838,12 @@ class _GroupCard extends StatefulWidget {
   final Set<String> groupNames;
   final bool expanded;
   final VoidCallback onToggle;
+
+  /// 非空表示这是用户在 App 内创建的策略组，卡片显示「自定义」徽章
+  /// 与编辑 / 删除入口；订阅自带的组只读。
+  final CustomStrategyGroup? customGroup;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   State<_GroupCard> createState() => _GroupCardState();
@@ -728,6 +894,7 @@ class _GroupCardState extends State<_GroupCard> {
 
   Widget _buildHeader(MeridianColors mc, ProxyGroup group) {
     final isSelector = group.isSelectable;
+    final custom = widget.customGroup;
 
     return Material(
       type: MaterialType.transparency,
@@ -737,108 +904,180 @@ class _GroupCardState extends State<_GroupCard> {
         onTap: widget.onToggle,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: mc.accentSoft,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: mc.accent.withValues(alpha: 0.22)),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  isSelector ? Icons.alt_route_rounded : Icons.speed_rounded,
-                  size: 19,
-                  color: mc.accent,
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      group.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: mc.inkPrimary,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // 360×800 下卡片只有 ~316px，两个操作图标 + 类型胶囊会把
+              // 名称与当前出口压到溢出。窄卡片收起类型胶囊，把编辑 / 删除
+              // 收进菜单，保证「自定义」徽章与当前出口始终可见。
+              final compact = constraints.maxWidth < 320;
+              return Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: mc.accentSoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: mc.accent.withValues(alpha: 0.22),
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    // 折叠态也直接给出「当前选中节点 + 延迟徽章」，
-                    // 移动端无需展开即可确认当前出口与连通性。
-                    Row(
+                    alignment: Alignment.center,
+                    child: Icon(
+                      isSelector
+                          ? Icons.alt_route_rounded
+                          : Icons.speed_rounded,
+                      size: 19,
+                      color: mc.accent,
+                    ),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Flexible(
-                          child: Text(
-                            group.now,
-                            key: ValueKey('group-now-${group.name}'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: MeridianTheme.mono(
-                              size: 11.5,
-                              color: mc.inkSecondary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        ListenableBuilder(
-                          listenable: widget.controller.nodeLatency,
-                          builder: (context, _) {
-                            final delay = widget.controller.latencyForTag(
-                              group.now,
-                            );
-                            return _GroupLatencyBadge(
-                              key: ValueKey('group-latency-${group.name}'),
-                              delay: delay,
-                              testing: widget.controller.isTestingTag(
-                                group.now,
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                group.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: mc.inkPrimary,
+                                ),
                               ),
-                            );
-                          },
+                            ),
+                            if (custom != null) ...[
+                              const SizedBox(width: 6),
+                              MeridianPill(
+                                key: ValueKey('custom-badge-${group.name}'),
+                                text: '自定义',
+                                fg: mc.accent,
+                                bg: mc.accentSoft,
+                                borderColor: mc.accent.withValues(alpha: 0.3),
+                                mono: false,
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        // 折叠态也直接给出「当前选中节点 + 延迟徽章」，
+                        // 移动端无需展开即可确认当前出口与连通性。
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                group.now,
+                                key: ValueKey('group-now-${group.name}'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: MeridianTheme.mono(
+                                  size: 11.5,
+                                  color: mc.inkSecondary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            ListenableBuilder(
+                              listenable: widget.controller.nodeLatency,
+                              builder: (context, _) {
+                                final delay = widget.controller.latencyForTag(
+                                  group.now,
+                                );
+                                return _GroupLatencyBadge(
+                                  key: ValueKey(
+                                    'group-latency-${group.name}',
+                                  ),
+                                  delay: delay,
+                                  testing: widget.controller.isTestingTag(
+                                    group.now,
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 7,
-                  vertical: 2.5,
-                ),
-                decoration: BoxDecoration(
-                  color: mc.surfaceRecessed,
-                  borderRadius: BorderRadius.circular(7),
-                  border: Border.all(color: mc.borderSubtle),
-                ),
-                child: Text(
-                  group.type,
-                  style: MeridianTheme.mono(
-                    size: 10.5,
-                    weight: FontWeight.w600,
-                    color: mc.inkSecondary,
                   ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              AnimatedRotation(
-                turns: widget.expanded ? 0.5 : 0,
-                duration: const Duration(milliseconds: 160),
-                child: Icon(
-                  Icons.expand_more_rounded,
-                  size: 20,
-                  color: mc.inkMuted,
-                ),
-              ),
-            ],
+                  if (custom != null && compact)
+                    PopupMenuButton<String>(
+                      key: ValueKey('custom-group-menu-${group.name}'),
+                      tooltip: '策略组操作',
+                      padding: EdgeInsets.zero,
+                      iconSize: 18,
+                      onSelected: (value) {
+                        if (value == 'edit') widget.onEdit?.call();
+                        if (value == 'delete') widget.onDelete?.call();
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          key: ValueKey('edit-group-${group.name}'),
+                          value: 'edit',
+                          child: const Text('编辑策略组'),
+                        ),
+                        PopupMenuItem(
+                          key: ValueKey('delete-group-${group.name}'),
+                          value: 'delete',
+                          child: const Text('删除策略组'),
+                        ),
+                      ],
+                    )
+                  else if (custom != null) ...[
+                    _CardActionIcon(
+                      key: ValueKey('edit-group-${group.name}'),
+                      icon: Icons.edit_outlined,
+                      tooltip: '编辑策略组',
+                      color: mc.inkSecondary,
+                      onTap: widget.onEdit,
+                    ),
+                    const SizedBox(width: 2),
+                    _CardActionIcon(
+                      key: ValueKey('delete-group-${group.name}'),
+                      icon: Icons.delete_outline_rounded,
+                      tooltip: '删除策略组',
+                      color: mc.danger,
+                      onTap: widget.onDelete,
+                    ),
+                  ],
+                  SizedBox(width: compact ? 2 : 8),
+                  if (!compact)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: mc.surfaceRecessed,
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(color: mc.borderSubtle),
+                      ),
+                      child: Text(
+                        group.type,
+                        style: MeridianTheme.mono(
+                          size: 10.5,
+                          weight: FontWeight.w600,
+                          color: mc.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(width: 4),
+                  AnimatedRotation(
+                    turns: widget.expanded ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 160),
+                    child: Icon(
+                      Icons.expand_more_rounded,
+                      size: 20,
+                      color: mc.inkMuted,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
