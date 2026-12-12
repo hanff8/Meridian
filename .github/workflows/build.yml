@@ -75,7 +75,8 @@ jobs:
             "platforms;android-35" \
             "build-tools;36.0.0" \
             "build-tools;35.0.0" \
-            "ndk;28.2.13676358"
+            "ndk;28.2.13676358" \
+            "cmake;3.22.1"
 
       - uses: actions/setup-go@v5
         with:
@@ -105,6 +106,9 @@ jobs:
 
       - name: Build sing-box AAR
         run: bash scripts/build_core.sh android all
+
+      - name: Fetch embedded Sub-Store Node.js runtime & assets
+        run: bash scripts/fetch_android_substore_runtime.sh --all
 
       - name: Build split-per-ABI APKs
         run: flutter build apk --release --split-per-abi

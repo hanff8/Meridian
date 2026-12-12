@@ -1116,8 +1116,8 @@ class AppController extends ChangeNotifier {
     // Sub-Store 默认懒加载：应用启动不拉起服务，只有用户显式开启「应用启动
     // 时自动启动」才在初始化末尾异步启动；其余情况由 SubStoreScreen 的
     // 「启动服务」按钮按需拉起，避免常驻 Node 进程占用端口与内存。
-    // 移动端没有 Sub-Store 运行时，不尝试启动。
-    if (_settings.substoreAutoStart && !AppSettings.isMobileHost) {
+    if (_settings.substoreAutoStart &&
+        (!AppSettings.isMobileHost || Platform.isAndroid)) {
       unawaited(_startSubstoreFromAutoStart());
     }
 

@@ -44,6 +44,16 @@
                 android:value="vpn" />
         </service>
 
+        <service
+            android:name=".SubStoreBackendService"
+            android:exported="false"
+            android:process=":substore"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="substore" />
+        </service>
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

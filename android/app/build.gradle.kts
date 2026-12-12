@@ -28,6 +28,29 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        if (file("libnode/include/node/node.h").exists()) {
+            externalNativeBuild {
+                cmake {
+                    // libnode.so 依赖 libc++_shared.so，必须使用 c++_shared 以便 AGP 自动随包打入。
+                    arguments("-DANDROID_STL=c++_shared")
+                }
+            }
+        }
+    }
+
+    if (file("libnode/include/node/node.h").exists()) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = "3.22.1"
+            }
+        }
+        sourceSets {
+            getByName("main") {
+                jniLibs.srcDir("libnode/bin")
+            }
+        }
     }
 
     buildTypes {

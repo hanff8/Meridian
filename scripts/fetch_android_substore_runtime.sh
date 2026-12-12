@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 准备 Android 端内嵌 Sub-Store 完整后端所需的运行时与资源：
+#   1. 下载并缓存 nodejs-mobile (libnode.so + include/node) 到 android/app/libnode/
+#   2. 从 tool/substore/ 同步 substore.js、前端静态文件（跳过 .gz 重复压缩包）
+#      和 Node 18 兼容引导脚本 android_entry.js 到 android/app/src/main/assets/substore/
+#
+# 这些生成物均已加入 .gitignore，不会污染仓库；本脚本幂等，资源已就绪时秒级跳过。
+#
+# 用法：
+#   bash scripts/fetch_android_substore_runtime.sh           # 准备全架构 (arm64-v8a / armeabi-v7a / x86_64)
+#   bash scripts/fetch_android_substore_runtime.sh --arm64   # 仅提取 arm64-v8a（本机调试更快）
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DEV_ENV="${MERDIAN_DEV_ENV:-/e/MyDevEnv}"
+NODEJS_MOBILE_VERSION="${NODEJS_MOBILE_VERSION:-v18.20.4}"
+NODEJS_MOBILE_URL="https://github.com/nodejs-mobile/nodejs-mobile/releases/download/${NODEJS_MOBILE_VERSION}/nodejs-mobile-${NODEJS_MOBILE_VERSION}-android.zip"
+
+ABI_MODE="all"
+for arg in "$@"; do
+  case "$arg" in
+    --arm64|arm64|arm64-v8a) ABI_MODE="arm64" ;;
+    --all|all) ABI_MODE="all" ;;
+    *) echo "未知参数: $arg" >&2; exit 1 ;;
+  esac
+done
+
+if [[ -d "${DEV_ENV}" ]]; then
+  CACHE_DIR="${SUBSTORE_RUNTIME_CACHE_DIR:-${DEV_ENV}/cache}"
+else
+  CACHE_DIR="${SUBSTORE_RUNTIME_CACHE_DIR:-${TMPDIR:-/tmp}/meridian-cache}"
+fi
+mkdir -p "${CACHE_DIR}"
+
+ZIP_PATH="${CACHE_DIR}/nodejs-mobile-${NODEJS_MOBILE_VERSION}-android.zip"
+LIBNODE_DIR="${ROOT_DIR}/android/app/libnode"
+ASSETS_DIR="${ROOT_DIR}/android/app/src/main/assets/substore"
+SUBSTORE_SRC="${ROOT_DIR}/tool/substore"
+
+[[ -f "${SUBSTORE_SRC}/substore.js" ]] || {
+  echo "缺少 ${SUBSTORE_SRC}/substore.js" >&2
+  exit 1
+}
+[[ -f "${SUBSTORE_SRC}/frontend/index.html" ]] || {
+  echo "缺少 ${SUBSTORE_SRC}/frontend/index.html" >&2
+  exit 1
+}
+
+if [[ "${ABI_MODE}" == "arm64" ]]; then
+  WANT_ABIS=("arm64-v8a")
+else
+  WANT_ABIS=("arm64-v8a" "armeabi-v7a" "x86_64")
+fi
+
+# 1. 下载 nodejs-mobile Android 预编译包（已缓存则跳过）
+if [[ ! -s "${ZIP_PATH}" ]]; then
+  echo "==> 下载 nodejs-mobile ${NODEJS_MOBILE_VERSION} (Android)..."
+  TMP_ZIP="${ZIP_PATH}.tmp"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 --retry-delay 2 -o "${TMP_ZIP}" "${NODEJS_MOBILE_URL}"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c "import urllib.request, sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" "${NODEJS_MOBILE_URL}" "${TMP_ZIP}"
+  elif command -v python >/dev/null 2>&1; then
+    python -c "import urllib.request, sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" "${NODEJS_MOBILE_URL}" "${TMP_ZIP}"
+  else
+    echo "需要 curl 或 python 以下载 ${NODEJS_MOBILE_URL}" >&2
+    exit 1
+  fi
+  mv -f "${TMP_ZIP}" "${ZIP_PATH}"
+fi
+
+# 2. 解压 libnode 头文件与所需架构的 libnode.so
+NEED_EXTRACT=0
+if [[ ! -f "${LIBNODE_DIR}/include/node/node.h" ]] || [[ "$(cat "${LIBNODE_DIR}/.version" 2>/dev/null || true)" != "${NODEJS_MOBILE_VERSION}" ]]; then
+  NEED_EXTRACT=1
+fi
+for abi in "${WANT_ABIS[@]}"; do
+  if [[ ! -f "${LIBNODE_DIR}/bin/${abi}/libnode.so" ]]; then
+    NEED_EXTRACT=1
+  fi
+done
+
+if [[ "${NEED_EXTRACT}" == "1" ]]; then
+  echo "==> 解压 nodejs-mobile ${NODEJS_MOBILE_VERSION} (${WANT_ABIS[*]}) 到 android/app/libnode/..."
+  PYTHON_BIN="$(command -v python3 || command -v python)"
+  "${PYTHON_BIN}" - "${ZIP_PATH}" "${LIBNODE_DIR}" "${NODEJS_MOBILE_VERSION}" "${WANT_ABIS[@]}" <<'PY'
+import os
+import pathlib
+import shutil
+import sys
+import zipfile
+
+zip_path = sys.argv[1]
+out_dir = pathlib.Path(sys.argv[2])
+version = sys.argv[3]
+want_abis = set(sys.argv[4:])
+
+out_dir.mkdir(parents=True, exist_ok=True)
+with zipfile.ZipFile(zip_path) as zf:
+    for info in zf.infolist():
+        if info.is_dir():
+            continue
+        name = info.filename
+        extract = False
+        if name.startswith("include/"):
+            extract = True
+        elif name.startswith("bin/"):
+            parts = name.split("/")
+            if len(parts) >= 3 and parts[1] in want_abis and name.endswith(".so"):
+                extract = True
+        if not extract:
+            continue
+        dest = out_dir / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with zf.open(info) as src, open(dest, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+
+(out_dir / ".version").write_text(version + "\n", encoding="utf-8")
+PY
+else
+  echo "==> nodejs-mobile ${NODEJS_MOBILE_VERSION} (${WANT_ABIS[*]}) 已就绪"
+fi
+
+# 3. 同步 Sub-Store 后端脚本、前端静态资源（排除 .gz 重复包）与兼容引导脚本
+BACKEND_VER="$(tr -d '\r\n' < "${SUBSTORE_SRC}/VERSION")"
+FRONTEND_VER="$(tr -d '\r\n' < "${SUBSTORE_SRC}/FRONTEND_VERSION")"
+BUNDLE_STAMP="${BACKEND_VER}+${FRONTEND_VER}+entry-v1"
+CUR_STAMP="$(cat "${ASSETS_DIR}/bundle_stamp.txt" 2>/dev/null || true)"
+
+if [[ "${CUR_STAMP}" != "${BUNDLE_STAMP}" ]] || [[ ! -f "${ASSETS_DIR}/substore.js" ]] || [[ ! -f "${ASSETS_DIR}/android_entry.js" ]] || [[ ! -f "${ASSETS_DIR}/frontend/index.html" ]]; then
+  echo "==> 同步 Sub-Store ${BACKEND_VER} + 前端 ${FRONTEND_VER} 到 android/app/src/main/assets/substore/..."
+  rm -rf "${ASSETS_DIR}"
+  mkdir -p "${ASSETS_DIR}/frontend"
+  cp "${SUBSTORE_SRC}/substore.js" "${ASSETS_DIR}/substore.js"
+  cp "${SUBSTORE_SRC}/VERSION" "${ASSETS_DIR}/VERSION"
+  cp "${SUBSTORE_SRC}/FRONTEND_VERSION" "${ASSETS_DIR}/FRONTEND_VERSION"
+
+  PYTHON_BIN="$(command -v python3 || command -v python)"
+  "${PYTHON_BIN}" - "${SUBSTORE_SRC}/frontend" "${ASSETS_DIR}/frontend" <<'PY'
+import pathlib
+import shutil
+import sys
+
+src_root = pathlib.Path(sys.argv[1])
+dst_root = pathlib.Path(sys.argv[2])
+
+count = 0
+for path in src_root.rglob("*"):
+    if not path.is_file():
+        continue
+    # APK 本身会 DEFLATE 压缩 assets，跳过预压缩 .gz 避免重复占位。
+    if path.suffix == ".gz":
+        continue
+    rel = path.relative_to(src_root)
+    target = dst_root / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, target)
+    count += 1
+print(f"synced {count} frontend files")
+PY
+
+  # Node 18.20.4 (nodejs-mobile) 兼容引导层：不改动上游 substore.js，仅补齐
+  # undici / 现代依赖在 Node 20+ 才全局暴露的 Promise.withResolvers 与 File。
+  cat > "${ASSETS_DIR}/android_entry.js" <<'JS'
+'use strict';
+
+if (typeof Promise.withResolvers !== 'function') {
+  Promise.withResolvers = function withResolvers() {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+}
+
+if (typeof globalThis.File === 'undefined') {
+  try {
+    const buf = require('node:buffer');
+    if (buf && buf.File) {
+      globalThis.File = buf.File;
+    }
+  } catch (_) {}
+}
+
+process.on('uncaughtException', (err) => {
+  console.error('[meridian-substore] uncaughtException:', err && err.stack ? err.stack : err);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[meridian-substore] unhandledRejection:', reason && reason.stack ? reason.stack : reason);
+});
+
+if (process.env.SUB_STORE_DATA_BASE_PATH) {
+  try {
+    process.chdir(process.env.SUB_STORE_DATA_BASE_PATH);
+  } catch (_) {}
+}
+
+console.log('[meridian-substore] Node', process.version, 'starting Sub-Store backend...');
+require('./substore.js');
+JS
+
+  printf '%s\n' "${BUNDLE_STAMP}" > "${ASSETS_DIR}/bundle_stamp.txt"
+else
+  echo "==> Android Sub-Store 资源 (${BUNDLE_STAMP}) 已就绪"
+fi

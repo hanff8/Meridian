@@ -126,6 +126,16 @@ fi
 
 cd "${ROOT_DIR}"
 
+# 准备 Android 内嵌 Sub-Store 完整后端（nodejs-mobile + substore.js + 前端）。
+# 传入 --skip-substore 或 SKIP_ANDROID_SUBSTORE=1 可跳过（仅做纯核心调试时用）。
+if [[ "${SKIP_ANDROID_SUBSTORE:-0}" != "1" ]]; then
+  if [[ "${ABI_MODE}" == "arm64" ]]; then
+    bash "${ROOT_DIR}/scripts/fetch_android_substore_runtime.sh" --arm64
+  else
+    bash "${ROOT_DIR}/scripts/fetch_android_substore_runtime.sh" --all
+  fi
+fi
+
 APK_DIR="${ROOT_DIR}/build/app/outputs/flutter-apk"
 ARTIFACTS=()
 

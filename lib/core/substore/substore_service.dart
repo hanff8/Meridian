@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import '../net/port_inspector.dart';
 
 /// Sub-Store 后端运行状态。
@@ -55,7 +57,14 @@ class SubStoreService {
   /// 自定义 Sub-Store 入口脚本路径；为空则自动探测。
   String substoreEntry;
 
+  static const MethodChannel _androidChannel = MethodChannel(
+    'dev.meridian.singbox/vpn',
+  );
+
+  bool get _useAndroidNative => Platform.isAndroid;
+
   Process? _process;
+  Timer? _androidLogTimer;
   SubStoreStatus _status = SubStoreStatus.unavailable;
   String _lastError = '';
   final List<String> _logBuffer = <String>[];
@@ -85,6 +94,7 @@ class SubStoreService {
 
   /// 启动前探测目标端口是否已被其他进程占用；空闲或为当前已托管实例返回 `null`。
   Future<PortOccupant?> checkPortConflict() async {
+    if (_useAndroidNative) return null;
     if (_process != null && _status == SubStoreStatus.running) {
       return null;
     }
@@ -209,8 +219,36 @@ class SubStoreService {
     return null;
   }
 
-  /// 刷新可用性：能否找到 Node + 入口脚本。
+  /// 刷新可用性：桌面端检查 Node + 脚本，Android 检查内置 libnode.so + 资源。
   Future<bool> probeAvailability() async {
+    if (_useAndroidNative) {
+      try {
+        final raw = await _androidChannel.invokeMapMethod<String, dynamic>(
+          'substoreCheckAvailable',
+        );
+        final available = raw?['available'] == true;
+        final nativeDataDir = raw?['dataDir']?.toString() ?? '';
+        if (dataDir.trim().isEmpty && nativeDataDir.isNotEmpty) {
+          dataDir = nativeDataDir;
+        }
+        if (!available && _status != SubStoreStatus.running) {
+          _lastError = raw?['reason']?.toString().trim().isNotEmpty == true
+              ? raw!['reason'].toString().trim()
+              : '当前 APK 未打包内嵌 Sub-Store 后端运行时';
+          _setStatus(SubStoreStatus.unavailable);
+        } else if (available && _status == SubStoreStatus.unavailable) {
+          _lastError = '';
+          _setStatus(SubStoreStatus.stopped);
+        }
+        return available;
+      } catch (e) {
+        if (_status != SubStoreStatus.running) {
+          _lastError = '探测 Android 内嵌 Sub-Store 失败：$e';
+          _setStatus(SubStoreStatus.unavailable);
+        }
+        return false;
+      }
+    }
     final node = await resolveNodeBinary();
     final entry = await resolveEntryScript();
     final available = node != null && entry != null;
@@ -226,6 +264,84 @@ class SubStoreService {
     return available;
   }
 
+  /// 从 Android `:substore` 进程日志文件同步最新输出行。
+  Future<void> refreshAndroidLogs() async {
+    if (!_useAndroidNative) return;
+    try {
+      final raw = await _androidChannel.invokeListMethod<dynamic>(
+        'substoreReadLogs',
+      );
+      if (raw == null) return;
+      final lines = raw
+          .map((e) => '$e'.trimRight())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      if (lines.isEmpty) return;
+      final trimmed = lines.length > 500
+          ? lines.sublist(lines.length - 500)
+          : lines;
+      final changed = trimmed.length != _logBuffer.length ||
+          (trimmed.isNotEmpty &&
+              _logBuffer.isNotEmpty &&
+              trimmed.last != _logBuffer.last);
+      if (changed) {
+        _logBuffer
+          ..clear()
+          ..addAll(trimmed);
+        if (!_logController.isClosed) {
+          _logController.add(List.unmodifiable(_logBuffer));
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _startAndroidLogPolling() {
+    _androidLogTimer?.cancel();
+    _androidLogTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => unawaited(refreshAndroidLogs()),
+    );
+  }
+
+  void _stopAndroidLogPolling() {
+    _androidLogTimer?.cancel();
+    _androidLogTimer = null;
+  }
+
+  Future<void> _startAndroidNative() async {
+    final available = await probeAvailability();
+    if (!available) {
+      throw StateError(
+        _lastError.isNotEmpty ? _lastError : 'Android 内嵌 Sub-Store 不可用',
+      );
+    }
+    _logBuffer.clear();
+    _log('启动 Android 内嵌 Sub-Store 后端 (127.0.0.1:$port)...');
+    final resp = await _androidChannel.invokeMapMethod<String, dynamic>(
+      'substoreStart',
+      <String, dynamic>{
+        'port': port,
+        'dataDir': dataDir,
+      },
+    );
+    if (resp?['ok'] != true) {
+      throw StateError(resp?['error']?.toString() ?? '无法拉起 Sub-Store 后台服务');
+    }
+    _startedAt = DateTime.now();
+    _startAndroidLogPolling();
+    // 首次启动需要解压前端静态文件并初始化 V8，预留 35 秒健康检查窗口。
+    final ok = await _waitHealthy(const Duration(seconds: 35));
+    await refreshAndroidLogs();
+    if (ok) {
+      _setStatus(SubStoreStatus.running);
+      _log('Sub-Store 已就绪: $baseUrl');
+    } else {
+      _setStatus(SubStoreStatus.unhealthy);
+      _lastError = 'Sub-Store 启动后健康检查超时（请查看运行日志）';
+      _log(_lastError);
+    }
+  }
+
   /// 启动 Sub-Store 后端。
   Future<void> start() async {
     if (_status == SubStoreStatus.running ||
@@ -235,6 +351,10 @@ class SubStoreService {
     _lastError = '';
     _setStatus(SubStoreStatus.starting);
     try {
+      if (_useAndroidNative) {
+        await _startAndroidNative();
+        return;
+      }
       final node = await resolveNodeBinary();
       final entry = await resolveEntryScript();
       if (node == null || entry == null) {
@@ -334,6 +454,16 @@ class SubStoreService {
 
   /// 停止 Sub-Store 后端。
   Future<void> stop() async {
+    _stopAndroidLogPolling();
+    if (_useAndroidNative) {
+      _startedAt = null;
+      try {
+        await _androidChannel.invokeMethod<bool>('substoreStop');
+      } catch (_) {}
+      _log('Sub-Store 已停止');
+      _setStatus(SubStoreStatus.stopped);
+      return;
+    }
     final proc = _process;
     _process = null;
     _startedAt = null;

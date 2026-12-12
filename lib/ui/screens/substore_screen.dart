@@ -28,7 +28,7 @@ class SubStoreScreen extends StatefulWidget {
   State<SubStoreScreen> createState() => _SubStoreScreenState();
 }
 
-enum _SubStoreMenuAction { restart, stop, settings, viewLogs }
+enum _SubStoreMenuAction { restart, stop, settings, viewLogs, remoteMode, openBrowser }
 
 /// 官方 WebView2 Runtime 下载页。
 const webView2DownloadUrl =
@@ -99,7 +99,12 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
       setState(() => _logs = lines);
       if (_activeTab == 1) _scrollLogsToEnd();
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncWebview());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncWebview();
+      if (Platform.isAndroid && _status == SubStoreStatus.unavailable) {
+        unawaited(_service.probeAvailability());
+      }
+    });
   }
 
   @override
@@ -540,7 +545,32 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
   void _switchTab(int index) {
     if (_activeTab == index) return;
     setState(() => _activeTab = index);
-    if (index == 1) _scrollLogsToEnd();
+    if (index == 1) {
+      if (Platform.isAndroid) {
+        unawaited(_service.refreshAndroidLogs());
+      }
+      _scrollLogsToEnd();
+    }
+  }
+
+  Future<void> _openMobileLocalSettingsDialog() async {
+    final s = widget.controller.settings;
+    final result = await showDialog<_MobileLocalSettingsResult>(
+      context: context,
+      builder: (_) => _MobileLocalSettingsDialog(
+        port: s.substorePort,
+        autoStart: s.substoreAutoStart,
+      ),
+    );
+    if (result == null) return;
+    await _run(
+      () => widget.controller.updateSubstoreSettings(
+        nodeBinary: s.substoreNodeBinary,
+        port: result.port,
+        dataDir: s.substoreDataDir,
+        autoStart: result.autoStart,
+      ),
+    );
   }
 
   Future<void> _openRemoteSettingsDialog() async {
@@ -578,10 +608,21 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
     return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
   }
 
-  Widget _buildMobileRemoteView(MeridianColors mc) {
+  Widget _buildMobileView(MeridianColors mc) {
     final s = widget.controller.settings;
-    final resolvedUrl = s.resolvedSubStoreRemoteUrl;
-    final configured = resolvedUrl.isNotEmpty;
+    final resolvedRemote = s.resolvedSubStoreRemoteUrl;
+    if (resolvedRemote.isNotEmpty) {
+      return _buildMobileRemoteView(mc, resolvedRemote);
+    }
+    return _buildMobileLocalView(mc);
+  }
+
+  Widget _buildMobileLocalView(MeridianColors mc) {
+    final running = _status == SubStoreStatus.running;
+    final starting = _status == SubStoreStatus.starting;
+    final hasIssue =
+        _status == SubStoreStatus.unhealthy ||
+        _status == SubStoreStatus.unavailable;
 
     return Padding(
       padding: MeridianTheme.pagePadding(context),
@@ -590,20 +631,24 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
         children: [
           MeridianPageHeader(
             title: 'Sub-Store',
-            badge: MeridianPill(
-              text: configured ? _remoteHostLabel(s.substoreRemoteUrl) : '未配置',
-              fg: configured ? mc.signalUp : mc.inkMuted,
-              bg: configured ? mc.signalUpSoft : mc.surfaceRecessed,
-              dotColor: configured ? mc.signalUp : mc.inkMuted,
+            badge: _StatusBadge(
+              status: _status,
+              port: running ? _service.port : null,
+              onTap: () => _switchTab(1),
             ),
             actions: [
-              if (configured && _androidCanGoBack)
+              _ViewTabSwitcher(
+                selectedIndex: _activeTab,
+                showLogAlertDot: hasIssue,
+                onSelect: _switchTab,
+              ),
+              if (running && _activeTab == 0 && _androidCanGoBack)
                 _CompactIconAction(
                   icon: Icons.arrow_back_rounded,
                   tooltip: '后退',
                   onPressed: () => _androidWebView.goBack(),
                 ),
-              if (configured)
+              if (running && _activeTab == 0)
                 _CompactIconAction(
                   icon: Icons.refresh_rounded,
                   tooltip: '刷新页面',
@@ -614,42 +659,340 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                 tooltip: '导入当前订阅链接到 Meridian',
                 onPressed: _showImportToMeridianDialog,
               ),
-              if (configured)
+              PopupMenuButton<_SubStoreMenuAction>(
+                tooltip: '服务操作',
+                onSelected: (action) {
+                  switch (action) {
+                    case _SubStoreMenuAction.restart:
+                      _restart();
+                    case _SubStoreMenuAction.stop:
+                      _stop();
+                    case _SubStoreMenuAction.settings:
+                      _openMobileLocalSettingsDialog();
+                    case _SubStoreMenuAction.viewLogs:
+                      _switchTab(1);
+                    case _SubStoreMenuAction.remoteMode:
+                      _openRemoteSettingsDialog();
+                    case _SubStoreMenuAction.openBrowser:
+                      _openRemoteInExternalBrowser(_service.frontendUrl);
+                  }
+                },
+                itemBuilder: (context) => [
+                  if (running) ...[
+                    PopupMenuItem(
+                      value: _SubStoreMenuAction.restart,
+                      enabled: !_busy,
+                      child: const Row(
+                        children: [
+                          Icon(Icons.restart_alt_rounded, size: 16),
+                          SizedBox(width: 8),
+                          Text('重启本地后端', style: TextStyle(fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _SubStoreMenuAction.stop,
+                      enabled: !_busy,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.stop_circle_outlined,
+                            size: 16,
+                            color: mc.danger,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '停止本地后端',
+                            style: TextStyle(fontSize: 13, color: mc.danger),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: _SubStoreMenuAction.openBrowser,
+                      child: Row(
+                        children: [
+                          Icon(Icons.open_in_new_rounded, size: 16),
+                          SizedBox(width: 8),
+                          Text('外部浏览器打开', style: TextStyle(fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                  ],
+                  const PopupMenuItem(
+                    value: _SubStoreMenuAction.settings,
+                    child: Row(
+                      children: [
+                        Icon(Icons.tune_rounded, size: 16),
+                        SizedBox(width: 8),
+                        Text('端口与启动设置', style: TextStyle(fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: _SubStoreMenuAction.remoteMode,
+                    child: Row(
+                      children: [
+                        Icon(Icons.cloud_outlined, size: 16),
+                        SizedBox(width: 8),
+                        Text('改连远端 Sub-Store', style: TextStyle(fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: _SubStoreMenuAction.viewLogs,
+                    child: Row(
+                      children: [
+                        Icon(Icons.terminal_rounded, size: 16),
+                        SizedBox(width: 8),
+                        Text('查看运行日志', style: TextStyle(fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                ],
+                child: const _MenuTriggerBox(icon: Icons.more_horiz_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: _activeTab == 0
+                ? (running
+                      ? AndroidSubStoreWebView(
+                          url: _service.frontendUrl,
+                          controller: _androidWebView,
+                          onCanGoBackChanged: (canGoBack) {
+                            if (mounted && _androidCanGoBack != canGoBack) {
+                              setState(() => _androidCanGoBack = canGoBack);
+                            }
+                          },
+                        )
+                      : _MobileLocalLaunchCard(
+                          status: _status,
+                          busy: _busy || starting,
+                          port: _service.port,
+                          lastError: _service.lastError,
+                          onStart: _start,
+                          onOpenLogs: () => _switchTab(1),
+                          onSwitchRemote: _openRemoteSettingsDialog,
+                        ))
+                : _buildMobileServiceAndLogsView(mc),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileServiceAndLogsView(MeridianColors mc) {
+    final running = _status == SubStoreStatus.running;
+    final starting = _status == SubStoreStatus.starting;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MeridianCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.dns_outlined, size: 18, color: mc.accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '本地内置 Node.js 后端 · 127.0.0.1:${_service.port}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: mc.inkPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_service.lastError.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _service.lastError,
+                  style: TextStyle(fontSize: 11.5, color: mc.danger),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (!running)
+                    FilledButton.icon(
+                      onPressed: (_busy || starting) ? null : _start,
+                      icon: starting
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.play_arrow_rounded, size: 16),
+                      label: Text(starting ? '启动中...' : '启动服务'),
+                    )
+                  else ...[
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _restart,
+                      icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                      label: const Text('重启'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _stop,
+                      icon: Icon(
+                        Icons.stop_circle_outlined,
+                        size: 16,
+                        color: mc.danger,
+                      ),
+                      label: Text('停止', style: TextStyle(color: mc.danger)),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _copyBaseUrl,
+                      icon: const Icon(Icons.copy_rounded, size: 15),
+                      label: const Text('复制地址'),
+                    ),
+                  ],
+                  OutlinedButton.icon(
+                    onPressed: _openMobileLocalSettingsDialog,
+                    icon: const Icon(Icons.tune_rounded, size: 15),
+                    label: const Text('端口设置'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _openRemoteSettingsDialog,
+                    icon: const Icon(Icons.cloud_outlined, size: 15),
+                    label: const Text('远端模式'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: MeridianCard(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '运行日志 (${_logs.length})',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: mc.inkPrimary,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: '刷新日志',
+                      icon: const Icon(Icons.refresh_rounded, size: 17),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => unawaited(_service.refreshAndroidLogs()),
+                    ),
+                    IconButton(
+                      tooltip: '复制日志',
+                      icon: const Icon(Icons.copy_all_rounded, size: 17),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _logs.isEmpty ? null : _copyLogs,
+                    ),
+                  ],
+                ),
+                const Divider(height: 12),
+                Expanded(
+                  child: _logs.isEmpty
+                      ? Center(
+                          child: Text(
+                            '暂无运行日志，启动本地 Sub-Store 后将在此显示输出。',
+                            style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                          ),
+                        )
+                      : ListView.builder(
+                          controller: _logScroll,
+                          itemCount: _logs.length,
+                          itemBuilder: (_, i) => SelectableText(
+                            _logs[i],
+                            style: MeridianTheme.mono(
+                              size: 11,
+                              color: _logs[i].startsWith('[err]')
+                                  ? mc.danger
+                                  : mc.inkSecondary,
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMobileRemoteView(MeridianColors mc, String resolvedUrl) {
+    final s = widget.controller.settings;
+
+    return Padding(
+      padding: MeridianTheme.pagePadding(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MeridianPageHeader(
+            title: 'Sub-Store',
+            badge: MeridianPill(
+              text: '远端 · ${_remoteHostLabel(s.substoreRemoteUrl)}',
+              fg: mc.signalUp,
+              bg: mc.signalUpSoft,
+              dotColor: mc.signalUp,
+            ),
+            actions: [
+              if (_androidCanGoBack)
                 _CompactIconAction(
-                  icon: Icons.open_in_new_rounded,
-                  tooltip: '外部浏览器打开',
-                  onPressed: () => _openRemoteInExternalBrowser(resolvedUrl),
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: '后退',
+                  onPressed: () => _androidWebView.goBack(),
                 ),
               _CompactIconAction(
+                icon: Icons.refresh_rounded,
+                tooltip: '刷新页面',
+                onPressed: () => _androidWebView.reload(),
+              ),
+              _CompactIconAction(
+                icon: Icons.playlist_add_rounded,
+                tooltip: '导入当前订阅链接到 Meridian',
+                onPressed: _showImportToMeridianDialog,
+              ),
+              _CompactIconAction(
+                icon: Icons.open_in_new_rounded,
+                tooltip: '外部浏览器打开',
+                onPressed: () => _openRemoteInExternalBrowser(resolvedUrl),
+              ),
+              _CompactIconAction(
                 icon: Icons.tune_rounded,
-                tooltip: '配置远端 Sub-Store 地址',
+                tooltip: '远端地址 / 切回本地后端',
                 onPressed: _openRemoteSettingsDialog,
               ),
             ],
           ),
           const SizedBox(height: 10),
           Expanded(
-            child: configured
-                ? AndroidSubStoreWebView(
-                    url: resolvedUrl,
-                    controller: _androidWebView,
-                    onCanGoBackChanged: (canGoBack) {
-                      if (mounted && _androidCanGoBack != canGoBack) {
-                        setState(() => _androidCanGoBack = canGoBack);
-                      }
-                    },
-                  )
-                : _MobileSubStoreSetupCard(
-                    initialUrl: s.substoreRemoteUrl,
-                    initialUseOfficialUi: s.substoreRemoteUseOfficialUi,
-                    onSave: (url, useOfficialUi) async {
-                      await widget.controller.updateSubstoreRemoteSettings(
-                        remoteUrl: url,
-                        useOfficialUi: useOfficialUi,
-                      );
-                      if (mounted) setState(() {});
-                    },
-                  ),
+            child: AndroidSubStoreWebView(
+              url: resolvedUrl,
+              controller: _androidWebView,
+              onCanGoBackChanged: (canGoBack) {
+                if (mounted && _androidCanGoBack != canGoBack) {
+                  setState(() => _androidCanGoBack = canGoBack);
+                }
+              },
+            ),
           ),
         ],
       ),
@@ -660,7 +1003,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
   Widget build(BuildContext context) {
     final mc = context.mc;
     if (AppSettings.isMobileHost) {
-      return _buildMobileRemoteView(mc);
+      return _buildMobileView(mc);
     }
     return Padding(
       padding: MeridianTheme.pagePadding(context),
@@ -740,6 +1083,9 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                   _openSettings();
                 case _SubStoreMenuAction.viewLogs:
                   _switchTab(1);
+                case _SubStoreMenuAction.remoteMode:
+                case _SubStoreMenuAction.openBrowser:
+                  break;
               }
             },
             itemBuilder: (context) => [
@@ -2014,6 +2360,236 @@ class _SubStoreSettingsDialogState extends State<_SubStoreSettingsDialog> {
   }
 }
 
+class _MobileLocalSettingsResult {
+  const _MobileLocalSettingsResult({
+    required this.port,
+    required this.autoStart,
+  });
+
+  final int port;
+  final bool autoStart;
+}
+
+class _MobileLocalSettingsDialog extends StatefulWidget {
+  const _MobileLocalSettingsDialog({
+    required this.port,
+    required this.autoStart,
+  });
+
+  final int port;
+  final bool autoStart;
+
+  @override
+  State<_MobileLocalSettingsDialog> createState() =>
+      _MobileLocalSettingsDialogState();
+}
+
+class _MobileLocalSettingsDialogState extends State<_MobileLocalSettingsDialog> {
+  late final TextEditingController _portCtrl = TextEditingController(
+    text: widget.port.toString(),
+  );
+  late bool _autoStart = widget.autoStart;
+  String? _error;
+
+  @override
+  void dispose() {
+    _portCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final port = int.tryParse(_portCtrl.text.trim());
+    if (port == null || port < 1024 || port > 65535) {
+      setState(() => _error = '端口必须是 1024-65535 之间的整数');
+      return;
+    }
+    Navigator.of(context).pop(
+      _MobileLocalSettingsResult(port: port, autoStart: _autoStart),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return MeridianDialog(
+      title: '本地 Sub-Store 设置',
+      icon: Icons.tune_rounded,
+      maxWidth: 440,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _portCtrl,
+            keyboardType: TextInputType.number,
+            style: MeridianTheme.mono(size: 12.5, color: mc.inkPrimary),
+            decoration: const InputDecoration(
+              labelText: '本地监听端口 (127.0.0.1)',
+              hintText: '3001',
+            ),
+          ),
+          const SizedBox(height: 10),
+          SwitchListTile.adaptive(
+            value: _autoStart,
+            onChanged: (v) => setState(() => _autoStart = v),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            activeTrackColor: mc.accent,
+            title: Text(
+              '启动应用时自动拉起 Sub-Store',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: mc.inkPrimary,
+              ),
+            ),
+            subtitle: Text(
+              '关闭则仅在进入本页点击启动时才占用内存',
+              style: TextStyle(fontSize: 11, color: mc.inkMuted),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: TextStyle(fontSize: 11.5, color: mc.danger)),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('保存')),
+      ],
+    );
+  }
+}
+
+class _MobileLocalLaunchCard extends StatelessWidget {
+  const _MobileLocalLaunchCard({
+    required this.status,
+    required this.busy,
+    required this.port,
+    required this.lastError,
+    required this.onStart,
+    required this.onOpenLogs,
+    required this.onSwitchRemote,
+  });
+
+  final SubStoreStatus status;
+  final bool busy;
+  final int port;
+  final String lastError;
+  final VoidCallback onStart;
+  final VoidCallback onOpenLogs;
+  final VoidCallback onSwitchRemote;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final starting = status == SubStoreStatus.starting || busy;
+    return SingleChildScrollView(
+      child: MeridianCard(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.storefront_outlined, size: 22, color: mc.accent),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '内置完整 Sub-Store 后端',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: mc.inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '127.0.0.1:$port · 独立进程按需启动',
+                        style: MeridianTheme.mono(
+                          size: 11.5,
+                          color: mc.inkMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '无需外部服务器或 Termux：启动后在本机运行官方 Node.js Sub-Store 后端与前端，可直接编辑订阅、节点脚本并一键导入到 Meridian。停止后自动回收内存。',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.55,
+                color: mc.inkSecondary,
+              ),
+            ),
+            if (lastError.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: mc.danger.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: mc.danger.withValues(alpha: 0.3)),
+                ),
+                child: Text(
+                  lastError,
+                  style: TextStyle(fontSize: 11.5, color: mc.danger),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: starting ? null : onStart,
+              icon: starting
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.play_arrow_rounded, size: 18),
+              label: Text(starting ? '正在启动本地 Sub-Store...' : '启动本地 Sub-Store'),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onOpenLogs,
+                    icon: const Icon(Icons.terminal_rounded, size: 15),
+                    label: const Text('查看日志'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onSwitchRemote,
+                    icon: const Icon(Icons.cloud_outlined, size: 15),
+                    label: const Text('改连远端'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _RemoteSubStoreResult {
   const _RemoteSubStoreResult({
     required this.url,
@@ -2022,130 +2598,6 @@ class _RemoteSubStoreResult {
 
   final String url;
   final bool useOfficialUi;
-}
-
-class _MobileSubStoreSetupCard extends StatefulWidget {
-  const _MobileSubStoreSetupCard({
-    required this.initialUrl,
-    required this.initialUseOfficialUi,
-    required this.onSave,
-  });
-
-  final String initialUrl;
-  final bool initialUseOfficialUi;
-  final Future<void> Function(String url, bool useOfficialUi) onSave;
-
-  @override
-  State<_MobileSubStoreSetupCard> createState() =>
-      _MobileSubStoreSetupCardState();
-}
-
-class _MobileSubStoreSetupCardState extends State<_MobileSubStoreSetupCard> {
-  late final TextEditingController _urlCtrl = TextEditingController(
-    text: widget.initialUrl,
-  );
-  late bool _useOfficialUi = widget.initialUseOfficialUi;
-  String? _error;
-
-  @override
-  void dispose() {
-    _urlCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final url = _urlCtrl.text.trim();
-    if (!url.startsWith('http://') && !url.startsWith('https://')) {
-      setState(() => _error = '请输入以 http:// 或 https:// 开头的 Sub-Store 地址');
-      return;
-    }
-    setState(() => _error = null);
-    await widget.onSave(url, _useOfficialUi);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return SingleChildScrollView(
-      child: MeridianCard(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.storefront_outlined, size: 20, color: mc.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '连接远端 / 局域网 Sub-Store',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: mc.inkPrimary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '填写部署在电脑、NAS、Docker 或服务器上的 Sub-Store 地址，即可在应用内嵌管理订阅并一键导入到 Meridian。',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: mc.inkSecondary,
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _urlCtrl,
-              keyboardType: TextInputType.url,
-              style: MeridianTheme.mono(size: 12.5, color: mc.inkPrimary),
-              decoration: const InputDecoration(
-                labelText: 'Sub-Store 地址',
-                hintText: 'http://192.168.1.10:3001 或 https://sub.example.com',
-              ),
-            ),
-            const SizedBox(height: 10),
-            SwitchListTile.adaptive(
-              value: _useOfficialUi,
-              onChanged: (v) => setState(() => _useOfficialUi = v),
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              activeTrackColor: mc.accent,
-              title: Text(
-                '通过 Sub-Store 官方前端打开',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: mc.inkPrimary,
-                ),
-              ),
-              subtitle: Text(
-                '上方仅填纯后端 API 地址时开启（自动拼接 ?api=）',
-                style: TextStyle(fontSize: 11, color: mc.inkMuted),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: TextStyle(fontSize: 11.5, color: mc.danger),
-              ),
-            ],
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _submit,
-              icon: const Icon(Icons.open_in_browser_rounded, size: 16),
-              label: const Text('连接并打开 Sub-Store'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _RemoteSubStoreSettingsDialog extends StatefulWidget {
@@ -2181,7 +2633,7 @@ class _RemoteSubStoreSettingsDialogState
     if (url.isNotEmpty &&
         !url.startsWith('http://') &&
         !url.startsWith('https://')) {
-      setState(() => _error = '地址必须以 http:// 或 https:// 开头，或留空以断开');
+      setState(() => _error = '地址必须以 http:// 或 https:// 开头，或留空以切回本地后端');
       return;
     }
     Navigator.of(context).pop(
@@ -2192,20 +2644,30 @@ class _RemoteSubStoreSettingsDialogState
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final hasRemote = widget.initialUrl.trim().isNotEmpty;
     return MeridianDialog(
-      title: 'Sub-Store 远端地址设置',
-      icon: Icons.storefront_outlined,
+      title: '远端 Sub-Store 地址',
+      icon: Icons.cloud_outlined,
       maxWidth: 460,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text(
+            '填写远端/局域网地址将改连外部 Sub-Store；留空保存则使用本机内置完整后端。',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.5,
+              color: mc.inkSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _urlCtrl,
             keyboardType: TextInputType.url,
             style: MeridianTheme.mono(size: 12.5, color: mc.inkPrimary),
             decoration: const InputDecoration(
-              labelText: 'Sub-Store 地址（留空清除）',
+              labelText: '远端 Sub-Store 地址（留空切回本地）',
               hintText: 'http://192.168.1.10:3001 或 https://sub.example.com',
             ),
           ),
@@ -2239,6 +2701,13 @@ class _RemoteSubStoreSettingsDialogState
         ],
       ),
       actions: [
+        if (hasRemote)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(
+              const _RemoteSubStoreResult(url: '', useOfficialUi: false),
+            ),
+            child: const Text('切回本地后端'),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),

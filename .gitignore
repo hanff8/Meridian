@@ -47,6 +47,8 @@ app.*.map.json
 
 # Bundled Sub-Store Node runtime (fetched/copied at package time, ~100MB)
 /tool/substore/node.exe
+/android/app/libnode/
+/android/app/src/main/assets/substore/
 
 # Generated native core libraries — rebuild with ./scripts/build_core.sh
 /native/macos/libboxcore.dylib

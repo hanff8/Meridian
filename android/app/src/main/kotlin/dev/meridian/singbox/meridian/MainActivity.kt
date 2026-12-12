@@ -1,6 +1,7 @@
 package dev.meridian.singbox.merdian
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
@@ -9,9 +10,11 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.Executors
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -82,6 +85,22 @@ class MainActivity : FlutterActivity() {
                     "openExternalUrl" -> {
                         val url = call.argument<String>("url")?.trim().orEmpty()
                         result.success(openExternalUrl(url))
+                    }
+                    "substoreCheckAvailable" -> {
+                        result.success(checkAndroidSubStoreAvailable())
+                    }
+                    "substoreStart" -> {
+                        val port = (call.argument<Number>("port")?.toInt() ?: 3001).coerceIn(1024, 65535)
+                        val dataDir = call.argument<String>("dataDir")?.takeIf { it.isNotBlank() }
+                            ?: File(filesDir, "substore_data").absolutePath
+                        result.success(startAndroidSubStore(port, dataDir))
+                    }
+                    "substoreStop" -> {
+                        stopAndroidSubStore()
+                        result.success(true)
+                    }
+                    "substoreReadLogs" -> {
+                        result.success(readAndroidSubStoreLogs())
                     }
                     "checkConfig" -> {
                         val cfg = call.argument<String>("config") ?: "{}"
@@ -208,6 +227,96 @@ class MainActivity : FlutterActivity() {
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun substoreLogFile(): File = File(File(filesDir, "substore"), "runtime.log")
+
+    private fun checkAndroidSubStoreAvailable(): Map<String, Any> {
+        val nativeDir = File(applicationInfo.nativeLibraryDir)
+        val hasNode = File(nativeDir, "libnode.so").exists()
+        val hasJni = File(nativeDir, "libsubstore_jni.so").exists()
+        val hasAsset = try {
+            assets.open("substore/substore.js").use { true }
+        } catch (_: Throwable) {
+            false
+        }
+        val available = hasNode && hasJni && hasAsset
+        val reason = when {
+            available -> ""
+            !hasNode || !hasJni -> "当前 APK 未打包内嵌 Node.js 运行时（libnode.so）"
+            else -> "当前 APK 缺少 Sub-Store 脚本资源（assets/substore/substore.js）"
+        }
+        return mapOf(
+            "available" to available,
+            "reason" to reason,
+            "dataDir" to File(filesDir, "substore_data").absolutePath,
+        )
+    }
+
+    private fun startAndroidSubStore(port: Int, dataDir: String): Map<String, Any> {
+        val check = checkAndroidSubStoreAvailable()
+        if (check["available"] != true) {
+            return mapOf(
+                "ok" to false,
+                "error" to (check["reason"]?.toString() ?: "内嵌 Sub-Store 不可用"),
+            )
+        }
+        return try {
+            killStaleSubStoreProcess()
+            val logFile = substoreLogFile()
+            logFile.parentFile?.mkdirs()
+            runCatching { logFile.writeText("") }
+            val intent = Intent(this, SubStoreBackendService::class.java).apply {
+                action = SubStoreBackendService.ACTION_START
+                putExtra(SubStoreBackendService.EXTRA_PORT, port)
+                putExtra(SubStoreBackendService.EXTRA_DATA_DIR, dataDir)
+                putExtra(SubStoreBackendService.EXTRA_LOG_FILE, logFile.absolutePath)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+            mapOf("ok" to true, "logFile" to logFile.absolutePath)
+        } catch (t: Throwable) {
+            mapOf("ok" to false, "error" to (t.message ?: t.toString()))
+        }
+    }
+
+    private fun stopAndroidSubStore() {
+        runCatching {
+            val intent = Intent(this, SubStoreBackendService::class.java).apply {
+                action = SubStoreBackendService.ACTION_STOP
+            }
+            startService(intent)
+        }
+        runCatching {
+            stopService(Intent(this, SubStoreBackendService::class.java))
+        }
+        killStaleSubStoreProcess()
+    }
+
+    private fun killStaleSubStoreProcess() {
+        runCatching {
+            val am = getSystemService(ActivityManager::class.java) ?: return
+            val targetName = "$packageName:substore"
+            for (proc in am.runningAppProcesses.orEmpty()) {
+                if (proc.processName == targetName && proc.pid != Process.myPid()) {
+                    Process.killProcess(proc.pid)
+                }
+            }
+        }
+    }
+
+    private fun readAndroidSubStoreLogs(): List<String> {
+        val f = substoreLogFile()
+        if (!f.exists()) return emptyList()
+        return try {
+            val lines = f.readLines()
+            if (lines.size > 500) lines.takeLast(500) else lines
+        } catch (_: Throwable) {
+            emptyList()
         }
     }
 
