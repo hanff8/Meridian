@@ -1,7 +1,7 @@
 name: meridian
 description: "Meridian — Cross-platform desktop & mobile GUI client for sing-box."
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.1.1+3
 
 environment:
   sdk: ^3.10.3
