@@ -233,7 +233,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         if (statuses.isEmpty)
           Container(
             width: double.infinity,
@@ -249,15 +249,16 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
             ),
           )
         else
-          for (var i = 0; i < statuses.length; i++) ...[
-            _RuleSetStatusCard(
+          _ResponsiveCardGrid(
+            itemCount: statuses.length,
+            itemBuilder: (i) => _RuleSetStatusCard(
+              key: ValueKey('rule-set-status-card-${statuses[i].tag}'),
               status: statuses[i],
               downloading: downloading.contains(statuses[i].tag),
               onDownload: () => _downloadOne(statuses[i]),
               onClear: () => _clearOne(statuses[i]),
             ),
-            if (i != statuses.length - 1) const SizedBox(height: 8),
-          ],
+          ),
       ],
     );
   }
@@ -576,7 +577,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         if (entries.isEmpty)
           Container(
             width: double.infinity,
@@ -592,15 +593,16 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
             ),
           )
         else
-          for (var i = 0; i < entries.length; i++) ...[
-            _RuleSetEntryCard(
+          _ResponsiveCardGrid(
+            itemCount: entries.length,
+            itemBuilder: (i) => _RuleSetEntryCard(
+              key: ValueKey('rule-set-entry-card-${entries[i].tag}'),
               entry: entries[i],
               onToggle: (v) => _toggleRuleSet(entries[i], v),
               onEdit: () => _editRuleSet(entries[i]),
               onDelete: () => _deleteRuleSet(entries[i]),
             ),
-            if (i != entries.length - 1) const SizedBox(height: 8),
-          ],
+          ),
       ],
     );
   }
@@ -1068,11 +1070,49 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
 }
 
 // -----------------------------------------------------------------------------
-// 规则集状态卡片
+// 自适应多列网格：桌面 3 列、中等屏 2 列、手机单列，提高规则集信息密度
+// -----------------------------------------------------------------------------
+
+class _ResponsiveCardGrid extends StatelessWidget {
+  const _ResponsiveCardGrid({
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final int itemCount;
+  final Widget Function(int index) itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final cols = width >= 1260
+            ? 4
+            : (width >= 900 ? 3 : (width >= 560 ? 2 : 1));
+        const gap = 8.0;
+        final cardWidth =
+            cols == 1 ? width : (width - gap * (cols - 1)) / cols;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (var i = 0; i < itemCount; i++)
+              SizedBox(width: cardWidth, child: itemBuilder(i)),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 规则集状态卡片（紧凑多列）
 // -----------------------------------------------------------------------------
 
 class _RuleSetStatusCard extends StatelessWidget {
   const _RuleSetStatusCard({
+    super.key,
     required this.status,
     required this.downloading,
     required this.onDownload,
@@ -1089,179 +1129,164 @@ class _RuleSetStatusCard extends StatelessWidget {
     final mc = context.mc;
     final tone = _stateTone(mc);
     final source = status.sourceUrl.trim();
-    final detail = status.localPath.trim().isNotEmpty
-        ? status.localPath.trim()
-        : source;
+    final localPath = status.localPath.trim();
+    final cached = localPath.isNotEmpty;
     final meta = _metaText();
-    final cached = status.localPath.trim().isNotEmpty;
-    return MeridianCard(
-      radius: 10,
-      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+    final fullDetailTooltip = [
+      if (localPath.isNotEmpty) '本地：$localPath',
+      if (source.isNotEmpty) '来源：$source',
+      if (status.lastError.trim().isNotEmpty) '错误：${status.lastError.trim()}',
+    ].join('\n');
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: status.state == RuleSetDownloadState.failed
+              ? mc.danger.withValues(alpha: 0.4)
+              : mc.border,
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: cached ? mc.signalUpSoft : mc.surfaceRecessed,
-                  borderRadius: BorderRadius.circular(7),
-                  border: Border.all(
-                    color: cached
-                        ? mc.signalUp.withValues(alpha: 0.26)
-                        : mc.borderSubtle,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  Icons.rule_folder_outlined,
-                  size: 15,
-                  color: cached ? mc.signalUp : mc.inkMuted,
-                ),
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 7),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
+                child: Tooltip(
+                  message: fullDetailTooltip.isEmpty
+                      ? status.tag
+                      : fullDetailTooltip,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
                           status.tag,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                             color: mc.inkPrimary,
                           ),
                         ),
-                        MeridianPill(
-                          text: _originLabel(status.origin),
-                          fg: mc.inkSecondary,
-                          mono: false,
-                        ),
-                        MeridianPill(text: _formatExt()),
-                        if (status.inActiveConfig)
-                          MeridianPill(
-                            text: '生效配置',
-                            fg: mc.accent,
-                            bg: mc.accentSoft,
-                            borderColor: mc.accent.withValues(alpha: 0.3),
-                            mono: false,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      detail.isEmpty ? '—' : detail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: MeridianTheme.mono(
-                        size: 11,
-                        color: mc.inkSecondary,
                       ),
-                    ),
-                    // 已缓存时上面显示的是本地路径，来源 URL 单独一行，
-                    // 让用户能核对这份缓存到底来自哪个源。
-                    if (cached && source.isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                      const SizedBox(width: 4),
                       Text(
-                        '来源 $source',
-                        key: ValueKey('rule-set-source-${status.tag}'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        _formatExt(),
                         style: MeridianTheme.mono(
-                          size: 10.5,
+                          size: 10,
                           color: mc.inkMuted,
                         ),
                       ),
                     ],
-                    if (meta.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        meta,
-                        key: ValueKey('rule-set-meta-${status.tag}'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
+              if (downloading) ...[
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: 11,
+                  height: 11,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.7,
+                    color: tone,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 4),
               Tooltip(
                 message: downloading ? '正在下载' : status.lastError,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    MeridianPill(
-                      dotColor: tone,
-                      text: downloading ? '下载中' : _stateLabel(),
-                      fg: tone,
-                      mono: false,
-                    ),
-                    if (downloading) ...[
-                      const SizedBox(width: 6),
-                      SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.8,
-                          color: tone,
-                        ),
-                      ),
-                    ],
-                  ],
+                child: Text(
+                  downloading ? '下载中' : _stateLabel(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: tone,
+                  ),
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 2),
               if (status.state != RuleSetDownloadState.localFile)
-                OutlinedButton.icon(
-                  onPressed: downloading ? null : onDownload,
-                  icon: const Icon(Icons.download_rounded, size: 15),
-                  label: Text(
-                    cached ? '更新' : '下载',
-                    style: const TextStyle(fontSize: 12.5),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    minimumSize: const Size(0, 30),
-                  ),
+                _SmallIconButton(
+                  tooltip: cached ? '更新' : '下载',
+                  icon: cached ? Icons.refresh_rounded : Icons.download_rounded,
+                  onPressed: downloading ? null : () => unawaited(onDownload()),
                 ),
-              if (status.localPath.trim().isNotEmpty)
-                TextButton.icon(
-                  onPressed: downloading ? null : onClear,
-                  icon: Icon(
-                    Icons.delete_outline_rounded,
-                    size: 15,
-                    color: mc.danger,
-                  ),
-                  label: Text(
-                    '清除缓存',
-                    style: TextStyle(fontSize: 12.5, color: mc.danger),
-                  ),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    minimumSize: const Size(0, 30),
-                  ),
+              if (cached)
+                _SmallIconButton(
+                  tooltip: '清除缓存',
+                  icon: Icons.delete_outline_rounded,
+                  onPressed: downloading ? null : () => unawaited(onClear()),
+                  tone: mc.danger,
                 ),
             ],
           ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Text(
+                _originLabel(status.origin),
+                style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+              ),
+              if (status.inActiveConfig) ...[
+                Text(
+                  ' · ',
+                  style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+                ),
+                Text(
+                  '生效配置',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: mc.accent,
+                  ),
+                ),
+              ],
+              if (meta.isNotEmpty) ...[
+                Text(
+                  ' · ',
+                  style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+                ),
+                Expanded(
+                  child: Text(
+                    meta,
+                    key: ValueKey('rule-set-meta-${status.tag}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (cached && source.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              '来源 $source',
+              key: ValueKey('rule-set-source-${status.tag}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
+            ),
+          ] else if ((localPath.isNotEmpty ? localPath : source).isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              localPath.isNotEmpty ? localPath : source,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
+            ),
+          ],
         ],
       ),
     );
@@ -1431,6 +1456,7 @@ class _SourceCard extends StatelessWidget {
 
 class _RuleSetEntryCard extends StatelessWidget {
   const _RuleSetEntryCard({
+    super.key,
     required this.entry,
     required this.onToggle,
     required this.onEdit,
@@ -1449,106 +1475,85 @@ class _RuleSetEntryCard extends StatelessWidget {
     final detail = entry.type == RouteRuleSetType.remote
         ? entry.url
         : entry.path;
-    return MeridianCard(
-      radius: 10,
-      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-      child: Row(
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 7, 4, 7),
+      decoration: BoxDecoration(
+        color: mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: active ? mc.border : mc.borderSubtle,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: active ? mc.signalUpSoft : mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(
-                color: active
-                    ? mc.signalUp.withValues(alpha: 0.26)
-                    : mc.borderSubtle,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Icon(
-              Icons.rule_folder_outlined,
-              size: 15,
-              color: active ? mc.signalUp : mc.inkMuted,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 窄屏时卡片右侧被开关与操作按钮占掉大部分宽度，tag 与格式
-                // 徽章再并排会溢出；空间不足时改为上下两行。
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final tag = Text(
-                      entry.tag,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: active ? mc.inkPrimary : mc.inkSecondary,
+          Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        entry.tag,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: active ? mc.inkPrimary : mc.inkMuted,
+                        ),
                       ),
-                    );
-                    final pill = MeridianPill(
-                      text: '${entry.type.id} · ${entry.format.id}',
-                      fg: active ? mc.signalUp : mc.inkMuted,
-                      bg: active ? mc.signalUpSoft : mc.surfaceRecessed,
-                      borderColor: active
-                          ? mc.signalUp.withValues(alpha: 0.3)
-                          : mc.borderSubtle,
-                    );
-                    if (constraints.maxWidth < 170) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          tag,
-                          const SizedBox(height: 4),
-                          pill,
-                        ],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        Flexible(child: tag),
-                        const SizedBox(width: 8),
-                        pill,
-                      ],
-                    );
-                  },
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '${entry.type.id}·${entry.format.id}',
+                      style: MeridianTheme.mono(
+                        size: 10,
+                        color: active ? mc.signalUp : mc.inkMuted,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  detail.isEmpty ? '—' : detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: MeridianTheme.mono(
-                    size: 11,
-                    color: active ? mc.inkSecondary : mc.inkMuted,
+              ),
+              SizedBox(
+                width: 38,
+                height: 24,
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: Switch.adaptive(
+                    value: entry.enabled,
+                    activeTrackColor: mc.signalUp,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: onToggle,
                   ),
                 ),
-              ],
+              ),
+              _SmallIconButton(
+                tooltip: '编辑',
+                icon: Icons.edit_outlined,
+                onPressed: onEdit,
+              ),
+              _SmallIconButton(
+                tooltip: '删除',
+                icon: Icons.delete_outline_rounded,
+                onPressed: onDelete,
+                tone: mc.danger,
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Tooltip(
+            message: detail,
+            child: Text(
+              detail.isEmpty ? '—' : detail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: MeridianTheme.mono(
+                size: 10,
+                color: active ? mc.inkSecondary : mc.inkMuted,
+              ),
             ),
-          ),
-          const SizedBox(width: 6),
-          Switch.adaptive(
-            value: entry.enabled,
-            activeTrackColor: mc.signalUp,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onChanged: onToggle,
-          ),
-          _SmallIconButton(
-            tooltip: '编辑',
-            icon: Icons.edit_outlined,
-            onPressed: onEdit,
-          ),
-          _SmallIconButton(
-            tooltip: '删除',
-            icon: Icons.delete_outline_rounded,
-            onPressed: onDelete,
-            tone: mc.danger,
           ),
         ],
       ),
@@ -1616,7 +1621,12 @@ class _SmallIconButton extends StatelessWidget {
     return IconButton(
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
-      iconSize: 18,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      iconSize: 16,
       onPressed: onPressed,
       icon: Icon(icon, color: tone ?? mc.inkSecondary),
     );

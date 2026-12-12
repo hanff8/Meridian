@@ -457,4 +457,30 @@ void main() {
     expect(find.textContaining('本地写入失败'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('桌面宽屏规则集卡片多列并排显示，窄屏自动回退单列', (tester) async {
+    await pumpPanel(tester, size: const Size(1200, 900));
+
+    final cnCard = tester.getTopLeft(
+      find.byKey(const ValueKey('rule-set-status-card-geosite-cn')),
+    );
+    final customCard = tester.getTopLeft(
+      find.byKey(const ValueKey('rule-set-status-card-custom-set')),
+    );
+    // 桌面宽屏按多列并排：两张卡片处于同一行（y 坐标一致，x 坐标不同）。
+    expect(cnCard.dy, closeTo(customCard.dy, 1.0));
+    expect((cnCard.dx - customCard.dx).abs(), greaterThan(150));
+
+    // 360px 移动端回退单列纵向堆叠，不溢出。
+    await pumpPanel(tester, size: const Size(360, 800));
+    final cnMobile = tester.getTopLeft(
+      find.byKey(const ValueKey('rule-set-status-card-geosite-cn')),
+    );
+    final customMobile = tester.getTopLeft(
+      find.byKey(const ValueKey('rule-set-status-card-custom-set')),
+    );
+    expect(cnMobile.dx, closeTo(customMobile.dx, 1.0));
+    expect((cnMobile.dy - customMobile.dy).abs(), greaterThan(40));
+    expect(tester.takeException(), isNull);
+  });
 }
