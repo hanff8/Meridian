@@ -1,0 +1,356 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:meridian/core/config/rule_set_catalog.dart';
+import 'package:meridian/core/models/dns_route_options.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/storage/storage_service.dart';
+import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/theme/meridian_theme.dart';
+import 'package:meridian/ui/widgets/rule_set_panel.dart';
+
+/// 「规则集」页签（FE-3）的 Widget 回归。
+///
+/// 覆盖：生效配置 / 用户自定义规则集状态、URL 模板实时预览与保存、
+/// 多源自增删改排序、预设快捷开关、360×800 窄屏无溢出。
+///
+/// 注意：测试里不触发真正的网络下载，预设开关只操作已存在的条目。
+
+late AppController _controller;
+
+String _tmpDir(String name) {
+  final dir = Directory('${Directory.systemTemp.path}/merdian_ruleset_$name');
+  if (dir.existsSync()) dir.deleteSync(recursive: true);
+  dir.createSync(recursive: true);
+  return dir.path;
+}
+
+const _jsdelivrTemplate =
+    'https://cdn.jsdelivr.net/gh/SagerNet/sing-{kind}@rule-set/{tag}.{ext}';
+
+Map<String, dynamic> _rawConfig() => {
+      'outbounds': [
+        {'type': 'direct', 'tag': 'direct'},
+        {
+          'type': 'vless',
+          'tag': 'node',
+          'server': 'hk.example.net',
+          'server_port': 443,
+          'uuid': '11111111-1111-1111-1111-111111111111',
+        },
+      ],
+      'dns': {
+        'servers': [
+          {'type': 'udp', 'tag': 'dns-direct', 'server': '223.5.5.5'},
+        ],
+        'rules': <Map<String, dynamic>>[],
+        'final': 'dns-direct',
+      },
+      'route': {
+        'rule_set': [
+          {
+            'type': 'remote',
+            'tag': 'geosite-cn',
+            'format': 'binary',
+            'url': 'https://example.com/geosite-cn.srs',
+          },
+        ],
+        'rules': <Map<String, dynamic>>[],
+        'final': 'node',
+      },
+    };
+
+void main() {
+  setUpAll(() async {
+    final storage = StorageService(overrideBaseDir: _tmpDir('panel'));
+    await storage.saveProfiles([
+      ProfileEntry(
+        id: 'raw',
+        name: 'raw',
+        kind: ProfileKind.localConfig,
+        updatedAt: DateTime(2026, 1, 1),
+        rawSingBoxJson: jsonEncode(_rawConfig()),
+      ),
+    ]);
+    await storage.saveActiveProfileId('raw');
+
+    _controller = AppController(storage: storage);
+    await _controller.initialize();
+    await _controller.updateSettings(
+      _controller.settings.copyWith(
+        overrideProfileDns: false,
+        overrideProfileRoute: false,
+        routeRuleSets: [
+          ..._controller.settings.routeRuleSets,
+          const RouteRuleSetEntry(
+            id: 'user-set',
+            tag: 'custom-set',
+            url: 'https://example.com/custom-set.srs',
+          ),
+        ],
+        ruleSetSources: const [
+          RuleSetSource(
+            id: 's1',
+            name: '主源',
+            urlTemplate: 'https://primary.example/{tag}.{ext}',
+          ),
+          RuleSetSource(
+            id: 's2',
+            name: '备用源',
+            urlTemplate: 'https://backup.example/{tag}.{ext}',
+            enabled: false,
+          ),
+        ],
+        ruleSetHubTemplate:
+            'https://raw.githubusercontent.com/SagerNet/sing-{kind}/rule-set/{tag}.{ext}',
+        ruleSetDownloadViaProxy: false,
+      ),
+    );
+    await _controller.refreshRuleSetStatuses();
+  });
+
+  tearDownAll(() => _controller.dispose());
+
+  Future<void> pumpPanel(
+    WidgetTester tester, {
+    Size size = const Size(1200, 900),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(body: RuleSetPanel(controller: _controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// 等待持久化与随后的 UI 通知。
+  ///
+  /// `updateSettings` 在通知监听者之前还会查询内核版本（FFI 走独立 isolate），
+  /// 固定 350ms 在整份用例连跑时可能不够；传入 [until] 时反复让出真实异步
+  /// 时间直到条件满足，避免读到尚未重建的旧 widget。
+  Future<void> settlePersistence(
+    WidgetTester tester, {
+    bool Function()? until,
+  }) async {
+    for (var attempt = 0; attempt < 25; attempt++) {
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pumpAndSettle();
+      if (until == null) {
+        if (attempt >= 2) return;
+      } else if (until()) {
+        return;
+      }
+    }
+  }
+
+  Finder switchInCard(String text) {
+    // 名称文字在源卡片的横向 Row 内；用最近的 Row 限定，避免把外层
+    // 区块卡片（也含多个 Switch）算进祖先集合。
+    return find.descendant(
+      of: find.ancestor(
+        of: find.text(text),
+        matching: find.byType(Row),
+      ).first,
+      matching: find.byType(Switch),
+    );
+  }
+
+  testWidgets('展示生效配置与用户自定义规则集的状态', (tester) async {
+    await pumpPanel(tester);
+
+    expect(find.text('规则集状态'), findsOneWidget);
+    expect(find.text('geosite-cn'), findsWidgets);
+    expect(find.text('custom-set'), findsWidgets);
+    // 生效配置自带 / 用户自定义的来源标注。
+    expect(find.text('配置文件自带'), findsWidgets);
+    expect(find.text('用户自定义'), findsWidgets);
+    // 未下载的条目显示「未下载」。
+    expect(find.text('未下载'), findsWidgets);
+    // 两个状态都来自当前配置或用户设置，不是空状态。
+    expect(find.textContaining('共 2 个 · 已缓存'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('URL 模板实时预览、保存并支持预设快捷填入', (tester) async {
+    await pumpPanel(tester);
+
+    // 默认官方模板展开后的预览。
+    expect(
+      find.text(
+        'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.enterText(find.byType(TextField).first, _jsdelivrTemplate);
+    await tester.pump();
+    expect(
+      find.text(
+        'https://cdn.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-cn.srs',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('保存模板'));
+    await settlePersistence(tester);
+    expect(_controller.settings.ruleSetHubTemplate, _jsdelivrTemplate);
+
+    // 预设 Chip 一键填入（GitHub 镜像）。
+    await tester.tap(find.widgetWithText(ActionChip, 'GitHub 镜像'));
+    await settlePersistence(tester);
+    expect(
+      _controller.settings.ruleSetHubTemplate,
+      kRuleSetHubTemplates
+          .firstWhere((preset) => preset.name == 'GitHub 镜像')
+          .template,
+    );
+
+    // 通过本机代理下载开关。
+    await tester.tap(find.byType(Switch).first);
+    await settlePersistence(tester);
+    expect(_controller.settings.ruleSetDownloadViaProxy, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('自定义规则集源支持新增、排序、启停与删除', (tester) async {
+    await pumpPanel(tester);
+
+    expect(find.text('主源'), findsOneWidget);
+    expect(find.text('备用源'), findsOneWidget);
+
+    // 新增第三个源。
+    await tester.tap(find.text('新增规则集源'));
+    await tester.pumpAndSettle();
+    final dialogFields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    expect(dialogFields, findsNWidgets(2));
+    await tester.enterText(dialogFields.at(0), '第三源');
+    await tester.enterText(
+      dialogFields.at(1),
+      'https://third.example/{tag}.{ext}',
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    await settlePersistence(tester);
+    expect(
+      _controller.settings.ruleSetSources.map((s) => s.name).toList(),
+      ['主源', '备用源', '第三源'],
+    );
+
+    // 把「主源」下移一位（s1 与 s2 交换）。
+    await tester.ensureVisible(find.text('主源'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('下移').first);
+    await settlePersistence(tester);
+    expect(
+      _controller.settings.ruleSetSources.map((s) => s.name).toList(),
+      ['备用源', '主源', '第三源'],
+    );
+
+    // 停用「主源」。
+    await tester.ensureVisible(find.text('主源'));
+    await tester.pumpAndSettle();
+    await tester.tap(switchInCard('主源'));
+    await settlePersistence(tester);
+    expect(
+      _controller.settings.ruleSetSources
+          .firstWhere((source) => source.id == 's1')
+          .enabled,
+      isFalse,
+    );
+
+    // 删除「主源」。
+    await tester.ensureVisible(find.text('主源'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('主源'),
+          matching: find.byType(Row),
+        ).first,
+        matching: find.byTooltip('删除'),
+      ),
+    );
+    await settlePersistence(tester);
+    expect(
+      _controller.settings.ruleSetSources.map((s) => s.name).toList(),
+      ['备用源', '第三源'],
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('常用 .srs 预设可快捷启用 / 停用', (tester) async {
+    await pumpPanel(tester);
+
+    // 定义区块在页面下部，先滚动到可见位置再操作预设 Chip。
+    await tester.scrollUntilVisible(
+      find.text('规则集定义 (route.rule_set)'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    final chip = find.widgetWithText(FilterChip, 'geosite-cn');
+    expect(chip, findsOneWidget);
+    bool chipSelected() =>
+        tester.widget<FilterChip>(chip).selected;
+
+    await tester.tap(chip);
+    await settlePersistence(tester, until: () => !chipSelected());
+    expect(
+      _controller.settings.routeRuleSets
+          .firstWhere((entry) => entry.tag == 'geosite-cn')
+          .enabled,
+      isFalse,
+    );
+
+    await tester.tap(chip);
+    await settlePersistence(tester, until: chipSelected);
+    expect(
+      _controller.settings.routeRuleSets
+          .firstWhere((entry) => entry.tag == 'geosite-cn')
+          .enabled,
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('360×800 规则集页四个区块滚动无溢出', (tester) async {
+    await pumpPanel(tester, size: const Size(360, 800));
+
+    expect(find.text('规则集状态'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final scrollable = find.byType(Scrollable).first;
+    for (final target in const [
+      '规则集中心 URL 模板',
+      '自定义规则集源',
+      '规则集定义 (route.rule_set)',
+    ]) {
+      await tester.scrollUntilVisible(
+        find.text(target),
+        260,
+        scrollable: scrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(target), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: '$target 区块溢出');
+    }
+  });
+}

@@ -18,6 +18,12 @@ late AppController _unsupportedController;
 /// 同一份带原生 JSON 的配置，但已打开「覆盖原配置」——用于验证下拉可编辑。
 late AppController _overrideController;
 
+/// 只打开「覆盖原配置的 DNS」：DNS 规则可编辑，路由规则仍只读。
+late AppController _dnsOnlyController;
+
+/// 只打开「覆盖原配置的路由」：路由规则可编辑，DNS 规则仍只读。
+late AppController _routeOnlyController;
+
 void main() {
   setUpAll(() async {
     final dir = Directory(
@@ -90,16 +96,54 @@ void main() {
     // 导入配置会把覆盖开关强制关掉（以配置文件为准），所以要在 initialize
     // 之后才打开它，模拟用户手动拨开开关。
     await _overrideController.updateSettings(
-      _overrideController.settings.copyWith(overrideProfileDnsRoute: true),
+      _overrideController.settings.copyWith(
+        overrideProfileDns: true,
+        overrideProfileRoute: true,
+      ),
+    );
+
+    Future<AppController> partialOverride(
+      String name, {
+      required bool dns,
+      required bool route,
+    }) async {
+      final dir = Directory('${Directory.systemTemp.path}/$name');
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final partialStorage = StorageService(overrideBaseDir: dir.path);
+      await partialStorage.saveProfiles(await storage.loadProfiles());
+      await partialStorage.saveActiveProfileId('raw');
+      final controller = AppController(storage: partialStorage);
+      await controller.initialize();
+      // 导入配置会强制关掉两个开关，initialize 之后才模拟用户分别打开。
+      await controller.updateSettings(
+        controller.settings.copyWith(
+          overrideProfileDns: dns,
+          overrideProfileRoute: route,
+        ),
+      );
+      return controller;
+    }
+
+    _dnsOnlyController = await partialOverride(
+      'merdian_routing_dns_only',
+      dns: true,
+      route: false,
+    );
+    _routeOnlyController = await partialOverride(
+      'merdian_routing_route_only',
+      dns: false,
+      route: true,
     );
   });
 
   tearDownAll(() {
     _unsupportedController.dispose();
     _overrideController.dispose();
+    _dnsOnlyController.dispose();
+    _routeOnlyController.dispose();
   });
 
-  testWidgets('RoutingScreen renders four tabs without error', (tester) async {
+  testWidgets('RoutingScreen renders five tabs without error', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
@@ -138,12 +182,17 @@ void main() {
     await tester.tap(find.text('路由规则').first);
     await tester.pumpAndSettle();
 
-    // 路由编辑页签已迁到「模板与部署」，本页只剩四个页签。
+    // Tab 5: 规则集
+    await tester.tap(find.text('规则集').first);
+    await tester.pumpAndSettle();
+    expect(find.text('规则集状态'), findsOneWidget);
+
+    // 路由编辑页签已迁到「模板与部署」，本页共五个页签。
     expect(find.text('路由编辑'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('DNS 设置页签提供「覆盖原配置」开关并写回设置', (tester) async {
+  testWidgets('DNS 设置页签只提供「覆盖原配置的 DNS」开关并独立写回设置', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
@@ -155,7 +204,8 @@ void main() {
       storage: StorageService(overrideBaseDir: '/tmp/merdian-routing-smoke'),
     );
     addTearDown(controller.dispose);
-    expect(controller.settings.overrideProfileDnsRoute, isFalse);
+    expect(controller.settings.overrideProfileDns, isFalse);
+    expect(controller.settings.overrideProfileRoute, isFalse);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -166,14 +216,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('覆盖原配置的 DNS 与路由'), findsOneWidget);
+    expect(find.text('覆盖原配置的 DNS'), findsOneWidget);
+    // 路由开关不在 DNS 页签里。
+    expect(find.text('覆盖原配置的路由'), findsNothing);
 
     await tester.tap(find.byType(Switch).first);
     // updateSettings 里有真实文件 IO，testWidgets 的 fake-async 不会推进它。
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
 
-    expect(controller.settings.overrideProfileDnsRoute, isTrue);
+    expect(controller.settings.overrideProfileDns, isTrue);
+    expect(controller.settings.overrideProfileRoute, isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -284,6 +337,51 @@ void main() {
     await tester.pumpAndSettle();
     // 「DNS 设置」是第一个页签，默认就在前台。
   }
+
+  /// 规则工具栏里的按钮是否可点（传 null 表示只读）。
+  bool toolbarButtonEnabled(WidgetTester tester, String label) {
+    final button = tester.widget<ButtonStyleButton>(
+      find.ancestor(
+        of: find.text(label),
+        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+      ),
+    );
+    return button.onPressed != null;
+  }
+
+  testWidgets('「覆盖原配置的 DNS」只解锁 DNS 规则，「覆盖原配置的路由」只解锁路由规则',
+      (tester) async {
+    // 只打开 DNS 覆盖。
+    await pumpDnsSettings(tester, _dnsOnlyController);
+    await tester.tap(find.text('DNS 规则').first);
+    await tester.pumpAndSettle();
+    expect(toolbarButtonEnabled(tester, '新增 DNS 规则'), isTrue);
+    expect(find.textContaining('当前以配置文件为准，打开「覆盖原配置的 DNS」'), findsNothing);
+
+    await tester.tap(find.text('路由规则').first);
+    await tester.pumpAndSettle();
+    expect(toolbarButtonEnabled(tester, '新增路由规则'), isFalse);
+    expect(
+      find.textContaining('当前以配置文件为准，打开「覆盖原配置的路由」'),
+      findsOneWidget,
+    );
+
+    // 只打开路由覆盖：结论应完全对称。
+    await pumpDnsSettings(tester, _routeOnlyController);
+    await tester.tap(find.text('DNS 规则').first);
+    await tester.pumpAndSettle();
+    expect(toolbarButtonEnabled(tester, '新增 DNS 规则'), isFalse);
+    expect(
+      find.textContaining('当前以配置文件为准，打开「覆盖原配置的 DNS」'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('路由规则').first);
+    await tester.pumpAndSettle();
+    expect(toolbarButtonEnabled(tester, '新增路由规则'), isTrue);
+    expect(find.textContaining('当前以配置文件为准，打开「覆盖原配置的路由」'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('混合模式下 DNS 地址显示配置文件里的实际 server，而非设置值',
       (tester) async {
@@ -570,5 +668,13 @@ void main() {
       expect(find.text('未命名路由规则'), findsNothing);
       expect(tester.takeException(), isNull);
     }
+
+    // 第五个页签在窄屏下同样不溢出。
+    await tester.ensureVisible(find.text('规则集').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('规则集').first, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.text('规则集状态'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

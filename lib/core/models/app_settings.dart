@@ -112,7 +112,12 @@ class AppSettings {
     this.routeDefaultFallbackDelay = '',
     List<CustomDnsServer>? customDnsServers,
     List<RouteRuleSetEntry>? routeRuleSets,
-    this.overrideProfileDnsRoute = false,
+    bool? overrideProfileDns,
+    bool? overrideProfileRoute,
+    bool? overrideProfileDnsRoute,
+    this.ruleSetHubTemplate = defaultRuleSetHubTemplate,
+    List<RuleSetSource>? ruleSetSources,
+    this.ruleSetDownloadViaProxy = false,
     this.routeProxyOutboundTag = defaultRouteProxyOutboundTag,
     this.dnsRemoteServerTag = defaultDnsRemoteServerTag,
     this.dnsDirectServerTag = defaultDnsDirectServerTag,
@@ -135,7 +140,12 @@ class AppSettings {
   })  : dnsRules = dnsRules ?? DnsRouteDefaults.defaultDnsRules,
         routeRules = routeRules ?? DnsRouteDefaults.defaultRouteRules,
         customDnsServers = customDnsServers ?? const [],
-        routeRuleSets = routeRuleSets ?? const [];
+        routeRuleSets = routeRuleSets ?? const [],
+        ruleSetSources = ruleSetSources ?? const [],
+        overrideProfileDns =
+            overrideProfileDns ?? overrideProfileDnsRoute ?? false,
+        overrideProfileRoute =
+            overrideProfileRoute ?? overrideProfileDnsRoute ?? false;
 
   final int mixedPort;
   final int clashApiPort;
@@ -209,12 +219,38 @@ class AppSettings {
   /// 用户自定义的路由规则集（`route.rule_set`）。
   final List<RouteRuleSetEntry> routeRuleSets;
 
-  /// 是否用「路由与 DNS」页的设置整体替换导入配置自带的 DNS 与路由规则。
+  /// 是否用「路由与 DNS」页的设置整体替换导入配置自带的 DNS。
   ///
   /// 只影响原生 sing-box JSON 与自定义订阅模板：关闭（默认）时保留原配置
-  /// 的 dns/route，再追加用户规则；打开时原配置的 DNS 服务器、DNS 规则、
-  /// 路由规则一律丢弃，运行时配置完全由本页设置生成。
-  final bool overrideProfileDnsRoute; // 默认 false
+  /// 的 DNS 服务器与规则，再追加用户规则；打开时原配置的 DNS 服务器与
+  /// DNS 规则一律丢弃，DNS 完全由本页设置生成。
+  final bool overrideProfileDns; // 默认 false
+
+  /// 是否用「路由与 DNS」页的设置整体替换导入配置自带的路由规则。
+  ///
+  /// 与 [overrideProfileDns] 正交：可以只覆盖 DNS 而保留原配置路由，也可以
+  /// 反过来。关闭时保留原配置的 `route.rules` / `route.final`，再追加用户
+  /// 规则；打开时整体替换。
+  final bool overrideProfileRoute; // 默认 false
+
+  /// 旧版单一开关的兼容读取。
+  ///
+  /// 历史 settings.json 只有 `overrideProfileDnsRoute` 一个键；两个新开关
+  /// 都打开才算「整体覆盖」。旧 UI / 单测仍可通过它读取与
+  /// `copyWith(overrideProfileDnsRoute: ...)` 写入（同时设置两个新字段）。
+  bool get overrideProfileDnsRoute => overrideProfileDns && overrideProfileRoute;
+
+  /// 规则集中心 URL 模板，支持 `{tag}` / `{kind}` / `{ext}`。
+  final String ruleSetHubTemplate;
+
+  /// 自定义规则集下载源，按顺序回退。
+  final List<RuleSetSource> ruleSetSources;
+
+  /// 下载规则集时是否优先经本机 Mixed 代理。
+  final bool ruleSetDownloadViaProxy;
+
+  static const String defaultRuleSetHubTemplate =
+      'https://raw.githubusercontent.com/SagerNet/sing-{kind}/rule-set/{tag}.{ext}';
   final List<RouteRule> routeRules; // 默认内置规则
 
   /// 「当前生效配置里对应角色的真实 tag」。
@@ -344,7 +380,12 @@ class AppSettings {
     String? routeDefaultFallbackDelay,
     List<CustomDnsServer>? customDnsServers,
     List<RouteRuleSetEntry>? routeRuleSets,
+    bool? overrideProfileDns,
+    bool? overrideProfileRoute,
     bool? overrideProfileDnsRoute,
+    String? ruleSetHubTemplate,
+    List<RuleSetSource>? ruleSetSources,
+    bool? ruleSetDownloadViaProxy,
     String? routeProxyOutboundTag,
     String? dnsRemoteServerTag,
     String? dnsDirectServerTag,
@@ -365,6 +406,14 @@ class AppSettings {
     List<String>? perAppProxyPackages,
     String? androidNetworkSwitchBehavior,
   }) {
+    // 新字段优先；只传旧字段时同步写两个开关，保证既有调用仍等价于
+    // 「DNS 与路由一起覆盖」。
+    final nextOverrideDns = overrideProfileDns ??
+        overrideProfileDnsRoute ??
+        this.overrideProfileDns;
+    final nextOverrideRoute = overrideProfileRoute ??
+        overrideProfileDnsRoute ??
+        this.overrideProfileRoute;
     return AppSettings(
       mixedPort: mixedPort ?? this.mixedPort,
       clashApiPort: clashApiPort ?? this.clashApiPort,
@@ -411,8 +460,12 @@ class AppSettings {
           routeDefaultFallbackDelay ?? this.routeDefaultFallbackDelay,
       customDnsServers: customDnsServers ?? this.customDnsServers,
       routeRuleSets: routeRuleSets ?? this.routeRuleSets,
-      overrideProfileDnsRoute:
-          overrideProfileDnsRoute ?? this.overrideProfileDnsRoute,
+      overrideProfileDns: nextOverrideDns,
+      overrideProfileRoute: nextOverrideRoute,
+      ruleSetHubTemplate: ruleSetHubTemplate ?? this.ruleSetHubTemplate,
+      ruleSetSources: ruleSetSources ?? this.ruleSetSources,
+      ruleSetDownloadViaProxy:
+          ruleSetDownloadViaProxy ?? this.ruleSetDownloadViaProxy,
       routeProxyOutboundTag:
           routeProxyOutboundTag ?? this.routeProxyOutboundTag,
       dnsRemoteServerTag: dnsRemoteServerTag ?? this.dnsRemoteServerTag,
@@ -478,7 +531,13 @@ class AppSettings {
       'routeDefaultFallbackDelay': routeDefaultFallbackDelay,
       'customDnsServers': customDnsServers.map((s) => s.toJson()).toList(),
       'routeRuleSets': routeRuleSets.map((s) => s.toJson()).toList(),
+      'overrideProfileDns': overrideProfileDns,
+      'overrideProfileRoute': overrideProfileRoute,
+      // 旧版本只会读这个键：写回两者的合取，降级读取时语义保持「一起覆盖」。
       'overrideProfileDnsRoute': overrideProfileDnsRoute,
+      'ruleSetHubTemplate': ruleSetHubTemplate,
+      'ruleSetSources': ruleSetSources.map((s) => s.toJson()).toList(),
+      'ruleSetDownloadViaProxy': ruleSetDownloadViaProxy,
       'routeProxyOutboundTag': routeProxyOutboundTag,
       'dnsRemoteServerTag': dnsRemoteServerTag,
       'dnsDirectServerTag': dnsDirectServerTag,
@@ -502,6 +561,10 @@ class AppSettings {
   }
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
+    // 旧版只有一个 `overrideProfileDnsRoute`：迁移时两个新开关都跟随它。
+    // 新键存在时以新键为准，支持「只覆盖 DNS / 只覆盖路由」的组合。
+    final legacyOverride =
+        (json['overrideProfileDnsRoute'] as bool?) ?? false;
     return AppSettings(
       mixedPort: (json['mixedPort'] as num?)?.toInt() ?? 7890,
       clashApiPort: (json['clashApiPort'] as num?)?.toInt() ?? 19090,
@@ -550,8 +613,15 @@ class AppSettings {
           (json['routeDefaultFallbackDelay'] as String?) ?? '',
       customDnsServers: _parseCustomDnsServers(json['customDnsServers']),
       routeRuleSets: _parseRouteRuleSets(json['routeRuleSets']),
-      overrideProfileDnsRoute:
-          (json['overrideProfileDnsRoute'] as bool?) ?? false,
+      overrideProfileDns:
+          (json['overrideProfileDns'] as bool?) ?? legacyOverride,
+      overrideProfileRoute:
+          (json['overrideProfileRoute'] as bool?) ?? legacyOverride,
+      ruleSetHubTemplate: (json['ruleSetHubTemplate'] as String?) ??
+          AppSettings.defaultRuleSetHubTemplate,
+      ruleSetSources: _parseRuleSetSources(json['ruleSetSources']),
+      ruleSetDownloadViaProxy:
+          (json['ruleSetDownloadViaProxy'] as bool?) ?? false,
       routeProxyOutboundTag: (json['routeProxyOutboundTag'] as String?) ??
           defaultRouteProxyOutboundTag,
       dnsRemoteServerTag: (json['dnsRemoteServerTag'] as String?) ??
@@ -627,6 +697,18 @@ class AppSettings {
         .map(
           (item) => RouteRuleSetEntry.fromJson(Map<String, dynamic>.from(item)),
         )
+        .toList();
+  }
+
+  /// 旧 settings.json 没有 `ruleSetSources` / `ruleSetHubTemplate` 时回到
+  /// 官方模板与空列表，不把缺失当成错误。
+  static List<RuleSetSource> _parseRuleSetSources(Object? raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((item) => RuleSetSource.fromJson(Map<String, dynamic>.from(item)))
+        .where((source) =>
+            source.id.trim().isNotEmpty || source.urlTemplate.trim().isNotEmpty)
         .toList();
   }
 

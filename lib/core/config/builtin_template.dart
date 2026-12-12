@@ -31,12 +31,16 @@ class BuiltinTemplate {
     required AppSettings settings,
     bool includeRegionGroups = true,
     bool includeAppGroups = true,
+    Map<String, String> localRuleSetPaths = const <String, String>{},
+    bool skipUncachedRemoteRuleSets = false,
   }) {
     final map = buildMap(
       profile: profile,
       settings: settings,
       includeRegionGroups: includeRegionGroups,
       includeAppGroups: includeAppGroups,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );
     return const JsonEncoder.withIndent('  ').convert(map);
   }
@@ -128,6 +132,8 @@ class BuiltinTemplate {
     required AppSettings settings,
     bool includeRegionGroups = true,
     bool includeAppGroups = true,
+    Map<String, String> localRuleSetPaths = const <String, String>{},
+    bool skipUncachedRemoteRuleSets = false,
   }) {
     final nodeOutbounds = profile.nodes
         .map(
@@ -219,6 +225,22 @@ class BuiltinTemplate {
     outbounds.addAll(nodeOutbounds);
     outbounds.add({'type': 'direct', 'tag': 'direct'});
 
+    // 规则集定义必须在同一份 route 块里输出，否则 DNS / 路由规则里的
+    // `rule_set` 全是悬空引用（H3）。已缓存的 remote 在这里直接本地化。
+    final ruleSetEntries = buildRuleSetEntries(
+      settings,
+      outbounds: outbounds,
+      outboundTags: <String>{
+        for (final outbound in outbounds)
+          if (outbound['tag'] is String) outbound['tag'] as String,
+      },
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+    );
+    final knownRuleSetTags = <String>{
+      for (final entry in ruleSetEntries) entry['tag'] as String,
+    };
+
     // ---- inbounds -------------------------------------------------------
     // 与精简合成共用同一份入站定义，设置改动在两种模式下表现一致。
     final inbounds = buildAppInbounds(settings);
@@ -263,7 +285,7 @@ class BuiltinTemplate {
         for (final app in apps)
           {'domain_suffix': app.domains, 'server': dnsRemoteTag},
       ...dnsRulePrelude(settings, hasNodes: hasNodes),
-      ...userDnsRules(settings),
+      ...userDnsRules(settings, knownRuleSetTags: knownRuleSetTags),
     ].where((rule) {
       final target = rule['server'];
       return target is! String || target.isEmpty || dnsServerTags.contains(target);
@@ -281,7 +303,11 @@ class BuiltinTemplate {
         {'domain_suffix': app.domains, 'outbound': 'app-${app.id}'},
       // 用户在「路由与 DNS」页编辑的结构化规则（默认含国内域名直连）。
       // 分组模板没有 proxy，用户规则的代理动作统一落到 connect。
-      ...userRouteRules(settings, proxyTag: 'connect'),
+      ...userRouteRules(
+        settings,
+        proxyTag: 'connect',
+        knownRuleSetTags: knownRuleSetTags,
+      ),
       // 国内 CIDR 兜底：只在国内直连开启时加入。
       if (settings.bypassLanAndChina)
         {'ip_cidr': _chinaCidrs, 'outbound': 'direct'},
@@ -312,6 +338,7 @@ class BuiltinTemplate {
         'auto_detect_interface': settings.routeAutoDetectInterface,
         // DNS 关闭时不能引用不存在的 dns-direct，否则内核校验失败。
         if (settings.dnsEnabled) 'default_domain_resolver': dnsDirectTag,
+        if (ruleSetEntries.isNotEmpty) 'rule_set': ruleSetEntries,
         'rules': routeRules,
         'final': routeFinal,
       },

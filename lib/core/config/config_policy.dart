@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../models/app_settings.dart';
 import '../models/dns_route_options.dart';
 import 'dns_route_builder.dart';
+import 'rule_set_catalog.dart';
 
 /// 配置策略：所有配置合成路径（精简合成、分组增强模板、原生 JSON、
 /// 订阅模板）共用的「设置 → sing-box 配置」规则。
@@ -45,17 +46,17 @@ List<RouteRule> effectiveRouteRules(AppSettings settings) {
 }
 
 /// 用户可编辑的 DNS 规则（已按绕过开关与启用状态过滤）。
+///
+/// [knownRuleSetTags] 为 null 时按设置里启用的规则集过滤；调用方在
+/// 「覆盖/混合」路径上应传入本次配置里**真实会输出**的 tag 集合，否则
+/// 未缓存而被跳过的 remote 规则集仍会被规则引用，形成悬空引用。
 List<Map<String, dynamic>> userDnsRules(
   AppSettings settings, {
-  Set<String> extraRuleSetTags = const <String>{},
+  Set<String>? knownRuleSetTags,
 }) =>
     buildDnsRules(
       effectiveDnsRules(settings),
-      knownRuleSetTags: <String>{
-        for (final rs in settings.routeRuleSets)
-          if (rs.enabled && rs.tag.trim().isNotEmpty) rs.tag.trim(),
-        ...extraRuleSetTags,
-      },
+      knownRuleSetTags: knownRuleSetTags ?? _enabledSettingsRuleSetTags(settings),
     );
 
 /// 用户可编辑的路由规则（已按绕过开关与启用状态过滤）。
@@ -67,12 +68,19 @@ List<Map<String, dynamic>> userRouteRules(
   AppSettings settings, {
   String? proxyTag,
   String? directTag,
+  Set<String>? knownRuleSetTags,
 }) =>
     buildRouteRules(
       effectiveRouteRules(settings),
       proxyTag: proxyTag ?? settings.effectiveRouteProxyOutboundTag,
       directTag: directTag ?? logicalDirectTag,
+      knownRuleSetTags: knownRuleSetTags,
     );
+
+Set<String> _enabledSettingsRuleSetTags(AppSettings settings) => <String>{
+      for (final rs in settings.routeRuleSets)
+        if (rs.enabled && rs.tag.trim().isNotEmpty) rs.tag.trim(),
+    };
 
 /// 路由规则的固定前缀，按「最具体 → 最宽泛」排列：
 /// sniff → hijack-dns → 私有网段直连 → Clash 模式。
@@ -184,6 +192,87 @@ String? resolveProfileDirectOutbound(Iterable<Map> outbounds) {
   return firstDirect?['tag'] as String?;
 }
 
+/// 生成 `route.rule_set` 条目（所有合成路径共用）。
+///
+/// 关键行为：
+///   * 已缓存 / 显式本地的规则集输出 `type: local`，内核启动零网络 I/O；
+///   * remote 条目缺 URL 时用规则集中心模板 / 指定源渲染；
+///   * [skipUncachedRemoteRuleSets] 为 true 时跳过没有本地缓存的 remote，
+///     防止运行中的热重载被一次下载超时打挂；调用方必须把返回的 tag 集合
+///     传给规则构建器，避免留下悬空 `rule_set` 引用。
+List<Map<String, dynamic>> buildRuleSetEntries(
+  AppSettings settings, {
+  Iterable<Map> outbounds = const <Map>[],
+  Set<String> outboundTags = const <String>{},
+  bool requireExistingTags = false,
+  Map<String, String> localRuleSetPaths = const <String, String>{},
+  bool skipUncachedRemoteRuleSets = false,
+}) {
+  final out = <Map<String, dynamic>>[];
+  final emitted = <String>{};
+  for (final entry in settings.routeRuleSets) {
+    if (!entry.enabled) continue;
+    final tag = entry.tag.trim();
+    if (tag.isEmpty || emitted.contains(tag)) continue;
+
+    var resolved = entry;
+    if (entry.type == RouteRuleSetType.remote) {
+      final localPath = localRuleSetPaths[tag]?.trim() ?? '';
+      if (localPath.isNotEmpty) {
+        out.add({
+          'type': RouteRuleSetType.local.id,
+          'tag': tag,
+          'format': entry.format.id,
+          'path': localPath,
+        });
+        emitted.add(tag);
+        continue;
+      }
+      if (skipUncachedRemoteRuleSets) continue;
+      final url = _resolveRuleSetUrl(entry, settings);
+      if (url.isEmpty) continue;
+      resolved = entry.copyWith(url: url);
+    }
+
+    final built = buildRouteRuleSetEntry(
+      resolved,
+      outbounds: outbounds,
+      outboundTags: outboundTags,
+      requireExistingTags: requireExistingTags,
+    );
+    if (built == null) continue;
+    out.add(built);
+    emitted.add(tag);
+  }
+  return out;
+}
+
+/// 解析 remote 条目的下载地址：指定源 → 自身 url → 规则集中心模板。
+String _resolveRuleSetUrl(
+  RouteRuleSetEntry entry,
+  AppSettings settings,
+) {
+  final sourceId = entry.sourceId.trim();
+  if (sourceId.isNotEmpty) {
+    for (final source in settings.ruleSetSources) {
+      if (!source.enabled || source.id != sourceId) continue;
+      final rendered = renderRuleSetUrlTemplate(
+        source.urlTemplate,
+        tag: entry.tag,
+        format: entry.format,
+      );
+      if (rendered.isNotEmpty) return rendered;
+    }
+  }
+  final own = entry.url.trim();
+  if (own.isNotEmpty) return own;
+  return renderRuleSetUrlTemplate(
+    settings.ruleSetHubTemplate,
+    tag: entry.tag,
+    format: entry.format,
+  );
+}
+
 /// 按设置生成完整的 `dns` 块（精简合成与「覆盖原配置」共用）。
 ///
 /// [hasNodes] 决定是否生成经代理的 dns-remote；[proxyTag] 是 dns-remote 的
@@ -199,6 +288,7 @@ Map<String, dynamic> buildGeneratedDnsBlock(
   required String? proxyTag,
   bool requireExistingTags = false,
   Iterable<Map> outbounds = const <Map>[],
+  Set<String>? knownRuleSetTags,
 }) {
   // 服务器 tag 取设置里记录的真实 tag（精简合成与分组模板的默认值就是
   // dns-direct / dns-remote / dns-local，输出不变）。
@@ -265,7 +355,7 @@ Map<String, dynamic> buildGeneratedDnsBlock(
       directTag: directTag,
       remoteTag: remoteTag,
     ),
-    ...userDnsRules(settings),
+    ...userDnsRules(settings, knownRuleSetTags: knownRuleSetTags),
   ]) {
     if (!requireExistingTags || _dnsRuleTargetExists(rule, serverTags)) {
       rules.add(rule);
@@ -303,12 +393,49 @@ Map<String, dynamic> buildGeneratedRouteBlock(
   Set<String> outboundTags = const <String>{},
   bool requireExistingTags = false,
   Iterable<Map> outbounds = const <Map>[],
+  Map<String, String> localRuleSetPaths = const <String, String>{},
+  bool skipUncachedRemoteRuleSets = false,
+  Set<String> extraKnownRuleSetTags = const <String>{},
+  Set<String>? dnsServerTags,
 }) {
+  // 先算出真实会输出的规则集，规则里的 rule_set 只能引用这些 tag。
+  final ruleSets = buildRuleSetEntries(
+    settings,
+    outbounds: outbounds,
+    outboundTags: outboundTags,
+    requireExistingTags: requireExistingTags,
+    localRuleSetPaths: localRuleSetPaths,
+    skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+  );
+  final knownRuleSetTags = <String>{
+    for (final entry in ruleSets)
+      if (entry['tag'] is String) entry['tag'] as String,
+    ...extraKnownRuleSetTags,
+  };
+
+  // DNS 关闭时不会生成 dns 块，任何 resolve 规则都会指向不存在的服务器，
+  // 因此这里必须用空集合把它们全部过滤掉。
+  final resolverTags = dnsServerTags ??
+      (settings.dnsEnabled
+          ? <String>{
+              settings.effectiveDnsDirectServerTag,
+              settings.effectiveDnsLocalServerTag,
+              if (hasNodes) settings.effectiveDnsRemoteServerTag,
+              for (final custom in settings.customDnsServers)
+                if (custom.enabled && custom.isUsable) custom.tag.trim(),
+            }
+          : const <String>{});
+
   final rules = <Map<String, dynamic>>[];
   for (final rule in <Map<String, dynamic>>[
     ...routeRulePrelude(settings, hasNodes: hasNodes, proxyTag: proxyTag),
-    ...userRouteRules(settings, proxyTag: proxyTag),
+    ...userRouteRules(
+      settings,
+      proxyTag: proxyTag,
+      knownRuleSetTags: knownRuleSetTags,
+    ),
   ]) {
+    if (!_resolveRuleTargetExists(rule, resolverTags)) continue;
     final target = rule['outbound'];
     // sniff / hijack-dns 等动作规则没有出站目标，原样保留。
     if (target is! String) {
@@ -344,41 +471,26 @@ Map<String, dynamic> buildGeneratedRouteBlock(
     );
   }
 
-  final ruleSets = <Map<String, dynamic>>[];
-  final emittedRuleSetTags = <String>{};
-  for (final entry in settings.routeRuleSets) {
-    if (!entry.enabled) continue;
-    final built = buildRouteRuleSetEntry(
-      entry,
-      outbounds: outbounds,
-      outboundTags: outboundTags,
-      requireExistingTags: requireExistingTags,
-    );
-    if (built == null) continue;
-    if (!emittedRuleSetTags.add(built['tag'] as String)) continue;
-    ruleSets.add(built);
-  }
-
-  // default_domain_resolver 只能指向本块真实生成的服务器：设置里指定的
-  // 解析器不存在时退回直连服务器，否则内核 start 报 server not found。
-  final resolverTags = <String>{
-    settings.effectiveDnsDirectServerTag,
-    settings.effectiveDnsLocalServerTag,
-    if (hasNodes) settings.effectiveDnsRemoteServerTag,
-    for (final custom in settings.customDnsServers)
-      if (custom.enabled && custom.isUsable) custom.tag.trim(),
-  };
+  // default_domain_resolver 只能指向真实存在的服务器：设置里指定的解析器
+  // 不存在时退回直连服务器，否则内核 start 报 server not found。
   final wantedResolver = settings.routeDefaultDomainResolver.trim();
-  final defaultResolver =
-      wantedResolver.isNotEmpty && resolverTags.contains(wantedResolver)
-          ? wantedResolver
-          : settings.effectiveDnsDirectServerTag;
+  String? defaultResolver;
+  if (resolverTags.isNotEmpty) {
+    if (wantedResolver.isNotEmpty && resolverTags.contains(wantedResolver)) {
+      defaultResolver = wantedResolver;
+    } else if (resolverTags.contains(directTag ?? logicalDirectTag)) {
+      defaultResolver = directTag ?? logicalDirectTag;
+    } else {
+      defaultResolver = resolverTags.first;
+    }
+  }
 
   return {
     'auto_detect_interface': settings.routeAutoDetectInterface,
     // DNS 关闭时不能引用不存在的 dns-direct，否则内核校验失败。
     // tag 取设置里的直连服务器名：导入配置后它可能不叫 dns-direct。
-    if (settings.dnsEnabled) 'default_domain_resolver': defaultResolver,
+    if (settings.dnsEnabled && defaultResolver != null)
+      'default_domain_resolver': defaultResolver,
     if (settings.routeFindProcess) 'find_process': true,
     if (settings.routeOverrideAndroidVpn) 'override_android_vpn': true,
     if (settings.routeDefaultInterface.trim().isNotEmpty)
@@ -405,6 +517,19 @@ Map<String, dynamic> buildGeneratedRouteBlock(
 
 /// DNS 规则是否指向已生成的服务器；`reject` 等动作规则没有目标，视为有效。
 bool _dnsRuleTargetExists(Map<String, dynamic> rule, Set<String> serverTags) {
+  final server = rule['server'];
+  return server is! String || server.isEmpty || serverTags.contains(server);
+}
+
+/// `resolve` 动作的 `server` 必须指向真实存在的 DNS 服务器。
+///
+/// 与 `rule_set` 一样，这类悬空引用 `check config` 不报，只有内核真正启动
+/// 解析器时才暴露。
+bool _resolveRuleTargetExists(
+  Map<String, dynamic> rule,
+  Set<String> serverTags,
+) {
+  if (rule['action'] != 'resolve') return true;
   final server = rule['server'];
   return server is! String || server.isEmpty || serverTags.contains(server);
 }
@@ -607,13 +732,20 @@ const Map<String, String> _knownDnsIps = <String, String>{
 ///   * `experimental.clash_api` —— 始终跟随 App 设置；
 ///   * `dns` / `route` —— 对原生 JSON 与自定义模板追加用户规则并校准
 ///     最终出口/自动探测。生成类配置已由各自合成器应用过，不需要重复。
-///   * 「覆盖原配置」开关（[AppSettings.overrideProfileDnsRoute]）打开时，
-///     原生 JSON 与自定义模板的 `dns` 块和 `route.rules` / `route.final`
-///     不再保留，整体替换为按设置生成的结果（见 `_replaceProfileDnsRoute`）。
+///   * 「覆盖原配置的 DNS / 路由」两个独立开关
+///     （[AppSettings.overrideProfileDns] / [AppSettings.overrideProfileRoute]）
+///     打开时，原生 JSON 与自定义模板的 `dns` 块或 `route.rules` /
+///     `route.final` 分别整体替换为按设置生成的结果，支持 4 种正交组合。
+///
+/// [localRuleSetPaths] 把已缓存的 remote 规则集改写为 `type: local`；
+/// [skipUncachedRemoteRuleSets] 为 true 时跳过未缓存的 remote，避免运行时
+/// 热重载被下载超时拖垮。
 Map<String, dynamic> applySettingsOverlay(
   Map<String, dynamic> input,
   AppSettings settings, {
   ConfigOrigin origin = ConfigOrigin.generated,
+  Map<String, String> localRuleSetPaths = const <String, String>{},
+  bool skipUncachedRemoteRuleSets = false,
 }) {
   final root = _deepCopy(input);
 
@@ -642,12 +774,19 @@ Map<String, dynamic> applySettingsOverlay(
   experimental['clash_api'] = clashApi;
   root['experimental'] = experimental;
 
-  if (settings.overrideProfileDnsRoute && origin != ConfigOrigin.generated) {
-    _replaceProfileDnsRoute(root, settings);
-    return root;
-  }
+  final overrideDns =
+      settings.overrideProfileDns && origin != ConfigOrigin.generated;
+  final overrideRoute =
+      settings.overrideProfileRoute && origin != ConfigOrigin.generated;
 
-  if (!settings.dnsEnabled) {
+  if (overrideDns) {
+    _replaceProfileDns(
+      root,
+      settings,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+    );
+  } else if (!settings.dnsEnabled) {
     root.remove('dns');
     // 原生 JSON / 模板可能残留 default_domain_resolver；DNS 关闭后它指向
     // 不存在的 server，会被内核拒绝。
@@ -663,20 +802,146 @@ Map<String, dynamic> applySettingsOverlay(
     // check config 抓不到。必须全部清掉。
     _dropStaleDomainResolvers(root);
   } else if (origin != ConfigOrigin.generated) {
-    _overlayDns(root, settings);
+    _overlayDns(
+      root,
+      settings,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+    );
   }
 
-  _overlayRoute(root, settings);
+  if (overrideRoute) {
+    _replaceProfileRoute(
+      root,
+      settings,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+    );
+  } else {
+    _overlayRoute(
+      root,
+      settings,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+    );
+  }
+
+  _ensureCacheFile(root);
   return root;
 }
 
-/// 「覆盖原配置」：DNS 与路由规则整体替换为按设置生成的结果。
+/// 「覆盖原配置的 DNS」：只替换 `dns` 块，路由规则保持原配置。
 ///
-/// 与混合模式的区别：原配置自带的 DNS 服务器、DNS 规则、路由规则和
-/// 最终出口一律丢弃，不参与合并。入站、Clash API、日志仍由上面的公共
-/// 覆盖逻辑重建。outbounds 保持不动，因此出站 tag 可能与精简配置不同，
-/// 代理目标统一经 [resolveProfileProxyOutbound] 映射。
-void _replaceProfileDnsRoute(Map<String, dynamic> root, AppSettings settings) {
+/// DNS 服务器被整体替换后，原配置出站 / 入站上的 `domain_resolver`、以及
+/// `route.default_domain_resolver` 与 `action: resolve` 规则里的旧 server
+/// 都会悬空，必须同步校准。路由规则本身保留（除非路由开关也打开）。
+void _replaceProfileDns(
+  Map<String, dynamic> root,
+  AppSettings settings, {
+  required Map<String, String> localRuleSetPaths,
+  required bool skipUncachedRemoteRuleSets,
+}) {
+  final outbounds = _asMapList(root['outbounds']);
+  final proxyTag = resolveProfileProxyOutbound(outbounds);
+  final outboundTags = <String>{
+    for (final outbound in outbounds)
+      if (outbound['tag'] is String) outbound['tag'] as String,
+  };
+  final route = root['route'] is Map
+      ? Map<String, dynamic>.from(root['route'] as Map)
+      : <String, dynamic>{};
+  final preservedRuleSetTags = <String>{
+    for (final entry in _asMapList(route['rule_set']))
+      if (entry['tag'] is String) entry['tag'] as String,
+  };
+  final effectiveRuleSetTags = <String>{
+    for (final entry in buildRuleSetEntries(
+      settings,
+      outbounds: outbounds,
+      outboundTags: outboundTags,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+    ))
+      if (entry['tag'] is String) entry['tag'] as String,
+  };
+  final knownRuleSetTags = <String>{
+    ...preservedRuleSetTags,
+    ...effectiveRuleSetTags,
+  };
+
+  if (!settings.dnsEnabled) {
+    root.remove('dns');
+    route.remove('default_domain_resolver');
+    // 整个 dns 块都没了：resolve 规则的 server 一定悬空，只能丢弃。
+    route['rules'] = <Map<String, dynamic>>[
+      for (final rule in _asMapList(route['rules']))
+        if (rule['action'] != 'resolve') rule,
+    ];
+    root['route'] = route;
+    _dropStaleDomainResolvers(root);
+    return;
+  }
+
+  final dns = buildGeneratedDnsBlock(
+    settings,
+    hasNodes: proxyTag != null,
+    proxyTag: proxyTag,
+    requireExistingTags: true,
+    outbounds: outbounds,
+    knownRuleSetTags: knownRuleSetTags,
+  );
+  root['dns'] = dns;
+  _dropStaleDomainResolvers(root, dns);
+
+  final serverTags = <String>{
+    for (final server in _asMapList(dns['servers']))
+      if (server['tag'] is String) server['tag'] as String,
+  };
+  final fallbackResolver = serverTags.contains(
+    settings.effectiveDnsDirectServerTag,
+  )
+      ? settings.effectiveDnsDirectServerTag
+      : (serverTags.isEmpty ? null : serverTags.first);
+
+  final currentResolver = route['default_domain_resolver'];
+  if (currentResolver is String &&
+      currentResolver.isNotEmpty &&
+      !serverTags.contains(currentResolver)) {
+    if (fallbackResolver != null) {
+      route['default_domain_resolver'] = fallbackResolver;
+    } else {
+      route.remove('default_domain_resolver');
+    }
+  }
+
+  final resolvedRules = <Map<String, dynamic>>[];
+  for (final rule in _asMapList(route['rules'])) {
+    if (rule['action'] == 'resolve') {
+      final server = rule['server'];
+      if (server is String &&
+          server.isNotEmpty &&
+          !serverTags.contains(server)) {
+        if (fallbackResolver == null) continue;
+        resolvedRules.add({...rule, 'server': fallbackResolver});
+        continue;
+      }
+    }
+    resolvedRules.add(rule);
+  }
+  route['rules'] = resolvedRules;
+  root['route'] = route;
+}
+
+/// 「覆盖原配置的路由」：只替换 `route.rules` / `route.final` / `rule_set`。
+///
+/// 原配置的 DNS 保持不动；生成的 `default_domain_resolver` 会基于**实际
+/// 保留的** `dns.servers` 校验，避免写出设置里默认但原配置没有的 tag。
+void _replaceProfileRoute(
+  Map<String, dynamic> root,
+  AppSettings settings, {
+  required Map<String, String> localRuleSetPaths,
+  required bool skipUncachedRemoteRuleSets,
+}) {
   final outbounds = _asMapList(root['outbounds']);
   final proxyTag = resolveProfileProxyOutbound(outbounds);
   final directTag = resolveProfileDirectOutbound(outbounds);
@@ -685,28 +950,22 @@ void _replaceProfileDnsRoute(Map<String, dynamic> root, AppSettings settings) {
       if (outbound['tag'] is String) outbound['tag'] as String,
   };
 
-  if (!settings.dnsEnabled) {
-    root.remove('dns');
-  } else {
-    final dns = buildGeneratedDnsBlock(
-      settings,
-      hasNodes: proxyTag != null,
-      proxyTag: proxyTag,
-      requireExistingTags: true,
-      outbounds: outbounds,
-    );
-    root['dns'] = dns;
-    _dropStaleDomainResolvers(root, dns);
-  }
+  final dns = root['dns'];
+  final Set<String> dnsServerTags = settings.dnsEnabled && dns is Map
+      ? <String>{
+          for (final server in _asMapList(dns['servers']))
+            if (server['tag'] is String) server['tag'] as String,
+        }
+      : const <String>{};
 
-  // route 里的其他字段（geoip、default_interface 等）不属于「规则」，
-  // 原样保留，只替换规则与最终出口。rule_set 由设置生成，但原配置里
-  // 未被同名条目覆盖的定义也保留下来：它们不影响运行时，删掉反而会让
-  // 用户以为规则集丢了。
   final route = root['route'] is Map
       ? Map<String, dynamic>.from(root['route'] as Map)
       : <String, dynamic>{};
   final preservedRuleSets = _asMapList(route['rule_set']);
+  final preservedTags = <String>{
+    for (final entry in preservedRuleSets)
+      if (entry['tag'] is String) entry['tag'] as String,
+  };
   final generated = buildGeneratedRouteBlock(
     settings,
     hasNodes: proxyTag != null,
@@ -715,6 +974,10 @@ void _replaceProfileDnsRoute(Map<String, dynamic> root, AppSettings settings) {
     outboundTags: outboundTags,
     requireExistingTags: true,
     outbounds: outbounds,
+    localRuleSetPaths: localRuleSetPaths,
+    skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+    extraKnownRuleSetTags: preservedTags,
+    dnsServerTags: dnsServerTags,
   );
   final generatedRuleSets = _asMapList(generated.remove('rule_set'));
   final mergedRuleSets = _mergeRuleSets(preservedRuleSets, generatedRuleSets);
@@ -727,6 +990,23 @@ void _replaceProfileDnsRoute(Map<String, dynamic> root, AppSettings settings) {
     route['rule_set'] = mergedRuleSets;
   }
   root['route'] = route;
+}
+
+/// 默认开启 `experimental.cache_file`，让 remote 规则集跨重启复用缓存。
+///
+/// 原配置已经写了 `cache_file`（包括显式 `enabled: false`）时原样保留：
+/// 用户的显式选择优先。
+void _ensureCacheFile(Map<String, dynamic> root) {
+  final experimental = root['experimental'] is Map
+      ? Map<String, dynamic>.from(root['experimental'] as Map)
+      : <String, dynamic>{};
+  if (experimental['cache_file'] is! Map) {
+    experimental['cache_file'] = <String, dynamic>{
+      'enabled': true,
+      'path': 'cache.db',
+    };
+  }
+  root['experimental'] = experimental;
 }
 
 /// 按 tag 合并规则集。
@@ -818,7 +1098,12 @@ Map<String, dynamic> _withoutStaleDomainResolver(
   return Map<String, dynamic>.from(item)..remove('domain_resolver');
 }
 
-void _overlayDns(Map<String, dynamic> root, AppSettings settings) {
+void _overlayDns(
+  Map<String, dynamic> root,
+  AppSettings settings, {
+  required Map<String, String> localRuleSetPaths,
+  required bool skipUncachedRemoteRuleSets,
+}) {
   final dns = root['dns'];
   if (dns is! Map) return;
 
@@ -831,7 +1116,30 @@ void _overlayDns(Map<String, dynamic> root, AppSettings settings) {
   final rules = _asMapList(map['rules']);
   final seen = <String>{for (final rule in rules) canonicalJson(rule)};
 
-  for (final rule in userDnsRules(settings)) {
+  // 规则里的 rule_set 只能引用最终 route.rule_set 里真实存在的 tag：
+  // 原配置保留下来的定义 + 本次会追加的设置条目（跳过未缓存 remote）。
+  final preservedRuleSetTags = <String>{
+    for (final entry in _asMapList(_routeMap(root)['rule_set']))
+      if (entry['tag'] is String) entry['tag'] as String,
+  };
+  final appendedRuleSetTags = <String>{
+    for (final entry in buildRuleSetEntries(
+      settings,
+      outbounds: _asMapList(root['outbounds']),
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+    ))
+      if (entry['tag'] is String) entry['tag'] as String,
+  };
+  final knownRuleSetTags = <String>{
+    ...preservedRuleSetTags,
+    ...appendedRuleSetTags,
+  };
+
+  for (final rule in userDnsRules(
+    settings,
+    knownRuleSetTags: knownRuleSetTags,
+  )) {
     final server = rule['server'];
     // 自定义模板的服务器 tag 可能与 App 设置不同，找不到就跳过，
     // 避免生成一条指向不存在服务器的 DNS 规则。
@@ -853,7 +1161,12 @@ void _overlayDns(Map<String, dynamic> root, AppSettings settings) {
   root['dns'] = map;
 }
 
-void _overlayRoute(Map<String, dynamic> root, AppSettings settings) {
+void _overlayRoute(
+  Map<String, dynamic> root,
+  AppSettings settings, {
+  required Map<String, String> localRuleSetPaths,
+  required bool skipUncachedRemoteRuleSets,
+}) {
   final route = root['route'] is Map
       ? Map<String, dynamic>.from(root['route'] as Map)
       : <String, dynamic>{};
@@ -893,6 +1206,10 @@ void _overlayRoute(Map<String, dynamic> root, AppSettings settings) {
     for (final outbound in outbounds)
       if (outbound['tag'] is String) outbound['tag'] as String,
   };
+  final dnsServerTags = <String>{
+    for (final server in _asMapList(_routeDnsServers(root)))
+      if (server['tag'] is String) server['tag'] as String,
+  };
   // 导入配置的直连/代理出站常常不叫 `direct` / `proxy`。以配置里的真实出站
   // 为准：设置里记录的 tag 在配置中存在就用它，否则按出站类型反查。
   // 两个都找不到时退回逻辑名，下面的存在性检查会把规则丢掉，不会留下悬空
@@ -905,10 +1222,35 @@ void _overlayRoute(Map<String, dynamic> root, AppSettings settings) {
       : resolveProfileProxyOutbound(outbounds) ?? configuredProxy;
 
   bool targetExists(Map<String, dynamic> rule) {
+    if (!_resolveRuleTargetExists(rule, dnsServerTags)) return false;
     final target = rule['outbound'];
     return target is! String ||
         target.isEmpty ||
         outboundTags.contains(target);
+  }
+
+  // 规则集先合并，再构建规则：规则里的 rule_set 必须能在最终 route 块里
+  // 找到定义（H1）。原配置定义优先，设置里新增 / 本地化的条目追加。
+  final customRuleSets = buildRuleSetEntries(
+    settings,
+    outbounds: outbounds,
+    outboundTags: outboundTags,
+    localRuleSetPaths: localRuleSetPaths,
+    skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+  );
+  final mergedRuleSets = _mergeRuleSets(
+    _asMapList(route['rule_set']),
+    customRuleSets,
+    preferGenerated: false,
+  );
+  final knownRuleSetTags = <String>{
+    for (final entry in mergedRuleSets)
+      if (entry['tag'] is String) entry['tag'] as String,
+  };
+  if (mergedRuleSets.isEmpty) {
+    route.remove('rule_set');
+  } else {
+    route['rule_set'] = mergedRuleSets;
   }
 
   // 动态规则（id 以 `dyn-` 开头）是用户在「实时连接 / 路由规则」里即时添加
@@ -929,6 +1271,7 @@ void _overlayRoute(Map<String, dynamic> root, AppSettings settings) {
     dynamicRules,
     proxyTag: proxyTag,
     directTag: directTag,
+    knownRuleSetTags: knownRuleSetTags,
   );
   final inserted = <Map<String, dynamic>>[];
   for (final rule in builtDynamic) {
@@ -947,6 +1290,7 @@ void _overlayRoute(Map<String, dynamic> root, AppSettings settings) {
     regularRules,
     proxyTag: proxyTag,
     directTag: directTag,
+    knownRuleSetTags: knownRuleSetTags,
   )) {
     if (!targetExists(rule)) continue;
     if (seen.add(canonicalJson(rule))) rules.add(rule);
@@ -960,25 +1304,6 @@ void _overlayRoute(Map<String, dynamic> root, AppSettings settings) {
     route['final'] = wanted;
   }
 
-  // 规则集按 tag 合并：原配置自带的定义优先（可能带界面没有的扩展字段），
-  // 设置里新增的追加在后面。
-  final customRuleSets = <Map<String, dynamic>>[];
-  for (final entry in settings.routeRuleSets) {
-    if (!entry.enabled) continue;
-    final built = buildRouteRuleSetEntry(
-      entry,
-      outbounds: outbounds,
-      outboundTags: outboundTags,
-    );
-    if (built != null) customRuleSets.add(built);
-  }
-  if (customRuleSets.isNotEmpty) {
-    route['rule_set'] = _mergeRuleSets(
-      _asMapList(route['rule_set']),
-      customRuleSets,
-      preferGenerated: false,
-    );
-  }
   root['route'] = route;
 }
 
@@ -998,6 +1323,17 @@ bool _isFixedRoutePrelude(Map<String, dynamic> rule) {
 
 Map<String, dynamic> _deepCopy(Map<String, dynamic> value) =>
     jsonDecode(jsonEncode(value)) as Map<String, dynamic>;
+
+Map<String, dynamic> _routeMap(Map<String, dynamic> root) =>
+    root['route'] is Map
+        ? Map<String, dynamic>.from(root['route'] as Map)
+        : <String, dynamic>{};
+
+List<Map<String, dynamic>> _routeDnsServers(Map<String, dynamic> root) {
+  final dns = root['dns'];
+  if (dns is! Map) return const <Map<String, dynamic>>[];
+  return _asMapList(dns['servers']);
+}
 
 List<Map<String, dynamic>> _asMapList(Object? value) {
   if (value is! List) return <Map<String, dynamic>>[];

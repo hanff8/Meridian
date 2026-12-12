@@ -197,7 +197,10 @@ native/                                各平台生成的核心动态库与 macO
 - `lib/core/config/node_grouper.dart` — 17 个地区的关键字/缩写识别。
 - `lib/core/config/app_grouper.dart` — 8 类应用的域名分组表。
 - `lib/core/config/dns_route_builder.dart` — `DnsRule` / `RouteRule` 模型（sing-box v1.14 全量匹配字段与官方英文 `action` 枚举）、默认规则与规则构建。
-- `lib/core/models/dns_route_options.dart` — 自定义 DNS 服务器 (`CustomDnsServer`) 与路由规则集 (`RouteRuleSetEntry`) 模型与构建。
+- `lib/core/config/rule_set_catalog.dart` — 规则集预设目录与 `{tag}` / `{kind}` / `{ext}` URL 模板渲染（纯 Dart）。
+- `lib/core/config/rule_set_service.dart` — `.srs` 多源回退下载、魔数校验、原子落盘与本地缓存扫描（纯 Dart）。
+- `lib/core/models/dns_route_options.dart` — 自定义 DNS 服务器 (`CustomDnsServer`)、路由规则集 (`RouteRuleSetEntry`) 与规则集源/缓存状态模型与构建。
+- `lib/ui/widgets/rule_set_panel.dart` — 「路由与 DNS · 规则集」页签：缓存状态、规则集中心模板、多源管理与规则集定义编辑。
 - `lib/core/models/template_variable.dart` — 模板生成页自定义占位符变量（订阅节点组绑定 / 文本替换）模型。
 - `lib/core/net/outbound_ip_detector.dart` — 经本地 Mixed 入站代理多源回退探测出站出口 IP 与归属地。
 - `lib/ui/widgets/json_code_viewer.dart` — 纯 Flutter JSON 语法高亮与代码折叠预览/编辑组件。
@@ -238,27 +241,32 @@ native/                                各平台生成的核心动态库与 macO
 
 因此原生 JSON 也会跟随 `AppSettings`，不要再假设它会完全绕过设置。
 
-**「覆盖原配置」开关**（`AppSettings.overrideProfileDnsRoute`，默认关闭，入口在「路由与 DNS · DNS 设置」页签顶部）改变上面第 4 条的行为：
+**「覆盖原配置」双开关**（`AppSettings.overrideProfileDns` / `AppSettings.overrideProfileRoute`，默认均为 false，入口分别在「路由与 DNS · DNS 设置」与「路由策略」页签顶部）各自独立改变上面第 4 条的行为：
 
-- 关闭（默认）：即上面的混合模式。
-- 打开（且 `origin != ConfigOrigin.generated`）：`dns` 块与 `route.rules` / `route.final` 整体替换为按设置生成的结果，原配置自带的 DNS 服务器、DNS 规则、路由规则一律丢弃；`route` 的其他字段（`rule_set`、`default_interface` 等）保留。inbounds / clash_api / log 仍走公共覆盖逻辑，outbounds 不动。
+- 两者都关闭（默认）：即上面的混合模式。
+- 仅 `overrideProfileDns == true`（且 `origin != ConfigOrigin.generated`）：`dns` 块整体替换为按设置生成的结果，原配置自带的 DNS 服务器与 DNS 规则丢弃；`route` 仍走 `_overlayRoute` 混合模式。替换 DNS 后必须同步校准原配置 `route.default_domain_resolver` 与 `route.rules` 中 `action == 'resolve'` 的 `server`，并用 `_dropStaleDomainResolvers` 清掉 outbounds / inbounds / endpoints 上悬空的 `domain_resolver`。
+- 仅 `overrideProfileRoute == true`（且 `origin != ConfigOrigin.generated`）：`route.rules` / `route.final` 整体替换为按设置生成的结果，原配置自带的路由规则丢弃；`dns` 仍走 `_overlayDns` 混合模式。`route.default_domain_resolver` 必须基于原配置实际保留的 `dns.servers` tags 校验，避免写出不存在的 tag。
+- 两者都打开：`dns` 与路由均整体替换。
+- 旧键 `overrideProfileDnsRoute` 只做向后兼容：`fromJson` 时同时迁移到两个新字段，只读 getter 为 `overrideProfileDns && overrideProfileRoute`；`toJson` 同时写新旧键。新代码不要再依赖旧键控制行为。
 - 导入配置的出站 tag 不受 App 控制，逻辑出站 `proxy` / `direct` 经 `resolveProfileProxyOutbound` / `resolveProfileDirectOutbound` 映射到真实出站（优先 `proxy` → `connect` → 第一个 selector/urltest → 第一个非直连类出站）。找不到代理出站就不生成 `dns-remote`，`dns.final` 退回 `dns-direct`，指向 `proxy` 的规则丢弃。
 - 原 DNS 服务器被整体替换后，出站/入站/端点上残留的 `domain_resolver` 会悬空，必须由 `_dropStaleDomainResolvers` 清掉（见 4.2 与第 8 节）。
 - 精简合成 `ConfigSynthesizer.buildConfigMap` 与它共用 `buildGeneratedDnsBlock` / `buildGeneratedRouteBlock`（`config_policy.dart`）；改动这两个函数等于同时改动精简合成的输出。
 
-**「不覆盖」时配置文件是唯一真源**（`lib/core/config/config_importer.dart`）。开关关闭时，配置文件被应用为当前配置的那一刻，`importDnsRouteFromConfig(config, base)` 会把它反向推导成「路由与 DNS」页五个页签的内容：
+**「不覆盖」时配置文件是唯一真源**（`lib/core/config/config_importer.dart`）。开关关闭时，配置文件被应用为当前配置的那一刻，`importDnsRouteFromConfig(config, base)` 会把它反向推导成「路由与 DNS」页五个页签（DNS 设置、DNS 规则、路由策略、路由规则、规则集）的内容：
 
 - `dns.servers` 按 tag 名（`dns-direct` / `dns-remote` / `dns-local`）识别角色，tag 不同则按 `detour` 指向的出站类型兜底（direct 类型 → 直连 DNS，其余 → 远程 DNS）；地址还原成 `223.5.5.5` / `https://host/dns-query` 的字符串写法。识别不出的 server 保持 GUI 原值并记一条 note。
 - `dns.rules` / `route.rules` 反解析成 `DnsRule` / `RouteRule`；与内置规则（按 `canonicalJson` 比对）等价的映射回内置 id，其余用 `import-dns-N` / `import-route-N`。App 每次合成都重新生成的固定前缀（`clash_mode` / `sniff` / `hijack-dns` / `ip_is_private`）在列表开头连续匹配时跳过。
 - **无法表达的规则不丢弃**：带 `DnsRule` / `RouteRule` 模型没有的字段（`type`、`network`、`disable_cache`、`rewrite_ttl`、`client_subnet`、`protocol` 等）的条目收进 `unsupportedDnsRules` / `unsupportedRouteRules`，运行时原样保留，UI 在对应页签顶部提示「有 N 条配置文件自带的规则无法在界面中编辑」。
 - **真实 tag 必须回写**：导入配置的出站往往不叫 `proxy`，DNS server 也不叫 `dns-direct`。`AppSettings.routeProxyOutboundTag` / `dnsRemoteServerTag` / `dnsDirectServerTag` / `dnsLocalServerTag` 记录「当前生效配置里对应角色的真实 tag」，`userRouteRules` / `dnsRulePrelude` / `routeRulePrelude` / `effectiveDnsFinal` / `buildGeneratedDnsBlock` / `buildGeneratedRouteBlock` 都读它们（空值回退默认名）。**否则用户一保存就写出 `outbound: proxy`，配置里没有这个 tag，内核 start 直接失败。**
 - 接入点：`AppController.initialize`（恢复 activeProfile）、`selectProfile`、`importSubscriptionUrl`、`importLocalContent`、`refreshSubscription`、`saveCustomRawJson`、`deleteProfile`，都在 `reloadTunnelIfRunning` **之前**调用。只有 `profile.hasRawJson` 才导入；切回无 raw JSON 的配置时调用 `resetDnsRouteTagsToGenerated` 把 tag 与指向它们的引用一起复位（否则分组模板的 `final` 这类兜底 tag 会在精简配置里悬空）。
-- 导入只写 DNS / 路由相关字段，端口、TUN、引擎偏好等一律不动，并强制 `overrideProfileDnsRoute = false`（导入即「以配置文件为准」）。
+- 导入只写 DNS / 路由相关字段，端口、TUN、引擎偏好等一律不动，并强制 `overrideProfileDns = false` 与 `overrideProfileRoute = false`（导入即「以配置文件为准」）。
 - 「路由编辑」页签编辑的是「模板与部署」共享的草稿，与运行配置无关，页签顶部有说明文字。
 
 `check config` **不校验悬空引用**：指向不存在的 server/outbound 的 DNS 规则、路由规则、`dns.final`、`route.final`、`domain_resolver`，只有真正 `start` 才报错。验证这类改动必须跑真实 start（`test/builtin_template_test.dart` 的「真实内核校验」组），check 通过不代表没有悬空引用。
 
-**`DnsRule.geosite` / `RouteRule.geoip` 不进配置**：前者会被写成 `rule_set`，而精简合成从不生成 `route.rule_set` 定义（`rule-set not found`）；后者在 sing-box 1.12 起随 geoip 数据库移除。两个字段只为兼容旧 `settings.json` 保留，`fromJson` 仍能解析，但构建器不再输出。一条规则若除了 geosite / geoip 之外没有任何匹配条件就整条跳过——否则会退化成「匹配全部」。需要地理分组时用 `ip_cidr` 或域名列表。
+**`DnsRule.geosite` / `RouteRule.geoip` 不进配置**：前者会被写成 `rule_set`，但构建器输出前必须经 `knownRuleSetTags` 存在性过滤（`buildRouteRules` / `userDnsRules`），未知 tag 整条规则跳过，否则 `start` 报 `rule-set not found`；后者在 sing-box 1.12 起随 geoip 数据库移除。两个字段只为兼容旧 `settings.json` 保留，`fromJson` 仍能解析，但构建器不再输出。需要地理分组时用 `ip_cidr` 或域名列表。
+
+**规则集（`.srs`）必须走本地缓存优先**：`lib/core/config/rule_set_service.dart` 按「规则集中心 URL 模板」（`AppSettings.ruleSetHubTemplate`，支持 `{tag}` / `{kind}` / `{ext}`）与多个自定义源（`ruleSetSources`）顺序回退下载，校验 `.srs` 魔数后原子落盘到 `<base>/rulesets/`。配置合成时若某 `remote` 规则集已有本地缓存，自动改写为 `type: local` 的绝对路径条目；未缓存的 `remote` 由 `AppController.saveRuleWithRuleSets` 在热重载前预下载，失败则不把失效规则集推给运行中的内核。精简合成与覆盖层默认补 `experimental.cache_file`，原配置已有值不覆盖。**绝不能让内核在 `start` 阶段同步下载 `.srs`**——曾因 `geosite-cn` 远程下载 i/o timeout 直接打挂热重载。
 
 `RouteRuleAction.block` / `DnsRuleAction.direct` 已删除（输出与 `reject` / `route` 逐字节相同），`fromId` 分别回退到 `reject` / `route`；新写入的 JSON 不会出现旧 id。
 
@@ -336,7 +344,7 @@ native/                                各平台生成的核心动态库与 macO
 - 桌面侧边栏分组：运行监控（控制台、策略组、实时连接、内核日志、DNS 查询）、配置与工具（订阅与配置、路由与 DNS、模板与部署、Sub-Store）、系统（核心设置）。**核心管理不再是独立入口**，已内嵌在「核心设置 · 界面与内核驱动」里（移动端只显示只读内核版本 / ABI 卡片）。
 - 页面标题与导航名称统一为：控制台、策略组、实时连接、内核日志、DNS 查询、订阅与配置、路由与 DNS、核心设置、模板与部署、Sub-Store、工具。不要在不同页面给同一功能起不同名字。
 - 统一流量文案：实时流量图标题用「实时流量」，徽章用「最近 60 秒」；节点页与导航用「策略组」；不要恢复旧的「节点矩阵」「实时吞吐示波器」「出站节点快速矩阵」。
-- 「路由与 DNS」页有 4 个页签：DNS 设置、DNS 规则、路由策略、路由规则；远程/直连 DNS 与绕过大陆只在「路由与 DNS」编辑，核心设置里只保留跳转说明。「模板与部署」页有 3 个页签：模板生成、路由草稿编辑、OpenWrt 部署。改页签结构时同步更新测试和本文件。
+- 「路由与 DNS」页有 5 个页签：DNS 设置、DNS 规则、路由策略、路由规则、规则集；DNS 与路由覆盖开关彼此独立，DNS 规则只受前者锁定，路由策略与路由规则只受后者锁定；远程/直连 DNS 与绕过大陆只在「路由与 DNS」编辑，核心设置里只保留跳转说明。「模板与部署」页有 3 个页签：模板生成、路由草稿编辑、OpenWrt 部署。改页签结构时同步更新测试和本文件。
 
 ### 5.3 依赖与打包
 

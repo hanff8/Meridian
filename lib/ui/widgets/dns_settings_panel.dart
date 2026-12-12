@@ -66,9 +66,12 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
 
   AppSettings get _settings => widget.controller.settings;
 
-  /// 混合模式：没有打开「覆盖原配置」，而当前生效配置是一份导入的原生 JSON。
-  bool get _isHybrid =>
-      !_settings.overrideProfileDnsRoute &&
+  /// 混合模式：没有打开「覆盖原配置的 DNS」，而当前生效配置是一份导入的
+  /// 原生 JSON。
+  ///
+  /// 只受 DNS 开关控制：路由覆盖开关与 DNS 是否只读互不影响。
+  bool get _isDnsHybrid =>
+      !_settings.overrideProfileDns &&
       (widget.controller.activeProfile?.hasRawJson ?? false);
 
   Future<void> _persist(AppSettings updated) async {
@@ -78,7 +81,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
 
   /// 混合模式下从运行配置里按真实 tag 回读服务器地址。
   String _dnsAddressFor(String tag, String fallback) {
-    if (!_isHybrid) return fallback;
+    if (!_isDnsHybrid) return fallback;
     final raw = _activeConfigJson();
     try {
       final decoded = jsonDecode(raw);
@@ -97,22 +100,21 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final s = _settings;
-    final locked = _isHybrid;
+    final locked = _isDnsHybrid;
     return ListView(
       padding: const EdgeInsets.all(22),
       children: [
         if (locked) ...[const _HybridNotice(), const SizedBox(height: 12)],
         _SectionCard(
-          title: '原配置的 DNS 与路由',
+          title: '原配置的 DNS',
           children: [
             _ToggleRow(
-              title: '覆盖原配置的 DNS 与路由',
+              title: '覆盖原配置的 DNS',
               subtitle:
-                  '开启后运行时配置的 DNS 与路由规则完全由本页设置生成，忽略导入配置文件中的对应部分；'
-                  '关闭时在本页规则之外保留原配置自带的规则。仅对导入的 JSON / 模板配置有效',
-              value: s.overrideProfileDnsRoute,
-              onChanged: (v) =>
-                  _persist(s.copyWith(overrideProfileDnsRoute: v)),
+                  '开启后运行时配置的 DNS 服务器与 DNS 规则完全由本页设置生成，忽略导入配置文件中的对应部分；'
+                  '关闭时在本页规则之外保留原配置自带的 DNS 设置。仅对导入的 JSON / 模板配置有效',
+              value: s.overrideProfileDns,
+              onChanged: (v) => _persist(s.copyWith(overrideProfileDns: v)),
             ),
           ],
         ),
@@ -973,7 +975,7 @@ class _ReadOnlyField extends StatelessWidget {
 class _HybridNotice extends StatelessWidget {
   const _HybridNotice();
 
-  static const String message = '当前以配置文件为准，打开「覆盖原配置」后才能编辑';
+  static const String message = '当前以配置文件为准，打开「覆盖原配置的 DNS」后才能编辑';
 
   @override
   Widget build(BuildContext context) {

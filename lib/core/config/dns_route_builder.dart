@@ -1147,7 +1147,11 @@ List<Map<String, dynamic>> buildDnsRules(
 }
 
 /// 写入路由规则的匹配条件（不含动作）。
-void _putRouteMatchers(Map<String, dynamic> entry, RouteRule rule) {
+void _putRouteMatchers(
+  Map<String, dynamic> entry,
+  RouteRule rule, {
+  Set<String>? knownRuleSetTags,
+}) {
   _putList(entry, 'domain', rule.domains);
   _putList(entry, 'domain_suffix', rule.domainSuffixes);
   _putList(entry, 'domain_keyword', rule.domainKeywords);
@@ -1178,8 +1182,14 @@ void _putRouteMatchers(Map<String, dynamic> entry, RouteRule rule) {
   _putString(entry, 'wifi_ssid', rule.wifiSsid);
   _putString(entry, 'wifi_bssid', rule.wifiBssid);
   _putString(entry, 'clash_mode', rule.clashMode);
-  _putList(entry, 'rule_set', rule.ruleSets);
-  if (rule.ruleSets.isNotEmpty && rule.ruleSetIpCidrMatchSource) {
+  final ruleSetTags = knownRuleSetTags == null
+      ? rule.ruleSets
+      : <String>[
+          for (final tag in rule.ruleSets)
+            if (knownRuleSetTags.contains(tag)) tag,
+        ];
+  _putList(entry, 'rule_set', ruleSetTags);
+  if (ruleSetTags.isNotEmpty && rule.ruleSetIpCidrMatchSource) {
     entry['rule_set_ip_cidr_match_source'] = true;
   }
   if (rule.invert) entry['invert'] = true;
@@ -1239,14 +1249,26 @@ List<Map<String, dynamic>> buildRouteRules(
   List<RouteRule> rules, {
   String proxyTag = 'proxy',
   String directTag = 'direct',
+  Set<String>? knownRuleSetTags,
 }) {
   final out = <Map<String, dynamic>>[];
   for (final rule in rules) {
     if (!rule.enabled) continue;
     final entry = <String, dynamic>{};
-    _putRouteMatchers(entry, rule);
+    _putRouteMatchers(entry, rule, knownRuleSetTags: knownRuleSetTags);
 
     final action = rule.effectiveAction;
+    // 只有被过滤掉的 rule_set、没有其他匹配条件：整条跳过。留下会退化成
+    // 「匹配全部」——对 route 动作是静默全代理，对 reject 是静默全阻断。
+    // (invert 与 rule_set_ip_cidr_match_source 不是独立匹配条件。)
+    if (rule.ruleSets.isNotEmpty &&
+        knownRuleSetTags != null &&
+        !entry.keys.any(
+          (key) =>
+              key != 'invert' && key != 'rule_set_ip_cidr_match_source',
+        )) {
+      continue;
+    }
     // geoip 是唯一条件：丢掉它规则就没有匹配条件了，跳过而不是匹配全部。
     if (entry.isEmpty &&
         rule.geoip.isNotEmpty &&

@@ -320,6 +320,55 @@ enum RouteRuleSetFormat {
   }
 }
 
+/// 规则集来源（自定义下载源）。
+///
+/// 多个来源按 [AppSettings.ruleSetSources] 的顺序依次回退。模板支持
+/// `{tag}`（规则集 tag）、`{kind}`（`geoip` / `geosite`）与 `{ext}`
+/// （`srs` / `json`），由 `rule_set_catalog.dart` 的渲染函数展开。
+class RuleSetSource {
+  const RuleSetSource({
+    required this.id,
+    required this.name,
+    required this.urlTemplate,
+    this.enabled = true,
+  });
+
+  final String id;
+  final String name;
+  final String urlTemplate;
+  final bool enabled;
+
+  RuleSetSource copyWith({
+    String? id,
+    String? name,
+    String? urlTemplate,
+    bool? enabled,
+  }) {
+    return RuleSetSource(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      urlTemplate: urlTemplate ?? this.urlTemplate,
+      enabled: enabled ?? this.enabled,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'urlTemplate': urlTemplate,
+        'enabled': enabled,
+      };
+
+  factory RuleSetSource.fromJson(Map<String, dynamic> json) {
+    return RuleSetSource(
+      id: (json['id'] as String?) ?? 'source',
+      name: (json['name'] as String?) ?? '',
+      urlTemplate: (json['urlTemplate'] as String?) ?? '',
+      enabled: (json['enabled'] as bool?) ?? true,
+    );
+  }
+}
+
 /// `route.rule_set[]` 中的一条规则集定义。
 class RouteRuleSetEntry {
   const RouteRuleSetEntry({
@@ -331,6 +380,7 @@ class RouteRuleSetEntry {
     this.path = '',
     this.downloadDetour = '',
     this.updateInterval = '',
+    this.sourceId = '',
     this.enabled = true,
   });
 
@@ -353,6 +403,12 @@ class RouteRuleSetEntry {
 
   /// remote 类型的更新间隔，例如 `1d`。
   final String updateInterval;
+
+  /// 关联的 [RuleSetSource.id]。
+  ///
+  /// 空字符串表示「跟随规则集中心模板」或使用自身 [url]；非空时优先用
+  /// 该来源的模板渲染下载地址。旧版 settings.json 没有这个键，按空处理。
+  final String sourceId;
   final bool enabled;
 
   RouteRuleSetEntry copyWith({
@@ -364,6 +420,7 @@ class RouteRuleSetEntry {
     String? path,
     String? downloadDetour,
     String? updateInterval,
+    String? sourceId,
     bool? enabled,
   }) {
     return RouteRuleSetEntry(
@@ -375,6 +432,7 @@ class RouteRuleSetEntry {
       path: path ?? this.path,
       downloadDetour: downloadDetour ?? this.downloadDetour,
       updateInterval: updateInterval ?? this.updateInterval,
+      sourceId: sourceId ?? this.sourceId,
       enabled: enabled ?? this.enabled,
     );
   }
@@ -388,6 +446,7 @@ class RouteRuleSetEntry {
         'path': path,
         'downloadDetour': downloadDetour,
         'updateInterval': updateInterval,
+        'sourceId': sourceId,
         'enabled': enabled,
       };
 
@@ -401,7 +460,99 @@ class RouteRuleSetEntry {
       path: (json['path'] as String?) ?? '',
       downloadDetour: (json['downloadDetour'] as String?) ?? '',
       updateInterval: (json['updateInterval'] as String?) ?? '',
+      sourceId: (json['sourceId'] as String?) ?? '',
       enabled: (json['enabled'] as bool?) ?? true,
+    );
+  }
+}
+
+/// 规则集的来源角色。
+enum RuleSetOrigin {
+  activeConfig('activeConfig', '配置文件自带'),
+  userCustom('userCustom', '用户自定义'),
+  preset('preset', '预设');
+
+  const RuleSetOrigin(this.id, this.label);
+
+  final String id;
+  final String label;
+}
+
+/// 规则集本地缓存状态。
+enum RuleSetDownloadState {
+  notCached('notCached', '未下载'),
+  downloading('downloading', '下载中'),
+  cached('cached', '已缓存'),
+  failed('failed', '下载失败'),
+  localFile('localFile', '本地文件');
+
+  const RuleSetDownloadState(this.id, this.label);
+
+  final String id;
+  final String label;
+}
+
+/// 一条规则集的缓存状态快照，供「规则集」页直接展示。
+///
+/// 纯展示模型：由 `RuleSetService.inspectRuleSets` 生成，不参与配置合成。
+class RuleSetCacheStatus {
+  const RuleSetCacheStatus({
+    required this.tag,
+    required this.origin,
+    required this.type,
+    required this.format,
+    required this.state,
+    this.sourceUrl = '',
+    this.localPath = '',
+    this.sizeBytes = 0,
+    this.updatedAt,
+    this.lastError = '',
+    this.inActiveConfig = false,
+  });
+
+  final String tag;
+  final RuleSetOrigin origin;
+  final RouteRuleSetType type;
+  final RouteRuleSetFormat format;
+  final RuleSetDownloadState state;
+
+  /// 本次尝试 / 当前配置使用的下载地址。
+  final String sourceUrl;
+
+  /// 本地缓存或本地文件的绝对路径；未缓存时为空。
+  final String localPath;
+  final int sizeBytes;
+  final DateTime? updatedAt;
+  final String lastError;
+
+  /// 当前生效配置的 `route.rule_set` 是否包含该 tag。
+  final bool inActiveConfig;
+
+  RuleSetCacheStatus copyWith({
+    String? tag,
+    RuleSetOrigin? origin,
+    RouteRuleSetType? type,
+    RouteRuleSetFormat? format,
+    RuleSetDownloadState? state,
+    String? sourceUrl,
+    String? localPath,
+    int? sizeBytes,
+    DateTime? updatedAt,
+    String? lastError,
+    bool? inActiveConfig,
+  }) {
+    return RuleSetCacheStatus(
+      tag: tag ?? this.tag,
+      origin: origin ?? this.origin,
+      type: type ?? this.type,
+      format: format ?? this.format,
+      state: state ?? this.state,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
+      localPath: localPath ?? this.localPath,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      updatedAt: updatedAt ?? this.updatedAt,
+      lastError: lastError ?? this.lastError,
+      inActiveConfig: inActiveConfig ?? this.inActiveConfig,
     );
   }
 }

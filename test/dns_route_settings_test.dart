@@ -869,7 +869,8 @@ void main() {
       // 导入配置会强制关闭覆盖开关，必须在 initialize 之后手动打开。
       await editable.updateSettings(
         editable.settings.copyWith(
-          overrideProfileDnsRoute: true,
+          overrideProfileDns: true,
+          overrideProfileRoute: true,
           routeFindProcess: true,
           customDnsServers: const [
             CustomDnsServer(
@@ -990,10 +991,14 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('路由策略页展示进程 / 多网络 / 规则集配置', (tester) async {
+    testWidgets('路由策略页展示进程 / 多网络配置并引导到规则集页签', (tester) async {
       await pumpScreen(tester, editable);
       await tester.tap(find.text('路由策略').first);
       await tester.pumpAndSettle();
+
+      // 顶部是独立的「覆盖原配置的路由」开关卡片。
+      expect(find.text('原配置的路由'), findsOneWidget);
+      expect(find.text('覆盖原配置的路由'), findsOneWidget);
 
       // 最终出站下拉仍可编辑（兼容既有测试的 labelText 约定）。必须在
       // 滚动之前取，滚出视口后懒加载列表会把它回收掉。
@@ -1009,15 +1014,21 @@ void main() {
       expect(find.text('进程与系统网络接口'), findsOneWidget);
       expect(find.text('进程匹配'), findsOneWidget);
       expect(find.text('覆盖 Android VPN'), findsOneWidget);
+
+      await scrollRoutePanelTo(tester, find.text('多网络策略与回退'));
       expect(find.text('多网络策略与回退'), findsOneWidget);
 
+      // 规则集编辑已迁到「规则集」页签，这里只剩引导卡片。
       await scrollRoutePanelTo(tester, find.text('规则集 (rule_set)'));
       expect(find.text('规则集 (rule_set)'), findsOneWidget);
-      expect(find.text('geosite-cn'), findsWidgets);
+      expect(
+        find.textContaining('已移至顶部「规则集」页签集中管理'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('混合模式下路由策略全部只读', (tester) async {
+    testWidgets('混合模式下路由策略只读，但「覆盖原配置的路由」开关仍可点', (tester) async {
       await pumpScreen(tester, hybrid);
       await tester.tap(find.text('路由策略').first);
       await tester.pumpAndSettle();
@@ -1031,6 +1042,17 @@ void main() {
       );
       expect(finalDropdown.onChanged, isNull);
 
+      // 页面上开关不少，但混合模式下只有「覆盖原配置的路由」这一把钥匙可用。
+      final switches = tester.widgetList<Switch>(find.byType(Switch));
+      final editableSwitches =
+          switches.where((widget) => widget.onChanged != null).length;
+      expect(editableSwitches, 1);
+      expect(find.text('覆盖原配置的路由'), findsOneWidget);
+      expect(
+        find.textContaining('当前以配置文件为准，打开「覆盖原配置的路由」'),
+        findsOneWidget,
+      );
+
       await scrollRoutePanelTo(tester, find.text('网络类型'));
       final chips = tester.widgetList<FilterChip>(find.byType(FilterChip));
       expect(chips, isNotEmpty);
@@ -1039,7 +1061,10 @@ void main() {
       }
 
       await scrollRoutePanelTo(tester, find.text('规则集 (rule_set)'));
-      expect(buttonWithText(tester, '新增规则集').onPressed, isNull);
+      expect(
+        find.textContaining('已移至顶部「规则集」页签集中管理'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
 

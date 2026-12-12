@@ -69,6 +69,21 @@ class StorageService {
     return work;
   }
 
+  /// 规则集本地缓存目录（`<base>/rulesets`）。
+  ///
+  /// 目录创建失败只记录 [lastWriteError]，和其余持久化路径一样不向上抛：
+  /// 缓存不可写时配置合成会跳过未缓存的 remote 规则集，隧道仍能启动。
+  Future<String> getRuleSetsDir() async {
+    final base = await getBaseDir();
+    final dir = '$base${Platform.pathSeparator}rulesets';
+    try {
+      await Directory(dir).create(recursive: true);
+    } on FileSystemException catch (error) {
+      _recordWriteError(error);
+    }
+    return dir;
+  }
+
   /// 最近一次落盘失败的原因；为 null 表示上次写入成功。
   ///
   /// 数据目录可能被系统策略、杀软或受管环境（EDR）拒绝写入。这里只记录、

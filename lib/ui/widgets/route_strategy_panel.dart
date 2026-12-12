@@ -1,85 +1,17 @@
-import 'dart:async';
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
-import '../../core/config/config_policy.dart' show logicalDirectTag;
 import '../../core/models/app_settings.dart';
-import '../../core/models/dns_route_options.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_components.dart';
 import 'per_app_proxy_dialog.dart';
 
-/// 官方 / 社区常用的 sing-box v1.14 `.srs` 规则集预设。
+/// 规则集预设目录已下沉到纯 Dart 的 `core/config/rule_set_catalog.dart`。
 ///
-/// 只定义 tag 与下载地址，真正的启用状态存在 `settings.routeRuleSets`。
-/// UI（路由策略面板与规则编辑器）共用这份列表，避免两处 tag 拼写漂移。
-class SingBoxRuleSetPreset {
-  const SingBoxRuleSetPreset({
-    required this.tag,
-    required this.label,
-    required this.url,
-    required this.description,
-  });
-
-  final String tag;
-  final String label;
-  final String url;
-  final String description;
-}
-
-const List<SingBoxRuleSetPreset> kSingBoxRuleSetPresets = <SingBoxRuleSetPreset>[
-  SingBoxRuleSetPreset(
-    tag: 'geosite-cn',
-    label: 'geosite-cn',
-    url: 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs',
-    description: '国内常见站点域名（含 Google/Apple 中国站等）',
-  ),
-  SingBoxRuleSetPreset(
-    tag: 'geoip-cn',
-    label: 'geoip-cn',
-    url: 'https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs',
-    description: '中国大陆 IP 段',
-  ),
-  SingBoxRuleSetPreset(
-    tag: 'category-ads-all',
-    label: 'category-ads-all',
-    url: 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs',
-    description: '常见广告 / 跟踪域名，可直接 reject',
-  ),
-  SingBoxRuleSetPreset(
-    tag: 'geosite-geolocation-!cn',
-    label: 'geolocation-!cn',
-    url: 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-geolocation-!cn.srs',
-    description: '非中国大陆站点（geolocation-!cn）',
-  ),
-];
-
-/// 按 tag 找预设；找不到返回 null。
-SingBoxRuleSetPreset? findRuleSetPreset(String tag) {
-  final normalized = tag.trim();
-  for (final preset in kSingBoxRuleSetPresets) {
-    if (preset.tag == normalized) return preset;
-  }
-  return null;
-}
-
-/// 把预设转换成可直接写入设置的规则集条目。
-RouteRuleSetEntry presetRuleSetEntry(
-  SingBoxRuleSetPreset preset, {
-  String? id,
-}) {
-  return RouteRuleSetEntry(
-    id: id ?? 'rule-set-${preset.tag}-${DateTime.now().millisecondsSinceEpoch}',
-    tag: preset.tag,
-    type: RouteRuleSetType.remote,
-    format: RouteRuleSetFormat.binary,
-    url: preset.url,
-    updateInterval: '1d',
-    enabled: true,
-  );
-}
+/// 这里保留 `export`，让既有 `import 'route_strategy_panel.dart'` 的调用方
+/// （规则编辑器、Phase 2 回归测试）继续看到 `kSingBoxRuleSetPresets` /
+/// `findRuleSetPreset` / `presetRuleSetEntry` 等符号，无需逐个改 import。
+export '../../core/config/rule_set_catalog.dart';
 
 /// 「路由与 DNS · 路由策略」页签。
 ///
@@ -89,10 +21,13 @@ RouteRuleSetEntry presetRuleSetEntry(
 ///     override_android_vpn / default_interface / default_mark /
 ///     default_domain_resolver）；
 ///   * 多网络策略与回退（default_network_strategy / network_type /
-///     fallback_network_type / fallback_delay）；
-///   * 规则集（route.rule_set）。
+///     fallback_network_type / fallback_delay）。
 ///
-/// 混合模式下全部只读：运行时路由来自配置文件，界面只做展示。
+/// 规则集（route.rule_set）的定义、下载与缓存状态集中在「规则集」页签，
+/// 这里只保留入口说明，避免同一份配置两处维护。
+///
+/// 路由混合模式（未覆盖原配置的路由 + 当前配置是导入的原生 JSON）下全部
+/// 只读：运行时路由来自配置文件，界面只做展示。
 class RouteStrategyPanel extends StatefulWidget {
   const RouteStrategyPanel({
     super.key,
@@ -121,17 +56,10 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
     'fallback',
   ];
 
-  /// 本机 runtime 目录里的规则集缓存文件。
-  List<_RuleSetCacheFile> _cacheFiles = const [];
-  bool _cacheLoaded = false;
-  bool _refreshingCache = false;
-
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
-    // 异步扫描 runtime 目录；失败只影响状态展示，不影响任何设置。
-    unawaited(_scanRuleSetCache());
   }
 
   void _onControllerChanged() {
@@ -146,14 +74,14 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
 
   AppSettings get _settings => widget.controller.settings;
 
-  bool get _isHybrid =>
-      !_settings.overrideProfileDnsRoute &&
+  /// 路由混合模式只受「覆盖原配置的路由」开关控制，DNS 覆盖开关不影响它。
+  bool get _isRouteHybrid =>
+      !_settings.overrideProfileRoute &&
       (widget.controller.activeProfile?.hasRawJson ?? false);
 
   Future<void> _persist(AppSettings updated) async {
     await widget.controller.updateSettings(updated, reloadCore: true);
     if (mounted) setState(() {});
-    unawaited(_scanRuleSetCache());
   }
 
   String _routeFinalOrDefault(String value) =>
@@ -162,14 +90,30 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
   @override
   Widget build(BuildContext context) {
     final s = _settings;
-    final locked = _isHybrid;
+    final locked = _isRouteHybrid;
     return ListView(
       padding: const EdgeInsets.all(22),
       children: [
+        _SectionCard(
+          title: '原配置的路由',
+          children: [
+            // 这个开关自身永远可点：它就是解锁本页其余路由设置的那把钥匙。
+            _ToggleRow(
+              title: '覆盖原配置的路由',
+              subtitle:
+                  '开启后运行时配置的路由规则与最终出站完全由本页设置生成，忽略导入配置文件中的对应部分；'
+                  '关闭时在本页规则之外保留原配置自带的路由。仅对导入的 JSON / 模板配置有效',
+              value: s.overrideProfileRoute,
+              onChanged: (v) =>
+                  _persist(s.copyWith(overrideProfileRoute: v)),
+            ),
+          ],
+        ),
         if (locked) ...[
-          const _HybridNotice(),
           const SizedBox(height: 12),
+          const _HybridNotice(),
         ],
+        const SizedBox(height: 12),
         _SectionCard(
           title: '默认出站策略',
           children: [
@@ -339,7 +283,51 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
           _buildPerAppProxyCard(s),
         ],
         const SizedBox(height: 12),
-        _buildRuleSetsCard(s, locked),
+        _buildRuleSetsHintCard(s),
+      ],
+    );
+  }
+
+  /// 规则集入口说明。
+  ///
+  /// 规则集定义与缓存的完整管理已迁到「规则集」页签（[RuleSetPanel]），
+  /// 这里只保留计数与跳转说明，避免两个页面各维护一套编辑逻辑。
+  Widget _buildRuleSetsHintCard(AppSettings s) {
+    final mc = context.mc;
+    return _SectionCard(
+      title: '规则集 (rule_set)',
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.rule_folder_outlined, size: 16, color: mc.accent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '规则集的定义、下载与缓存状态已移至顶部「规则集」页签集中管理；'
+                '这里只为路由 / DNS 规则提供引用来源。',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.5,
+                  color: mc.inkSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            MeridianPill(
+              icon: Icons.rule_folder_outlined,
+              text: '已配置 ${s.routeRuleSets.length} 个',
+              fg: mc.inkSecondary,
+              mono: false,
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -427,74 +415,6 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
   }
 
   // ---------------------------------------------------------------------------
-  // 规则集缓存状态
-  // ---------------------------------------------------------------------------
-
-  Future<void> _scanRuleSetCache() async {
-    try {
-      final runtimeDir =
-          await widget.controller.storage.getRuntimeWorkDir();
-      final files = <_RuleSetCacheFile>[];
-      final directory = Directory(runtimeDir);
-      if (directory.existsSync()) {
-        for (final entity in directory.listSync(followLinks: false)) {
-          if (entity is! File) continue;
-          final name = entity.uri.pathSegments.last;
-          if (name == 'cache.db' || name.endsWith('.srs')) {
-            final stat = entity.statSync();
-            files.add(
-              _RuleSetCacheFile(
-                name: name,
-                sizeBytes: stat.size,
-                modifiedAt: stat.modified,
-              ),
-            );
-          }
-        }
-      }
-      if (!mounted) return;
-      setState(() {
-        _cacheFiles = files;
-        _cacheLoaded = true;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _cacheLoaded = true);
-    }
-  }
-
-  Future<void> _refreshRuleSetCache() async {
-    if (_refreshingCache) return;
-    setState(() => _refreshingCache = true);
-    try {
-      final wasConnected = widget.controller.isConnected;
-      if (wasConnected) {
-        await widget.controller.reloadTunnelIfRunning();
-      }
-      await _scanRuleSetCache();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            wasConnected
-                ? '已重新加载内核，并刷新规则集缓存状态'
-                : '核心未运行，已刷新本机缓存文件状态',
-          ),
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('刷新规则集缓存失败：$error')),
-      );
-    } finally {
-      if (mounted) setState(() => _refreshingCache = false);
-    }
-  }
-
-  // ---------------------------------------------------------------------------
   // 默认域名解析服务器
   // ---------------------------------------------------------------------------
 
@@ -533,589 +453,8 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 规则集
-  // ---------------------------------------------------------------------------
-
-  Widget _buildRuleSetsCard(AppSettings s, bool locked) {
-    final mc = context.mc;
-    final entries = s.routeRuleSets;
-    return _SectionCard(
-      title: '规则集 (rule_set)',
-      children: [
-        Text(
-          '为 route / DNS 规则提供远程或本地规则集定义。远程规则集需要下载地址，'
-          '本地规则集需要文件路径。',
-          style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          '常用 .srs 预设：点一下即可添加并启用（再次点击切换启用状态）',
-          style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final preset in kSingBoxRuleSetPresets)
-              Tooltip(
-                message: preset.description,
-                child: FilterChip(
-                  label: Text(
-                    preset.label,
-                    style: const TextStyle(fontSize: 11.5),
-                  ),
-                  selected: entries.any(
-                    (entry) => entry.tag == preset.tag && entry.enabled,
-                  ),
-                  onSelected: locked
-                      ? null
-                      : (selected) => _togglePreset(preset, selected),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        _buildCacheStatus(mc),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            MeridianPill(
-              icon: Icons.rule_folder_outlined,
-              text: '共 ${entries.length} 个',
-              fg: mc.inkSecondary,
-              mono: false,
-            ),
-            FilledButton.icon(
-              onPressed: locked ? null : _addRuleSet,
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('新增规则集', style: TextStyle(fontSize: 13)),
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                minimumSize: const Size(0, 32),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (entries.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-            decoration: BoxDecoration(
-              color: mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: mc.border),
-            ),
-            child: Text(
-              '尚无规则集',
-              style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-            ),
-          )
-        else
-          for (var i = 0; i < entries.length; i++) ...[
-            _RuleSetCard(
-              entry: entries[i],
-              locked: locked,
-              onToggle: (v) => _toggleRuleSet(entries[i], v),
-              onEdit: () => _editRuleSet(entries[i]),
-              onDelete: () => _deleteRuleSet(entries[i]),
-            ),
-            if (i != entries.length - 1) const SizedBox(height: 8),
-          ],
-      ],
-    );
-  }
-
-  Widget _buildCacheStatus(MeridianColors mc) {
-    final entries = _settings.routeRuleSets;
-    final totalBytes = _cacheFiles.fold<int>(
-      0,
-      (sum, file) => sum + file.sizeBytes,
-    );
-    final latest = _cacheFiles.isEmpty
-        ? null
-        : _cacheFiles
-            .map((file) => file.modifiedAt)
-            .reduce((a, b) => a.isAfter(b) ? a : b);
-    final detail = !_cacheLoaded
-        ? '正在读取 runtime 目录…'
-        : _cacheFiles.isEmpty
-            ? 'runtime 目录暂无 cache.db / .srs 缓存'
-            : '${_cacheFiles.length} 个文件 · ${_formatBytes(totalBytes)}'
-                '${latest == null ? '' : ' · 最近更新 ${_formatTime(latest)}'}';
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: mc.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              MeridianPill(
-                icon: Icons.storage_rounded,
-                text: '规则集 ${entries.length} 个',
-                fg: mc.inkSecondary,
-                mono: false,
-              ),
-              OutlinedButton.icon(
-                onPressed: _refreshingCache ? null : _refreshRuleSetCache,
-                icon: _refreshingCache
-                    ? const SizedBox(
-                        width: 13,
-                        height: 13,
-                        child: CircularProgressIndicator(strokeWidth: 1.8),
-                      )
-                    : const Icon(Icons.refresh_rounded, size: 15),
-                label: Text(
-                  _refreshingCache ? '刷新中' : '手动刷新规则集缓存',
-                  style: const TextStyle(fontSize: 12.5),
-                ),
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  minimumSize: const Size(0, 30),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            detail,
-            style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
-          ),
-          if (_cacheFiles.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            for (final file in _cacheFiles.take(4))
-              Text(
-                '${file.name} · ${_formatBytes(file.sizeBytes)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Future<void> _togglePreset(
-    SingBoxRuleSetPreset preset,
-    bool selected,
-  ) async {
-    final entries = List<RouteRuleSetEntry>.from(_settings.routeRuleSets);
-    final index = entries.indexWhere((entry) => entry.tag == preset.tag);
-    if (index >= 0) {
-      entries[index] = entries[index].copyWith(enabled: selected);
-    } else if (selected) {
-      entries.add(presetRuleSetEntry(preset));
-    }
-    await _persist(_settings.copyWith(routeRuleSets: entries));
-  }
-
-  static String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    const units = ['KB', 'MB', 'GB'];
-    var value = bytes / 1024.0;
-    var i = 0;
-    while (value >= 1024 && i < units.length - 1) {
-      value /= 1024;
-      i++;
-    }
-    return '${value.toStringAsFixed(1)} ${units[i]}';
-  }
-
-  static String _formatTime(DateTime time) {
-    final local = time.toLocal();
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${two(local.month)}-${two(local.day)} '
-        '${two(local.hour)}:${two(local.minute)}';
-  }
-
-  Future<void> _addRuleSet() async {
-    final entry = await _showRuleSetDialog();
-    if (entry == null) return;
-    final entries = List<RouteRuleSetEntry>.from(_settings.routeRuleSets)
-      ..add(entry);
-    await _persist(_settings.copyWith(routeRuleSets: entries));
-  }
-
-  Future<void> _editRuleSet(RouteRuleSetEntry entry) async {
-    final updated = await _showRuleSetDialog(initial: entry);
-    if (updated == null) return;
-    final entries = [
-      for (final item in _settings.routeRuleSets)
-        item.id == entry.id ? updated : item,
-    ];
-    await _persist(_settings.copyWith(routeRuleSets: entries));
-  }
-
-  Future<void> _toggleRuleSet(RouteRuleSetEntry entry, bool enabled) async {
-    final entries = [
-      for (final item in _settings.routeRuleSets)
-        item.id == entry.id ? item.copyWith(enabled: enabled) : item,
-    ];
-    await _persist(_settings.copyWith(routeRuleSets: entries));
-  }
-
-  Future<void> _deleteRuleSet(RouteRuleSetEntry entry) async {
-    final entries = _settings.routeRuleSets
-        .where((item) => item.id != entry.id)
-        .toList(growable: false);
-    await _persist(_settings.copyWith(routeRuleSets: entries));
-  }
-
-  Future<RouteRuleSetEntry?> _showRuleSetDialog({
-    RouteRuleSetEntry? initial,
-  }) {
-    final s = _settings;
-    final tagCtrl = TextEditingController(text: initial?.tag ?? '');
-    final urlCtrl = TextEditingController(text: initial?.url ?? '');
-    final pathCtrl = TextEditingController(text: initial?.path ?? '');
-    final intervalCtrl = TextEditingController(
-      text: initial?.updateInterval ?? '',
-    );
-    var type = initial?.type ?? RouteRuleSetType.remote;
-    var format = initial?.format ?? RouteRuleSetFormat.binary;
-    var downloadDetour = initial?.downloadDetour ?? '';
-    String? error;
-
-    final detourOptions = <String>{
-      '',
-      s.effectiveRouteProxyOutboundTag,
-      logicalDirectTag,
-      if (downloadDetour.isNotEmpty) downloadDetour,
-    }.toList(growable: false);
-
-    return showDialog<RouteRuleSetEntry>(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            final mc = ctx.mc;
-            return AlertDialog(
-              title: Text(
-                initial == null ? '新增规则集' : '编辑规则集',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: mc.inkPrimary,
-                ),
-              ),
-              content: SizedBox(
-                width: 460,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      DropdownButtonFormField<RouteRuleSetType>(
-                        isExpanded: true,
-                        initialValue: type,
-                        decoration: const InputDecoration(labelText: '类型'),
-                        items: RouteRuleSetType.values
-                            .map(
-                              (t) => DropdownMenuItem(
-                                value: t,
-                                child: Text(t.label),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) setDialogState(() => type = v);
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: tagCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Tag（唯一标识）',
-                          hintText: 'geosite-cn / geoip-cn',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<RouteRuleSetFormat>(
-                        isExpanded: true,
-                        initialValue: format,
-                        decoration: const InputDecoration(labelText: '格式'),
-                        items: RouteRuleSetFormat.values
-                            .map(
-                              (f) => DropdownMenuItem(
-                                value: f,
-                                child: Text(f.label),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) setDialogState(() => format = v);
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      if (type == RouteRuleSetType.remote) ...[
-                        TextField(
-                          controller: urlCtrl,
-                          decoration: const InputDecoration(
-                            labelText: '下载地址',
-                            hintText:
-                                'https://example.com/geosite-cn.srs',
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: intervalCtrl,
-                          decoration: const InputDecoration(
-                            labelText: '更新间隔（可选）',
-                            hintText: '1d',
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: downloadDetour,
-                          decoration: const InputDecoration(
-                            labelText: '下载出站（可选）',
-                          ),
-                          items: detourOptions
-                              .map(
-                                (v) => DropdownMenuItem(
-                                  value: v,
-                                  child: Text(
-                                    v.isEmpty
-                                        ? '默认'
-                                        : v ==
-                                                s.effectiveRouteProxyOutboundTag
-                                            ? '代理 ($v)'
-                                            : v == logicalDirectTag
-                                                ? '直连 ($v)'
-                                                : v,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) =>
-                              setDialogState(() => downloadDetour = v ?? ''),
-                        ),
-                      ] else
-                        TextField(
-                          controller: pathCtrl,
-                          decoration: const InputDecoration(
-                            labelText: '本地文件路径',
-                            hintText: '/path/to/rules.srs',
-                          ),
-                        ),
-                      if (error != null) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          error!,
-                          style: TextStyle(fontSize: 11.5, color: mc.danger),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    final tag = tagCtrl.text.trim();
-                    if (tag.isEmpty) {
-                      setDialogState(() => error = '请填写 tag');
-                      return;
-                    }
-                    final duplicated = s.routeRuleSets.any(
-                      (item) => item.id != initial?.id && item.tag.trim() == tag,
-                    );
-                    if (duplicated) {
-                      setDialogState(() => error = 'tag 已存在');
-                      return;
-                    }
-                    if (type == RouteRuleSetType.remote &&
-                        urlCtrl.text.trim().isEmpty) {
-                      setDialogState(() => error = '请填写下载地址');
-                      return;
-                    }
-                    if (type == RouteRuleSetType.local &&
-                        pathCtrl.text.trim().isEmpty) {
-                      setDialogState(() => error = '请填写本地文件路径');
-                      return;
-                    }
-                    final entry = RouteRuleSetEntry(
-                      id: initial?.id ??
-                          'rule-set-${DateTime.now().millisecondsSinceEpoch}',
-                      tag: tag,
-                      type: type,
-                      format: format,
-                      url: urlCtrl.text.trim(),
-                      path: pathCtrl.text.trim(),
-                      downloadDetour: downloadDetour,
-                      updateInterval: intervalCtrl.text.trim(),
-                      enabled: initial?.enabled ?? true,
-                    );
-                    Navigator.of(ctx).pop(entry);
-                  },
-                  child: const Text('保存'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    ).whenComplete(() {
-      tagCtrl.dispose();
-      urlCtrl.dispose();
-      pathCtrl.dispose();
-      intervalCtrl.dispose();
-    });
-  }
 }
 
-class _RuleSetCacheFile {
-  const _RuleSetCacheFile({
-    required this.name,
-    required this.sizeBytes,
-    required this.modifiedAt,
-  });
-
-  final String name;
-  final int sizeBytes;
-  final DateTime modifiedAt;
-}
-
-// -----------------------------------------------------------------------------
-// 规则集卡片与网络类型多选
-// -----------------------------------------------------------------------------
-
-class _RuleSetCard extends StatelessWidget {
-  const _RuleSetCard({
-    required this.entry,
-    required this.locked,
-    required this.onToggle,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  final RouteRuleSetEntry entry;
-  final bool locked;
-  final ValueChanged<bool> onToggle;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    final active = entry.enabled && !locked;
-    final detail = entry.type == RouteRuleSetType.remote
-        ? entry.url
-        : entry.path;
-    return MeridianCard(
-      radius: 10,
-      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-      child: Row(
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: active ? mc.signalUpSoft : mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(
-                color: active
-                    ? mc.signalUp.withValues(alpha: 0.26)
-                    : mc.borderSubtle,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Icon(
-              Icons.rule_folder_outlined,
-              size: 15,
-              color: active ? mc.signalUp : mc.inkMuted,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        entry.tag,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: active ? mc.inkPrimary : mc.inkSecondary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    MeridianPill(
-                      text: '${entry.type.id} · ${entry.format.id}',
-                      fg: active ? mc.signalUp : mc.inkMuted,
-                      bg: active ? mc.signalUpSoft : mc.surfaceRecessed,
-                      borderColor: active
-                          ? mc.signalUp.withValues(alpha: 0.3)
-                          : mc.borderSubtle,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  detail.isEmpty ? '—' : detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: MeridianTheme.mono(
-                    size: 11,
-                    color: active ? mc.inkSecondary : mc.inkMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
-          Switch.adaptive(
-            value: entry.enabled,
-            activeTrackColor: mc.signalUp,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onChanged: locked ? null : onToggle,
-          ),
-          IconButton(
-            tooltip: '编辑',
-            visualDensity: VisualDensity.compact,
-            iconSize: 18,
-            onPressed: locked ? null : onEdit,
-            icon: const Icon(Icons.edit_outlined),
-          ),
-          IconButton(
-            tooltip: '删除',
-            visualDensity: VisualDensity.compact,
-            iconSize: 18,
-            onPressed: locked ? null : onDelete,
-            icon: Icon(Icons.delete_outline_rounded, color: mc.danger),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// 网络类型多选（wifi / cellular / ethernet / other）。
 class _NetworkTypeChips extends StatelessWidget {
@@ -1355,7 +694,7 @@ class _EditableFieldState extends State<_EditableField> {
 class _HybridNotice extends StatelessWidget {
   const _HybridNotice();
 
-  static const String message = '当前以配置文件为准，打开「覆盖原配置」后才能编辑';
+  static const String message = '当前以配置文件为准，打开「覆盖原配置的路由」后才能编辑';
 
   @override
   Widget build(BuildContext context) {

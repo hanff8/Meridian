@@ -11,6 +11,8 @@ import '../core/config/config_policy.dart';
 import '../core/config/config_synthesizer.dart';
 import '../core/config/dns_route_builder.dart';
 import '../core/config/dynamic_rule_parser.dart';
+import '../core/config/rule_set_catalog.dart';
+import '../core/config/rule_set_service.dart';
 import '../core/config/strategy_groups.dart';
 import '../core/engine/ffi_engine.dart';
 import '../core/engine/mobile_engine.dart';
@@ -20,6 +22,7 @@ import '../core/engine/core_watchdog.dart';
 import '../core/engine/subprocess_engine.dart';
 import '../core/models/app_settings.dart';
 import '../core/models/dns_connection_record.dart';
+import '../core/models/dns_route_options.dart';
 import '../core/models/profile_entry.dart';
 import '../core/models/proxy_node.dart';
 import '../core/models/dns_query_result.dart';
@@ -49,17 +52,25 @@ class AppController extends ChangeNotifier {
     SubscriptionFetcher? subscriptionFetcher,
     OutboundIpDetector? outboundIpDetector,
     WindowsTunHelper? windowsTunHelper,
+    RuleSetService? ruleSetService,
+    SingBoxEngine? engineOverride,
   }) : _storage = storage ?? StorageService(),
        _systemProxy = systemProxy ?? SystemProxyManager(),
        _fetcher = subscriptionFetcher ?? SubscriptionFetcher(),
        _outboundIpDetector = outboundIpDetector,
-       _windowsTunHelper = windowsTunHelper ?? WindowsTunHelper();
+       _windowsTunHelper = windowsTunHelper ?? WindowsTunHelper(),
+       _ruleSetService = ruleSetService ?? RuleSetService(),
+       _engineOverride = engineOverride;
 
   /// 视觉回归测试注入固定应用内存，避免 `ProcessInfo.currentRss` 抖动导致
   /// golden 不稳定。非空时 [appMemoryBytes] 直接返回该值。
   static int? debugAppMemoryBytesOverride;
 
   final StorageService _storage;
+  final RuleSetService _ruleSetService;
+
+  /// 测试用引擎注入；生产代码保持 null，走正常的平台解析。
+  final SingBoxEngine? _engineOverride;
 
   /// 供页面复用的存储实例。
   ///
@@ -253,6 +264,27 @@ class AppController extends ChangeNotifier {
   List<String> _configImportNotes = const [];
   List<String> get configImportNotes => List.unmodifiable(_configImportNotes);
 
+  /// 规则集缓存状态与本地路径。由 [refreshRuleSetStatuses] 刷新。
+  List<RuleSetCacheStatus> _ruleSetStatuses = const [];
+  List<RuleSetCacheStatus> get ruleSetStatuses =>
+      List.unmodifiable(_ruleSetStatuses);
+
+  Set<String> _downloadingRuleSetTags = const {};
+  Set<String> get downloadingRuleSetTags =>
+      Set.unmodifiable(_downloadingRuleSetTags);
+
+  bool _refreshingRuleSets = false;
+  bool get isRefreshingRuleSets => _refreshingRuleSets;
+
+  /// `tag -> 本地有效规则集文件绝对路径`。
+  ///
+  /// 合成运行配置时传给 [ConfigSynthesizer.synthesize]，把已缓存的 remote
+  /// 条目改写为 `type: local`，内核启动 / 热重载零网络 I/O。
+  Map<String, String> _localRuleSetPaths = const {};
+
+  /// 最近一次成功启动 / 热重载的运行配置，用于热重载失败时回滚保活。
+  String? _lastGoodConfigJson;
+
   ProfileEntry? get activeProfile {
     if (_profiles.isEmpty) return null;
     for (final p in _profiles) {
@@ -281,7 +313,11 @@ class AppController extends ChangeNotifier {
   /// 必须在 [reloadTunnelIfRunning] 之前调用，否则热重载用的还是旧设置。
   Future<void> _syncDnsRouteFromActiveProfile() async {
     final profile = activeProfile;
-    if (profile == null) return;
+    if (profile == null) {
+      // 没有活动配置时仍要扫描用户自定义规则集，规则集页不能空白。
+      await refreshRuleSetStatuses();
+      return;
+    }
 
     if (!profile.hasRawJson) {
       // 切回由设置生成的配置：真实 tag 恢复默认，其余 DNS / 路由设置保留
@@ -292,6 +328,7 @@ class AppController extends ChangeNotifier {
       if (_resetDnsRouteTagsToGenerated()) {
         await _storage.saveSettings(_settings);
       }
+      await refreshRuleSetStatuses();
       return;
     }
 
@@ -306,6 +343,7 @@ class AppController extends ChangeNotifier {
       _unsupportedDnsRules = const [];
       _unsupportedRouteRules = const [];
       _configImportNotes = const ['配置文件不是合法的 JSON 对象，未同步 DNS 与路由设置'];
+      await refreshRuleSetStatuses();
       return;
     }
 
@@ -315,6 +353,266 @@ class AppController extends ChangeNotifier {
     _unsupportedRouteRules = result.unsupportedRouteRules;
     _configImportNotes = result.notes;
     await _storage.saveSettings(_settings);
+    await refreshRuleSetStatuses();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule-set cache / download orchestration
+  // ---------------------------------------------------------------------------
+
+  /// 重新扫描本地缓存并汇总生效配置 + 用户设置里的全部规则集。
+  Future<void> refreshRuleSetStatuses() async {
+    if (_refreshingRuleSets) return;
+    _refreshingRuleSets = true;
+    try {
+      final dir = await _storage.getRuleSetsDir();
+      final local = _ruleSetService.scanLocalRuleSetPaths(dir);
+      Map<String, dynamic>? activeConfig;
+      final profile = activeProfile;
+      if (profile != null && profile.hasRawJson) {
+        try {
+          final decoded = jsonDecode(profile.rawSingBoxJson!);
+          if (decoded is Map) {
+            activeConfig = Map<String, dynamic>.from(decoded);
+          }
+        } catch (_) {
+          // 原始配置正在编辑 / 损坏时只按设置统计，不影响其余功能。
+        }
+      }
+      _ruleSetStatuses = await _ruleSetService.inspectRuleSets(
+        rulesetsDir: dir,
+        settings: _settings,
+        activeConfig: activeConfig,
+      );
+      _localRuleSetPaths = local;
+    } catch (e) {
+      _pushAppLog('warn', '规则集状态刷新失败: $e');
+    } finally {
+      _refreshingRuleSets = false;
+      notifyListeners();
+    }
+  }
+
+  /// 下载 / 更新单条规则集。返回 `null` 表示成功，否则为中文错误。
+  Future<String?> downloadRuleSet(
+    String tag, {
+    bool reloadIfConnected = true,
+  }) async {
+    final normalized = tag.trim();
+    if (normalized.isEmpty) return '规则集 tag 不能为空';
+    if (_downloadingRuleSetTags.contains(normalized)) {
+      return '规则集 $normalized 正在下载中';
+    }
+    final entry = _findRuleSetEntry(normalized);
+    if (entry == null) return '未找到规则集 $normalized';
+    if (entry.type == RouteRuleSetType.local) {
+      await refreshRuleSetStatuses();
+      return null;
+    }
+
+    _downloadingRuleSetTags = {..._downloadingRuleSetTags, normalized};
+    notifyListeners();
+    try {
+      final dir = await _storage.getRuleSetsDir();
+      final result = await _ruleSetService.downloadRuleSet(
+        entry: entry,
+        settings: _settings,
+        rulesetsDir: dir,
+        viaProxy: _settings.ruleSetDownloadViaProxy && isConnected,
+        proxyPort: effectiveMixedPort,
+      );
+      await refreshRuleSetStatuses();
+      if (!result.ok) return result.error;
+      if (reloadIfConnected && isConnected) {
+        await reloadTunnelIfRunning();
+      }
+      return null;
+    } catch (e) {
+      await refreshRuleSetStatuses();
+      return '规则集 $normalized 下载失败: $e';
+    } finally {
+      _downloadingRuleSetTags =
+          _downloadingRuleSetTags.where((item) => item != normalized).toSet();
+      notifyListeners();
+    }
+  }
+
+  /// 批量下载全部未缓存 / 下载失败的 remote 规则集。
+  Future<({int succeeded, int failed, List<String> errors})>
+      downloadAllRuleSets({bool reloadIfConnected = true}) async {
+    if (_ruleSetStatuses.isEmpty) await refreshRuleSetStatuses();
+    final targets = <String>[
+      for (final status in _ruleSetStatuses)
+        if (status.type == RouteRuleSetType.remote &&
+            (status.state == RuleSetDownloadState.notCached ||
+                status.state == RuleSetDownloadState.failed))
+          status.tag,
+    ];
+
+    var succeeded = 0;
+    var failed = 0;
+    final errors = <String>[];
+    for (final tag in targets) {
+      final error = await downloadRuleSet(tag, reloadIfConnected: false);
+      if (error == null) {
+        succeeded++;
+      } else {
+        failed++;
+        errors.add(error);
+      }
+    }
+    if (succeeded > 0 && reloadIfConnected && isConnected) {
+      await reloadTunnelIfRunning();
+    }
+    return (succeeded: succeeded, failed: failed, errors: errors);
+  }
+
+  /// 删除单条规则集的本地缓存并刷新状态。
+  Future<void> clearRuleSetCache(String tag) async {
+    final normalized = tag.trim();
+    if (normalized.isEmpty) return;
+    final dir = await _storage.getRuleSetsDir();
+    await _ruleSetService.clearCache(dir, normalized);
+    await refreshRuleSetStatuses();
+  }
+
+  /// DNS 规则拖拽重排：处理 ReorderableListView 的索引偏移后持久化。
+  Future<void> reorderDnsRules(int oldIndex, int newIndex) async {
+    final rules = List<DnsRule>.from(_settings.dnsRules);
+    final reordered = _reorderList(rules, oldIndex, newIndex);
+    if (reordered == null) return;
+    await updateSettings(
+      _settings.copyWith(dnsRules: reordered),
+      reloadCore: true,
+    );
+  }
+
+  /// 路由规则拖拽重排：处理 ReorderableListView 的索引偏移后持久化。
+  Future<void> reorderRouteRules(int oldIndex, int newIndex) async {
+    final rules = List<RouteRule>.from(_settings.routeRules);
+    final reordered = _reorderList(rules, oldIndex, newIndex);
+    if (reordered == null) return;
+    await updateSettings(
+      _settings.copyWith(routeRules: reordered),
+      reloadCore: true,
+    );
+  }
+
+  /// 保存引用规则集的规则：先补齐预设条目并预下载，再安全热重载。
+  ///
+  /// 下载失败时返回 `(ok: false, error: ...)`，**不**触发热重载——避免把
+  /// 未缓存的 remote 推给运行中的内核，让一次网络超时打掉现有隧道。
+  Future<({bool ok, String? error})> saveRuleWithRuleSets({
+    required AppSettings updated,
+    Iterable<String> referencedRuleSetTags = const <String>[],
+  }) async {
+    final references = <String>{
+      for (final tag in referencedRuleSetTags)
+        if (tag.trim().isNotEmpty) tag.trim(),
+    };
+
+    final entries = List<RouteRuleSetEntry>.from(updated.routeRuleSets);
+    final existingTags = <String>{
+      for (final entry in entries)
+        if (entry.tag.trim().isNotEmpty) entry.tag.trim(),
+    };
+    for (final tag in references) {
+      if (existingTags.contains(tag)) continue;
+      final preset = findRuleSetPreset(tag);
+      if (preset == null) {
+        final activeEntry = _findRuleSetEntry(tag);
+        if (activeEntry == null) {
+          return (ok: false, error: '规则集 $tag 不存在，无法保存引用它的规则');
+        }
+        entries.add(activeEntry);
+      } else {
+        entries.add(presetRuleSetEntry(
+          preset,
+          hubTemplate: updated.ruleSetHubTemplate,
+        ));
+      }
+      existingTags.add(tag);
+    }
+
+    await updateSettings(
+      updated.copyWith(routeRuleSets: entries),
+      reloadCore: false,
+    );
+
+    final failures = <String>[];
+    for (final tag in references) {
+      final error = await downloadRuleSet(tag, reloadIfConnected: false);
+      if (error != null) failures.add(error);
+    }
+    if (failures.isNotEmpty) {
+      return (ok: false, error: failures.join('；'));
+    }
+
+    if (isConnected) {
+      await reloadTunnelIfRunning();
+    }
+    return (ok: true, error: null);
+  }
+
+  /// 按 tag 找规则集条目：用户设置优先，其次当前生效配置的 `route.rule_set`。
+  RouteRuleSetEntry? _findRuleSetEntry(String tag) {
+    for (final entry in _knownRuleSetEntries()) {
+      if (entry.tag.trim() == tag) return entry;
+    }
+    return null;
+  }
+
+  List<RouteRuleSetEntry> _knownRuleSetEntries() {
+    final entries = <RouteRuleSetEntry>[];
+    final seen = <String>{};
+    void add(RouteRuleSetEntry entry) {
+      final tag = entry.tag.trim();
+      if (tag.isEmpty || !seen.add(tag)) return;
+      entries.add(entry);
+    }
+
+    for (final entry in _settings.routeRuleSets) {
+      add(entry);
+    }
+
+    final profile = activeProfile;
+    if (profile == null || !profile.hasRawJson) return entries;
+    try {
+      final decoded = jsonDecode(profile.rawSingBoxJson!);
+      if (decoded is! Map) return entries;
+      final route = decoded['route'];
+      if (route is! Map) return entries;
+      final ruleSets = route['rule_set'];
+      if (ruleSets is! List) return entries;
+      for (final raw in ruleSets.whereType<Map>()) {
+        final tag = (raw['tag'] as String?)?.trim() ?? '';
+        if (tag.isEmpty) continue;
+        add(RouteRuleSetEntry(
+          id: 'active-$tag',
+          tag: tag,
+          type: RouteRuleSetType.fromId(raw['type'] as String?),
+          format: RouteRuleSetFormat.fromId(raw['format'] as String?),
+          url: (raw['url'] as String?) ?? '',
+          path: (raw['path'] as String?) ?? '',
+        ));
+      }
+    } catch (_) {
+      // 原始配置不可解析时只返回用户设置里的条目。
+    }
+    return entries;
+  }
+
+  /// 统一的 ReorderableListView 索引换算；越界或原地移动返回 null。
+  List<T>? _reorderList<T>(List<T> items, int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= items.length) return null;
+    var target = newIndex;
+    if (target > oldIndex) target -= 1;
+    if (target < 0) target = 0;
+    if (target >= items.length) target = items.length - 1;
+    if (target == oldIndex) return null;
+    final item = items.removeAt(oldIndex);
+    items.insert(target, item);
+    return items;
   }
 
   TunnelLifecycleState _lifecycleState = TunnelLifecycleState.disconnected;
@@ -995,6 +1293,7 @@ class AppController extends ChangeNotifier {
 
   Future<SingBoxEngine> _resolveEngine() async {
     _syncEnginePaths();
+    if (_engineOverride != null) return _engineOverride;
     if (AppSettings.isMobileHost) {
       return _mobileEngine;
     }
@@ -1033,6 +1332,8 @@ class AppController extends ChangeNotifier {
     return ConfigSynthesizer.synthesize(
       profile: profile,
       settings: effectiveSettings,
+      localRuleSetPaths: _localRuleSetPaths,
+      skipUncachedRemoteRuleSets: true,
     );
   }
 
@@ -1106,6 +1407,8 @@ class AppController extends ChangeNotifier {
       final configJson = ConfigSynthesizer.synthesize(
         profile: profile,
         settings: effectiveSettings,
+        localRuleSetPaths: _localRuleSetPaths,
+        skipUncachedRemoteRuleSets: true,
       );
       final decoded = jsonDecode(configJson);
       if (decoded is Map) {
@@ -1233,6 +1536,8 @@ class AppController extends ChangeNotifier {
       final configJson = ConfigSynthesizer.synthesize(
         profile: profile,
         settings: effectiveSettings,
+        localRuleSetPaths: _localRuleSetPaths,
+        skipUncachedRemoteRuleSets: true,
       );
 
       useWindowsHelper = _needsWindowsTunHelper;
@@ -1318,6 +1623,7 @@ class AppController extends ChangeNotifier {
       }
 
       _lifecycleState = TunnelLifecycleState.connected;
+      _lastGoodConfigJson = configJson;
       _startTelemetryPolling(
         useMacosHelper || useWindowsHelper ? null : engine,
       );
@@ -1435,66 +1741,139 @@ class AppController extends ChangeNotifier {
     final profile = activeProfile;
     if (profile == null) return;
 
+    final engine = await _currentEngine();
+    final workDir = await _storage.getRuntimeWorkDir();
+    final configJson = ConfigSynthesizer.synthesize(
+      profile: profile,
+      settings: effectiveSettings,
+      localRuleSetPaths: _localRuleSetPaths,
+      skipUncachedRemoteRuleSets: true,
+    );
+
     try {
-      final engine = await _currentEngine();
-      final workDir = await _storage.getRuntimeWorkDir();
-      final configJson = ConfigSynthesizer.synthesize(
+      await _applyRunningConfig(
+        engine: engine,
         profile: profile,
-        settings: effectiveSettings,
+        workDir: workDir,
+        configJson: configJson,
       );
-
-      await _clashApi?.closeStreams();
-      _stopTelemetryPolling();
-      _stopWatchdog();
-
-      if (_tunHelperActive && Platform.isWindows) {
-        // Windows 提权助手通过 .reload 哨兵热重载，整个过程零 UAC 弹窗。
+      _lastGoodConfigJson = configJson;
+      _errorBanner = null;
+      _pushAppLog('info', '核心配置已热重载生效');
+      notifyListeners();
+    } catch (e) {
+      final reason = '$e'.replaceFirst('Exception: ', '');
+      final lastGood = _lastGoodConfigJson;
+      if (lastGood != null && lastGood != configJson) {
+        // 内核在 reload 前已经停掉旧实例；用上次成功配置重新拉起，
+        // 避免「界面显示已连接、实际内核已经不在了」。
         try {
-          await _windowsTunHelper.reload(
+          await _applyRunningConfig(
+            engine: engine,
+            profile: profile,
             workDir: workDir,
-            configJson: configJson,
+            configJson: lastGood,
           );
-        } catch (e) {
-          // 助手已退出（例如被任务管理器结束）：只能重新拉起，这会再弹一次 UAC。
-          _pushAppLog('warn', 'TUN 提权助手热重载失败，正在重新授权启动: $e');
-          try {
-            await _windowsTunHelper.stop(workDir);
-          } catch (_) {}
-          _tunHelperActive = false;
-          await _windowsTunHelper.start(
-            workDir: workDir,
-            configJson: configJson,
+          _lifecycleState = TunnelLifecycleState.connected;
+          _errorBanner = '热重载失败，已回滚到上一次可用配置：$reason';
+          _pushAppLog('warn', _errorBanner!);
+          notifyListeners();
+          return;
+        } catch (rollbackError) {
+          _pushAppLog(
+            'error',
+            '热重载失败且回滚失败: '
+            '${'$rollbackError'.replaceFirst('Exception: ', '')}',
           );
         }
-        _tunHelperActive = true;
-        _engineStatus = EngineRuntimeStatus(
-          running: true,
-          driverName: '特权 TUN 助手 (UAC)',
-          coreVersion: _engineStatus.coreVersion,
-          startedAt: DateTime.now(),
-        );
-        _startTelemetryPolling(null);
-      } else if (_tunHelperActive) {
-        // The privileged process owns the ports; restart it to apply config.
-        await _ensureTunHelperInstalled();
-        await _macosTunHelper.stop(workDir);
-        _tunHelperActive = false;
-        await _macosTunHelper.start(workDir: workDir, configJson: configJson);
-        _tunHelperActive = true;
-        _engineStatus = EngineRuntimeStatus(
-          running: true,
-          driverName: '特权 TUN 助手 (root)',
-          coreVersion: _engineStatus.coreVersion,
-          startedAt: DateTime.now(),
-        );
-        _startTelemetryPolling(null);
-      } else {
-        await engine.reload(configJson, workDir: workDir);
-        await _pullEngineLogs(engine);
-        _engineStatus = await engine.getStatus();
-        _startTelemetryPolling(engine);
       }
 
+      // 回滚也失败：只有内核确实停止时才离开 connected，不能留下假连接态。
+      var running = false;
+      try {
+        running = (await engine.getStatus()).running;
+      } catch (_) {
+        running = false;
+      }
+      if (!running) {
+        _stopTelemetryPolling();
+        _stopWatchdog();
+        _lifecycleState = TunnelLifecycleState.error;
+        try {
+          await _restoreSystemProxy();
+        } catch (_) {}
+      }
+      _errorBanner = '热重载失败: $reason';
+      _pushAppLog('error', _errorBanner!);
+      notifyListeners();
+    }
+  }
+
+  /// 把一份配置应用到当前运行中的引擎（含 TUN 助手分支与控制面重连）。
+  ///
+  /// 热重载与失败回滚共用同一段逻辑，避免回滚路径漏掉 TUN 助手或 Clash
+  /// API 重连。
+  Future<void> _applyRunningConfig({
+    required SingBoxEngine engine,
+    required ProfileEntry profile,
+    required String workDir,
+    required String configJson,
+  }) async {
+    await _clashApi?.closeStreams();
+    _stopTelemetryPolling();
+    _stopWatchdog();
+
+    if (_tunHelperActive && Platform.isWindows) {
+      // Windows 提权助手通过 .reload 哨兵热重载，整个过程零 UAC 弹窗。
+      try {
+        await _windowsTunHelper.reload(
+          workDir: workDir,
+          configJson: configJson,
+        );
+      } catch (e) {
+        // 助手已退出（例如被任务管理器结束）：只能重新拉起，这会再弹一次 UAC。
+        _pushAppLog('warn', 'TUN 提权助手热重载失败，正在重新授权启动: $e');
+        try {
+          await _windowsTunHelper.stop(workDir);
+        } catch (_) {}
+        _tunHelperActive = false;
+        await _windowsTunHelper.start(
+          workDir: workDir,
+          configJson: configJson,
+        );
+      }
+      _tunHelperActive = true;
+      _engineStatus = EngineRuntimeStatus(
+        running: true,
+        driverName: '特权 TUN 助手 (UAC)',
+        coreVersion: _engineStatus.coreVersion,
+        startedAt: DateTime.now(),
+      );
+      _startTelemetryPolling(null);
+    } else if (_tunHelperActive) {
+      // The privileged process owns the ports; restart it to apply config.
+      await _ensureTunHelperInstalled();
+      await _macosTunHelper.stop(workDir);
+      _tunHelperActive = false;
+      await _macosTunHelper.start(workDir: workDir, configJson: configJson);
+      _tunHelperActive = true;
+      _engineStatus = EngineRuntimeStatus(
+        running: true,
+        driverName: '特权 TUN 助手 (root)',
+        coreVersion: _engineStatus.coreVersion,
+        startedAt: DateTime.now(),
+      );
+      _startTelemetryPolling(null);
+    } else {
+      await engine.reload(configJson, workDir: workDir);
+      await _pullEngineLogs(engine);
+      _engineStatus = await engine.getStatus();
+      _startTelemetryPolling(engine);
+    }
+
+    // 控制面重连是尽力而为：内核已经成功应用了配置，Clash API 偶发不可用
+    // 不应触发「配置回滚」（看门狗会单独探测并兜底停核）。
+    try {
       final api = ClashApiClient(
         address: effectiveSettings.clashApiAddress,
         secret: _settings.clashApiSecret,
@@ -1509,13 +1888,8 @@ class AppController extends ChangeNotifier {
       await _refreshProxiesFromApi();
       await _restorePersistedSelectionsToRuntime(api, activeProfile ?? profile);
       await _bindRealtimeStreams(api);
-      _errorBanner = null;
-      _pushAppLog('info', '核心配置已热重载生效');
-      notifyListeners();
     } catch (e) {
-      _errorBanner = '热重载失败: ${'$e'.replaceFirst('Exception: ', '')}';
-      _pushAppLog('error', _errorBanner!);
-      notifyListeners();
+      _pushAppLog('warn', '配置已生效，但控制面重连失败: $e');
     }
   }
 
@@ -1583,6 +1957,10 @@ class AppController extends ChangeNotifier {
                 '请在「核心设置」里重新生成控制面凭据后重连';
             _pushAppLog('error', _errorBanner!);
             notifyListeners();
+            return;
+          } catch (_) {
+            // 控制面暂时不可达（内核刚重启、端口被占用或看门狗即将介入）：
+            // 本轮跳过即可。未捕获异常会打断测试与后续轮询，不能外抛。
             return;
           }
           final connections = _withConnectionSpeeds(connSnap.connections);
@@ -2019,6 +2397,8 @@ class AppController extends ChangeNotifier {
       final configJson = ConfigSynthesizer.synthesize(
         profile: activeProfile!,
         settings: effectiveSettings,
+        localRuleSetPaths: _localRuleSetPaths,
+        skipUncachedRemoteRuleSets: true,
       );
       await _clashApi?.closeStreams();
       await engine.reload(configJson, workDir: workDir);
@@ -2069,6 +2449,8 @@ class AppController extends ChangeNotifier {
         final configJson = ConfigSynthesizer.synthesize(
           profile: activeProfile!,
           settings: effectiveSettings,
+          localRuleSetPaths: _localRuleSetPaths,
+          skipUncachedRemoteRuleSets: true,
         );
         await _ensureTunHelperInstalled();
         _pushAppLog('info', '正在以特权（setuid root）方式启动 TUN 内核...');
@@ -2090,6 +2472,8 @@ class AppController extends ChangeNotifier {
         final configJson = ConfigSynthesizer.synthesize(
           profile: activeProfile!,
           settings: effectiveSettings,
+          localRuleSetPaths: _localRuleSetPaths,
+          skipUncachedRemoteRuleSets: true,
         );
         await engine.start(configJson, workDir: workDir);
         _engineStatus = await engine.getStatus();
@@ -2150,6 +2534,8 @@ class AppController extends ChangeNotifier {
           final restoreJson = ConfigSynthesizer.synthesize(
             profile: activeProfile!,
             settings: effectiveSettings,
+            localRuleSetPaths: _localRuleSetPaths,
+            skipUncachedRemoteRuleSets: true,
           );
           await engine.start(restoreJson, workDir: workDir);
           final api = ClashApiClient(
@@ -2200,6 +2586,8 @@ class AppController extends ChangeNotifier {
         final configJson = ConfigSynthesizer.synthesize(
           profile: activeProfile!,
           settings: effectiveSettings,
+          localRuleSetPaths: _localRuleSetPaths,
+          skipUncachedRemoteRuleSets: true,
         );
         _pushAppLog('info', '正在请求 Windows 管理员（UAC）授权以挂载 TUN 网卡...');
         await _windowsTunHelper.start(workDir: workDir, configJson: configJson);
@@ -2220,6 +2608,8 @@ class AppController extends ChangeNotifier {
         final configJson = ConfigSynthesizer.synthesize(
           profile: activeProfile!,
           settings: effectiveSettings,
+          localRuleSetPaths: _localRuleSetPaths,
+          skipUncachedRemoteRuleSets: true,
         );
         await engine.start(configJson, workDir: workDir);
         _engineStatus = await engine.getStatus();
@@ -2284,6 +2674,8 @@ class AppController extends ChangeNotifier {
           final restoreJson = ConfigSynthesizer.synthesize(
             profile: activeProfile!,
             settings: effectiveSettings,
+            localRuleSetPaths: _localRuleSetPaths,
+            skipUncachedRemoteRuleSets: true,
           );
           await engine.start(restoreJson, workDir: workDir);
           final api = ClashApiClient(
@@ -2577,6 +2969,8 @@ class AppController extends ChangeNotifier {
         nodes: parsed.nodes,
       ),
       settings: effectiveSettings,
+      localRuleSetPaths: _localRuleSetPaths,
+      skipUncachedRemoteRuleSets: true,
     );
     if (await engine.isAvailable()) {
       await engine.checkConfig(patched, workDir: workDir);

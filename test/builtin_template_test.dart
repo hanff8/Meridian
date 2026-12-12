@@ -11,6 +11,7 @@ import 'package:meridian/core/config/node_grouper.dart';
 import 'package:meridian/core/config/outbound_graph.dart';
 import 'package:meridian/core/engine/ffi_engine.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/dns_route_options.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/models/proxy_node.dart';
 
@@ -115,6 +116,15 @@ List<String> _tags(Map<String, dynamic> m) =>
 Map<String, dynamic> _outbound(Map<String, dynamic> m, String tag) =>
     (m['outbounds'] as List).firstWhere((e) => e['tag'] == tag)
         as Map<String, dynamic>;
+
+/// 生成一个内核真正能解析的空 `.srs`。
+///
+/// 格式：`SRS` 魔数 + 版本号 1 + zlib 压缩的规则数量（uvarint 0）。
+/// 测试只关心 `type: local` 是否让内核零网络 I/O 启动，不需要真实规则。
+List<int> _validSrsBytes() {
+  final payload = zlib.encode(<int>[0]);
+  return <int>[0x53, 0x52, 0x53, 1, ...payload];
+}
 
 List<String> _members(Map<String, dynamic> m, String tag) =>
     (_outbound(m, tag)['outbounds'] as List).cast<String>();
@@ -417,14 +427,21 @@ void main() {
   });
 
   group('真实内核校验', () {
+    // 内核 start 会让 Go 侧 chdir(workDir) 且 stop 后不切回，之后新建的
+    // engine 用相对路径就找不到动态库。这里在测试声明阶段（仓库根目录）
+    // 先解析出绝对路径，整个组复用同一个 engine。
+    final engine = FfiSingBoxEngine(
+      customLibraryPath: FfiSingBoxEngine.resolveLibraryPath() ?? '',
+    );
+
     test(
       '普通模式与 TUN 模式都能通过 sing-box check',
       () async {
-        final engine = FfiSingBoxEngine();
-        if (!await engine.isAvailable()) {
-          // 无内核时跳过，不把环境缺失当成失败
-          return;
-        }
+        expect(
+          await engine.isAvailable(),
+          isTrue,
+          reason: '缺少本机内核库，先执行 bash scripts/build_core.sh host',
+        );
         for (final tun in [false, true]) {
           final cfg = BuiltinTemplate.synthesize(
             profile: _profile(),
@@ -446,13 +463,16 @@ void main() {
       // check config 只做结构校验；DNS server 的 detour 与 domain_resolver
       // 在拨号器启动时才解析，悬空引用只有真正 start 才会暴露。
       () async {
-        final engine = FfiSingBoxEngine();
-        if (!await engine.isAvailable()) return;
+        expect(
+          await engine.isAvailable(),
+          isTrue,
+          reason: '缺少本机内核库，先执行 bash scripts/build_core.sh host',
+        );
         // 避开默认端口，防止与本机正在运行的 Meridian 实例冲突。
         const settings = AppSettings(
           mixedPort: 47890,
           clashApiPort: 49090,
-          clashApiSecret: 'test-real-core-secret',
+          clashApiSecret: 'meridian-test-secret',
           overrideProfileDnsRoute: true,
         );
         final profile = ProfileEntry(
@@ -518,13 +538,16 @@ void main() {
       // check config 只做结构校验；DNS server 的 detour 在拨号器启动时才
       // 解析，指向空 direct 出站的错误只有真正 start 才会暴露。
       () async {
-        final engine = FfiSingBoxEngine();
-        if (!await engine.isAvailable()) return;
+        expect(
+          await engine.isAvailable(),
+          isTrue,
+          reason: '缺少本机内核库，先执行 bash scripts/build_core.sh host',
+        );
         // 避开默认端口，防止与本机正在运行的 Meridian 实例冲突。
         const settings = AppSettings(
           mixedPort: 47890,
           clashApiPort: 49090,
-          clashApiSecret: 'test-real-core-secret',
+          clashApiSecret: 'meridian-test-secret',
         );
         // 内核启动后会 chdir 到 workDir 且 stop 后不切回，目录在本进程内
         // 无法删除；复用固定目录，交给系统临时目录清理。
@@ -541,6 +564,242 @@ void main() {
         }
       },
       timeout: const Timeout(Duration(seconds: 120)),
+    );
+
+    test(
+      '4 种 DNS / 路由独立覆盖组合都能真实 start 与 stop',
+      // 覆盖开关拆分后，四种正交组合都必须能被真实内核接受：只覆盖 DNS
+      // 时不能留下指向旧服务器的 domain_resolver / resolve 规则，只覆盖
+      // 路由时 default_domain_resolver 必须基于原配置实际保留的 DNS tag。
+      () async {
+        expect(
+          await engine.isAvailable(),
+          isTrue,
+          reason: '缺少本机内核库，先执行 bash scripts/build_core.sh host',
+        );
+        const base = AppSettings(
+          mixedPort: 47892,
+          clashApiPort: 49092,
+          clashApiSecret: 'meridian-test-secret',
+        );
+        final profile = ProfileEntry(
+          id: 'raw-combos',
+          name: 'raw-combos',
+          kind: ProfileKind.localConfig,
+          updatedAt: DateTime(2026, 1, 1),
+          rawSingBoxJson: jsonEncode({
+            'outbounds': [
+              {'type': 'direct', 'tag': 'direct'},
+              {
+                'type': 'vless',
+                'tag': 'proxy',
+                'server': 'hk.example.net',
+                'server_port': 443,
+                'uuid': '11111111-1111-1111-1111-111111111111',
+              },
+            ],
+            'dns': {
+              'servers': [
+                {'type': 'udp', 'tag': 'dns-direct', 'server': '223.5.5.5'},
+              ],
+              'rules': [
+                {'domain_suffix': ['orig.example'], 'server': 'dns-direct'},
+              ],
+              'final': 'dns-direct',
+            },
+            'route': {
+              'rules': [
+                {'domain_suffix': ['orig.example'], 'outbound': 'direct'},
+              ],
+              'final': 'proxy',
+            },
+          }),
+        );
+        final dir = Directory(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}merdian_test_core_start',
+        );
+        if (!dir.existsSync()) dir.createSync(recursive: true);
+        for (final combo in const [
+          (dns: false, route: false),
+          (dns: true, route: false),
+          (dns: false, route: true),
+          (dns: true, route: true),
+        ]) {
+          final settings = base.copyWith(
+            overrideProfileDns: combo.dns,
+            overrideProfileRoute: combo.route,
+          );
+          final cfg = ConfigSynthesizer.synthesize(
+            profile: profile,
+            settings: settings,
+          );
+          await engine.start(cfg, workDir: dir.path);
+          expect(
+            (await engine.getStatus()).running,
+            isTrue,
+            reason: '组合 DNS=${combo.dns} / 路由=${combo.route} 启动失败',
+          );
+          await engine.stop();
+        }
+      },
+      timeout: const Timeout(Duration(seconds: 180)),
+    );
+
+    test(
+      '本地 .srs 同时被 DNS 与路由规则引用：三条合成路径都零网络 start',
+      // 规则集 URL 故意指向不可达域名。只要本地化失败，内核 start 就会
+      // 尝试联网并超时，因此这个用例能真正守住「本地缓存优先」。
+      () async {
+        expect(
+          await engine.isAvailable(),
+          isTrue,
+          reason: '缺少本机内核库，先执行 bash scripts/build_core.sh host',
+        );
+        final rulesetsDir =
+            Directory.systemTemp.createTempSync('merdian_rulesets');
+        final srsFile = File('${rulesetsDir.path}/geosite-cn.srs')
+          ..writeAsBytesSync(_validSrsBytes());
+
+        const settings = AppSettings(
+          mixedPort: 47893,
+          clashApiPort: 49093,
+          clashApiSecret: 'meridian-test-secret',
+          routeRuleSets: [
+            RouteRuleSetEntry(
+              id: 'rs-cn',
+              tag: 'geosite-cn',
+              type: RouteRuleSetType.remote,
+              format: RouteRuleSetFormat.binary,
+              url: 'https://rule-set.invalid/geosite-cn.srs',
+            ),
+          ],
+          dnsRules: [
+            DnsRule(
+              id: 'dns-cn-set',
+              ruleSets: ['geosite-cn'],
+              server: 'dns-direct',
+            ),
+          ],
+          routeRules: [
+            RouteRule(
+              id: 'route-cn-set',
+              ruleSets: ['geosite-cn'],
+              action: RouteRuleAction.route,
+              outbound: 'direct',
+            ),
+          ],
+        );
+        final raw = ProfileEntry(
+          id: 'raw-local-srs',
+          name: 'raw-local-srs',
+          kind: ProfileKind.localConfig,
+          updatedAt: DateTime(2026, 1, 1),
+          rawSingBoxJson: jsonEncode({
+            'outbounds': [
+              {'type': 'direct', 'tag': 'direct'},
+              {
+                'type': 'vless',
+                'tag': 'proxy',
+                'server': 'hk.example.net',
+                'server_port': 443,
+                'uuid': '11111111-1111-1111-1111-111111111111',
+              },
+            ],
+            'dns': {
+              'servers': [
+                {'type': 'udp', 'tag': 'dns-direct', 'server': '223.5.5.5'},
+              ],
+              'final': 'dns-direct',
+            },
+            'route': {'final': 'proxy'},
+          }),
+        );
+
+        final localPaths = <String, String>{'geosite-cn': srsFile.path};
+        final configs = <String>[
+          // 1) 精简合成
+          ConfigSynthesizer.synthesize(
+            profile: _profile(),
+            settings: settings,
+            localRuleSetPaths: localPaths,
+            skipUncachedRemoteRuleSets: true,
+          ),
+          // 2) 原生 JSON（混合模式）
+          ConfigSynthesizer.synthesize(
+            profile: raw,
+            settings: settings,
+            localRuleSetPaths: localPaths,
+            skipUncachedRemoteRuleSets: true,
+          ),
+          // 3) 分组增强模板
+          BuiltinTemplate.synthesize(
+            profile: _profile(),
+            settings: settings,
+            localRuleSetPaths: localPaths,
+            skipUncachedRemoteRuleSets: true,
+          ),
+        ];
+
+        final dir = Directory(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}merdian_test_core_start',
+        );
+        if (!dir.existsSync()) dir.createSync(recursive: true);
+        try {
+          for (var i = 0; i < configs.length; i++) {
+            final map = jsonDecode(configs[i]) as Map<String, dynamic>;
+            final ruleSets =
+                ((map['route'] as Map)['rule_set'] as List).cast<Map>();
+            expect(ruleSets, hasLength(1), reason: '路径 $i 规则集条目数');
+            expect(ruleSets.single['type'], 'local', reason: '路径 $i');
+            expect(ruleSets.single['path'], srsFile.path, reason: '路径 $i');
+            expect(ruleSets.single.containsKey('url'), isFalse);
+            expect(ruleSets.single.containsKey('download_detour'), isFalse);
+            await engine.start(configs[i], workDir: dir.path);
+            expect((await engine.getStatus()).running, isTrue, reason: '路径 $i');
+            await engine.stop();
+          }
+        } finally {
+          if (rulesetsDir.existsSync()) {
+            rulesetsDir.deleteSync(recursive: true);
+          }
+        }
+      },
+      timeout: const Timeout(Duration(seconds: 180)),
+    );
+
+    test(
+      'experimental.cache_file 开启时连续两次 reload 成功',
+      () async {
+        expect(
+          await engine.isAvailable(),
+          isTrue,
+          reason: '缺少本机内核库，先执行 bash scripts/build_core.sh host',
+        );
+        const settings = AppSettings(
+          mixedPort: 47894,
+          clashApiPort: 49094,
+          clashApiSecret: 'meridian-test-secret',
+        );
+        final cfg = ConfigSynthesizer.synthesize(
+          profile: _profile(),
+          settings: settings,
+        );
+        final map = jsonDecode(cfg) as Map<String, dynamic>;
+        final cacheFile = (map['experimental'] as Map)['cache_file'] as Map;
+        expect(cacheFile['enabled'], isTrue);
+        expect(cacheFile['path'], 'cache.db');
+
+        final dir = Directory(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}merdian_test_core_start',
+        );
+        if (!dir.existsSync()) dir.createSync(recursive: true);
+        await engine.start(cfg, workDir: dir.path);
+        await engine.reload(cfg, workDir: dir.path);
+        await engine.reload(cfg, workDir: dir.path);
+        expect((await engine.getStatus()).running, isTrue);
+        await engine.stop();
+      },
+      timeout: const Timeout(Duration(seconds: 180)),
     );
   });
 }

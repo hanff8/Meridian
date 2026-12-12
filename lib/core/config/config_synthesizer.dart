@@ -19,6 +19,8 @@ class ConfigSynthesizer {
     required AppSettings settings,
     SubscribeTemplate? template,
     Map<String, List<ProxyNode>> groups = const {},
+    Map<String, String> localRuleSetPaths = const <String, String>{},
+    bool skipUncachedRemoteRuleSets = false,
   }) {
     // 任务 1：模板生成的配置可以成为运行配置。传入模板时与模板页使用
     // 同一个合成器，再叠加主机级设置，避免「预览 / 部署 / 运行」三份配置
@@ -29,15 +31,28 @@ class ConfigSynthesizer {
         profile: profile,
         settings: settings,
         groups: groups,
+        localRuleSetPaths: localRuleSetPaths,
+        skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
       ).configJson;
     }
     if (profile.hasRawJson) {
-      return _patchRawConfig(profile.rawSingBoxJson!, settings, profile);
+      return _patchRawConfig(
+        profile.rawSingBoxJson!,
+        settings,
+        profile,
+        localRuleSetPaths: localRuleSetPaths,
+        skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+      );
     }
     // 分组增强模板不再由核心设置里的开关触发：它作为「模板与部署」页的
     // 内置模板（`BuiltinTemplate`）存在，需要时通过 `template` 参数传入，
     // 由上面的 `synthesizeTemplate` 分支处理。这里只保留精简合成。
-    final map = buildConfigMap(profile: profile, settings: settings);
+    final map = buildConfigMap(
+      profile: profile,
+      settings: settings,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+    );
     return _prettyEncoder.convert(map);
   }
 
@@ -51,6 +66,8 @@ class ConfigSynthesizer {
     required AppSettings settings,
     Map<String, List<ProxyNode>> groups = const {},
     Map<String, String> customTextVariables = const {},
+    Map<String, String> localRuleSetPaths = const <String, String>{},
+    bool skipUncachedRemoteRuleSets = false,
   }) {
     // 模板合成器内部已应用设置覆盖（见 SubscribeTemplateSynthesizer），
     // 这里只作为运行配置的统一入口转发，保证模板页与核心加载的是同一份。
@@ -60,12 +77,16 @@ class ConfigSynthesizer {
       settings: settings,
       groups: groups,
       customTextVariables: customTextVariables,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );
   }
 
   static Map<String, dynamic> buildConfigMap({
     required ProfileEntry profile,
     required AppSettings settings,
+    Map<String, String> localRuleSetPaths = const <String, String>{},
+    bool skipUncachedRemoteRuleSets = false,
   }) {
     final nodeOutbounds = profile.nodes
         .map(
@@ -125,16 +146,30 @@ class ConfigSynthesizer {
     // dns-remote 之类的服务器。没有节点时该服务器不生成，规则就成了悬空
     // 引用，内核 start 会以「initialize dns router: server not found」
     // 拒绝整份配置。所以这里同样要开 requireExistingTags 过滤。
+    final ruleSetEntries = buildRuleSetEntries(
+      settings,
+      outbounds: outbounds,
+      outboundTags: {for (final o in outbounds) o['tag'] as String},
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
+    );
+    final ruleSetTags = <String>{
+      for (final entry in ruleSetEntries) entry['tag'] as String,
+    };
+
     final dnsBlock = buildGeneratedDnsBlock(
       settings,
       hasNodes: hasNodes,
       proxyTag: logicalProxyTag,
       requireExistingTags: true,
+      knownRuleSetTags: ruleSetTags,
     );
     final routeBlock = buildGeneratedRouteBlock(
       settings,
       hasNodes: hasNodes,
       proxyTag: logicalProxyTag,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );
 
     return {
@@ -146,15 +181,20 @@ class ConfigSynthesizer {
       'inbounds': inbounds,
       'outbounds': outbounds,
       'route': routeBlock,
-      'experimental': {'clash_api': clashApiSettings(settings)},
+      'experimental': {
+        'clash_api': clashApiSettings(settings),
+        'cache_file': {'enabled': true, 'path': 'cache.db'},
+      },
     };
   }
 
   static String _patchRawConfig(
     String rawJson,
     AppSettings settings,
-    ProfileEntry profile,
-  ) {
+    ProfileEntry profile, {
+    Map<String, String> localRuleSetPaths = const <String, String>{},
+    bool skipUncachedRemoteRuleSets = false,
+  }) {
     final decoded = jsonDecode(rawJson);
     if (decoded is! Map) {
       throw const FormatException('配置文件根节点必须是 JSON 对象');
@@ -180,6 +220,8 @@ class ConfigSynthesizer {
       root,
       settings,
       origin: ConfigOrigin.raw,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );
     _applySavedSelectorDefaults(patched, profile);
     return _prettyEncoder.convert(patched);

@@ -1,6 +1,7 @@
 // 从 sing-box 配置反向推导「路由与 DNS」页的 GUI 设置。
 //
-// 背景：AppSettings.overrideProfileDnsRoute 关闭（默认）时，配置文件是运行
+// 背景：AppSettings.overrideProfileDns / overrideProfileRoute 关闭（默认）时，
+// 配置文件是运行
 // 时的唯一真源，GUI 必须把它读出来展示，而不是让用户对着一份和实际运行
 // 不一致的设置。本文件是这条「配置 → 设置」方向的单一实现。
 //
@@ -185,7 +186,10 @@ ConfigImportResult importDnsRouteFromConfig(
 
   // 导入即「以配置文件为准」：覆盖开关必须关闭，否则用户一保存就会把
   // 刚导入的规则整体替换掉。
-  var settings = base.copyWith(overrideProfileDnsRoute: false);
+  var settings = base.copyWith(
+    overrideProfileDns: false,
+    overrideProfileRoute: false,
+  );
 
   // ---------------------------------------------------------------------
   // DNS servers

@@ -1,8 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/config/dns_route_builder.dart';
 import '../../core/models/app_settings.dart';
-import '../../core/models/dns_route_options.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/dns_rule_editor_dialog.dart';
@@ -11,18 +12,23 @@ import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/route_rule_editor_dialog.dart';
 import '../widgets/route_strategy_panel.dart';
+import '../widgets/rule_set_panel.dart';
 
 /// DNS 与路由的集中配置页。
 ///
-/// 包含四个 tab：
+/// 包含五个 tab：
 ///   1. DNS 设置   —— 总开关、最终 DNS、独立缓存、远程/直连 DNS
-///   2. DNS 规则   —— 结构化规则卡片（启用 / 编辑 / 删除 / 排序 / 恢复默认）
+///   2. DNS 规则   —— 结构化规则卡片（启用 / 编辑 / 拖拽或按钮排序 / 恢复默认）
 ///   3. 路由策略   —— 最终出站、绕过大陆、自动探测出口网卡
-///   4. 路由规则   —— 结构化规则卡片（启用 / 编辑 / 删除 / 排序 / 恢复默认）
+///   4. 路由规则   —— 结构化规则卡片（启用 / 编辑 / 拖拽或按钮排序 / 恢复默认）
+///   5. 规则集     —— `.srs` / `.json` 定义、缓存状态、下载源与模板
 ///
 /// 这里是 DNS / 绕过大陆唯一的设置入口，全部持久化都通过
 /// [AppController.updateSettings] 完成；「路由编辑」草稿已迁到「模板与部署」。
 /// 本页设置作为客户端全局覆写（Override）作用于当前激活配置。
+///
+/// DNS 与路由的覆盖开关互相独立：DNS 规则页签只受「覆盖原配置的 DNS」
+/// 控制，路由策略 / 路由规则页签只受「覆盖原配置的路由」控制。
 class RoutingScreen extends StatefulWidget {
   const RoutingScreen({super.key, required this.controller});
 
@@ -39,6 +45,7 @@ class _RoutingScreenState extends State<RoutingScreen>
     'DNS 规则',
     '路由策略',
     '路由规则',
+    '规则集',
   ];
 
   /// 精简合成里「直连」出站的固定 tag；导入配置里的直连出站也统一映射成它。
@@ -49,29 +56,64 @@ class _RoutingScreenState extends State<RoutingScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: _tabLabels.length, vsync: this);
+    // 设置可能在别的页面（核心设置、模板与部署）被改；本页的只读判定与
+    // 规则集状态都要跟随刷新，按 AGENTS.md 的跨页同步规范注册监听。
+    widget.controller.addListener(_onControllerChanged);
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _tabController.dispose();
     super.dispose();
   }
 
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
   AppSettings get _settings => widget.controller.settings;
 
-  /// 混合模式：没有打开「覆盖原配置」，而当前生效配置是一份导入的原生 JSON。
+  bool get _hasRawProfile => widget.controller.activeProfile?.hasRawJson ?? false;
+
+  /// DNS 混合模式：未打开「覆盖原配置的 DNS」，且当前配置是导入的原生 JSON。
   ///
-  /// 此时运行时配置的 DNS 与路由完全来自配置文件（设置只是它的反向投影），
-  /// 在界面上改设置既不会写进配置文件，也会在下一次应用配置时被覆盖回去。
-  /// 所以最终出口与规则编辑一律只读，只让用户看见配置里到底有什么。
-  bool get _isHybrid =>
-      !_settings.overrideProfileDnsRoute &&
-      (widget.controller.activeProfile?.hasRawJson ?? false);
+  /// 此时运行时 DNS 完全来自配置文件，DNS 规则页签只读。
+  bool get _isDnsHybrid => !_settings.overrideProfileDns && _hasRawProfile;
+
+  /// 路由混合模式：未打开「覆盖原配置的路由」，且当前配置是导入的原生 JSON。
+  bool get _isRouteHybrid => !_settings.overrideProfileRoute && _hasRawProfile;
 
   Future<void> _persist(AppSettings updated) async {
     await widget.controller.updateSettings(updated, reloadCore: true);
     if (!mounted) return;
+    setState(() {});
+  }
+
+  /// 保存引用了规则集的规则：由 [AppController.saveRuleWithRuleSets] 先补齐
+  /// 预设规则集定义、预下载本地 `.srs`，成功后才热重载；失败用 SnackBar 反馈，
+  /// 不把未缓存的远端规则集直接推给运行中的内核。
+  Future<void> _saveRule(
+    AppSettings updated,
+    Iterable<String> referencedRuleSets,
+  ) async {
+    final result = await widget.controller.saveRuleWithRuleSets(
+      updated: updated,
+      referencedRuleSetTags: referencedRuleSets,
+    );
+    if (!mounted) return;
+    if (!result.ok) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(result.error ?? '保存规则失败'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    }
     setState(() {});
   }
 
@@ -90,9 +132,7 @@ class _RoutingScreenState extends State<RoutingScreen>
     );
     if (rule == null) return;
     final rules = List<DnsRule>.from(_settings.dnsRules)..add(rule);
-    await _persist(
-      _withPresetRuleSets(_settings.copyWith(dnsRules: rules), rule.ruleSets),
-    );
+    await _saveRule(_settings.copyWith(dnsRules: rules), rule.ruleSets);
   }
 
   Future<void> _editDnsRule(DnsRule rule) async {
@@ -104,12 +144,7 @@ class _RoutingScreenState extends State<RoutingScreen>
     final rules = [
       for (final r in _settings.dnsRules) r.id == rule.id ? updated : r,
     ];
-    await _persist(
-      _withPresetRuleSets(
-        _settings.copyWith(dnsRules: rules),
-        updated.ruleSets,
-      ),
-    );
+    await _saveRule(_settings.copyWith(dnsRules: rules), updated.ruleSets);
   }
 
   Future<void> _toggleDnsRule(DnsRule rule, bool enabled) async {
@@ -160,9 +195,7 @@ class _RoutingScreenState extends State<RoutingScreen>
     );
     if (rule == null) return;
     final rules = List<RouteRule>.from(_settings.routeRules)..add(rule);
-    await _persist(
-      _withPresetRuleSets(_settings.copyWith(routeRules: rules), rule.ruleSets),
-    );
+    await _saveRule(_settings.copyWith(routeRules: rules), rule.ruleSets);
   }
 
   Future<void> _editRouteRule(RouteRule rule) async {
@@ -174,12 +207,7 @@ class _RoutingScreenState extends State<RoutingScreen>
     final rules = [
       for (final r in _settings.routeRules) r.id == rule.id ? updated : r,
     ];
-    await _persist(
-      _withPresetRuleSets(
-        _settings.copyWith(routeRules: rules),
-        updated.ruleSets,
-      ),
-    );
+    await _saveRule(_settings.copyWith(routeRules: rules), updated.ruleSets);
   }
 
   Future<void> _toggleRouteRule(RouteRule rule, bool enabled) async {
@@ -280,6 +308,7 @@ class _RoutingScreenState extends State<RoutingScreen>
               _buildDnsRulesTab(),
               _buildRouteStrategyTab(),
               _buildRouteRulesTab(),
+              _buildRuleSetTab(),
             ],
           ),
         ),
@@ -335,46 +364,164 @@ class _RoutingScreenState extends State<RoutingScreen>
   Widget _buildDnsRulesTab() {
     final mc = context.mc;
     final rules = _settings.dnsRules;
-    final unsupported = widget.controller.unsupportedDnsRules;
-    final locked = _isHybrid;
-    return ListView(
-      padding: const EdgeInsets.all(22),
-      children: [
-        if (locked) ...[
-          const _HybridModeNotice(),
-          const SizedBox(height: 12),
-        ],
-        if (unsupported.isNotEmpty) ...[
-          _UnsupportedRulesNotice(count: unsupported.length),
-          const SizedBox(height: 12),
-        ],
-        _RulesToolbar(
-          count: rules.length,
-          onAdd: locked ? null : _addDnsRule,
-          onRestore: locked ? null : _restoreDefaultDnsRules,
-          addLabel: '新增 DNS 规则',
-        ),
-        const SizedBox(height: 12),
-        if (rules.isEmpty)
-          _EmptyHint(text: '尚无 DNS 规则，可新增或恢复默认规则。')
-        else
-          for (var i = 0; i < rules.length; i++) ...[
-            _RuleCard(
-              index: i,
-              summary: _dnsRuleSummary(rules[i]),
-              enabled: rules[i].enabled,
-              locked: locked,
-              onToggle: (v) => _toggleDnsRule(rules[i], v),
-              onEdit: () => _editDnsRule(rules[i]),
-              onDelete: () => _deleteDnsRule(rules[i]),
-              onMoveUp: i == 0 ? null : () => _moveDnsRule(i, i - 1),
-              onMoveDown:
-                  i == rules.length - 1 ? null : () => _moveDnsRule(i, i + 1),
-              accentColor: mc.accent,
+    final locked = _isDnsHybrid;
+    return _buildRulesTabView(
+      locked: locked,
+      scope: _HybridScope.dns,
+      unsupportedCount: widget.controller.unsupportedDnsRules.length,
+      toolbar: _RulesToolbar(
+        count: rules.length,
+        onAdd: locked ? null : _addDnsRule,
+        onRestore: locked ? null : _restoreDefaultDnsRules,
+        addLabel: '新增 DNS 规则',
+      ),
+      emptyText: '尚无 DNS 规则，可新增或恢复默认规则。',
+      itemCount: rules.length,
+      itemKey: (i) => ValueKey<String>('dns-rule-${rules[i].id}'),
+      itemBuilder: (i) => _RuleCard(
+        index: i,
+        summary: _dnsRuleSummary(rules[i]),
+        enabled: rules[i].enabled,
+        locked: locked,
+        dragHandle: _dragHandle(i, locked),
+        onToggle: (v) => _toggleDnsRule(rules[i], v),
+        onEdit: () => _editDnsRule(rules[i]),
+        onDelete: () => _deleteDnsRule(rules[i]),
+        onMoveUp: i == 0 ? null : () => _moveDnsRule(i, i - 1),
+        onMoveDown:
+            i == rules.length - 1 ? null : () => _moveDnsRule(i, i + 1),
+        accentColor: mc.accent,
+      ),
+      onReorder: (oldIndex, newIndex) {
+        unawaited(widget.controller.reorderDnsRules(oldIndex, newIndex));
+      },
+    );
+  }
+
+  /// DNS / 路由规则页共用的滚动与拖拽布局。
+  ///
+  /// 用 `SliverReorderableList` 而不是 `ReorderableListView`：页签外层已经有
+  /// `TabBarView` 的滚动语义，用 sliver 可以把提示条、工具栏与可拖拽卡片
+  /// 放进同一个滚动视图，窄屏下不会出现嵌套滚动导致的溢出或手势冲突。
+  Widget _buildRulesTabView({
+    required bool locked,
+    required _HybridScope scope,
+    required int unsupportedCount,
+    required Widget toolbar,
+    required String emptyText,
+    required int itemCount,
+    required Key Function(int index) itemKey,
+    required Widget Function(int index) itemBuilder,
+    required void Function(int oldIndex, int newIndex) onReorder,
+  }) {
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (locked) ...[
+                  _HybridModeNotice(scope: scope),
+                  const SizedBox(height: 12),
+                ],
+                if (unsupportedCount > 0) ...[
+                  _UnsupportedRulesNotice(count: unsupportedCount),
+                  const SizedBox(height: 12),
+                ],
+                toolbar,
+              ],
             ),
-            if (i != rules.length - 1) const SizedBox(height: 12),
-          ],
+          ),
+        ),
+        if (itemCount == 0)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+            sliver: SliverToBoxAdapter(child: _EmptyHint(text: emptyText)),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+            sliver: SliverReorderableList(
+              itemCount: itemCount,
+              // SliverReorderableList 不自动加拖拽手势，只认卡片左侧手柄，
+              // 避免在开关/按钮上误触发拖拽。
+              onReorder: onReorder,
+              proxyDecorator: _ruleProxyDecorator,
+              itemBuilder: (context, index) => Padding(
+                key: itemKey(index),
+                padding: EdgeInsets.only(
+                  bottom: index == itemCount - 1 ? 0 : 12,
+                ),
+                child: itemBuilder(index),
+              ),
+            ),
+          ),
       ],
+    );
+  }
+
+  /// 拖拽中的卡片抬升效果：边框与阴影都取自主题 token，亮暗一致。
+  Widget _ruleProxyDecorator(
+    Widget child,
+    int index,
+    Animation<double> animation,
+  ) {
+    final mc = context.mc;
+    return AnimatedBuilder(
+      animation: animation,
+      // 拖拽时卡片被移出原来的 Material 上下文，Switch 等 Material 组件
+      // 会报「No Material widget found」；代理层必须自带透明 Material。
+      child: child,
+      builder: (context, child) {
+        final lift = Curves.easeOut.transform(animation.value);
+        return Material(
+          type: MaterialType.transparency,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: mc.accent.withValues(alpha: 0.35 + 0.3 * lift),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: mc.cardShadow,
+                  blurRadius: 10 + 12 * lift,
+                  offset: Offset(0, 3 + 5 * lift),
+                ),
+              ],
+            ),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
+  /// 拖拽手柄：锁定态置灰且不可拖，未锁定时显示抓取光标。
+  Widget _dragHandle(int index, bool locked) {
+    final mc = context.mc;
+    return ReorderableDragStartListener(
+      index: index,
+      enabled: !locked,
+      child: MouseRegion(
+        cursor: locked ? SystemMouseCursors.basic : SystemMouseCursors.grab,
+        child: Semantics(
+          button: !locked,
+          label: '拖拽调整顺序',
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+            child: Icon(
+              Icons.drag_indicator_rounded,
+              size: 18,
+              color: locked
+                  ? mc.inkMuted.withValues(alpha: 0.4)
+                  : mc.inkMuted,
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -394,7 +541,7 @@ class _RoutingScreenState extends State<RoutingScreen>
           padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
           child: _BypassChinaCard(
             value: _settings.bypassLanAndChina,
-            locked: _isHybrid,
+            locked: _isRouteHybrid,
             onChanged: (v) async {
               await _persist(_settings.copyWith(bypassLanAndChina: v));
             },
@@ -437,50 +584,47 @@ class _RoutingScreenState extends State<RoutingScreen>
   Widget _buildRouteRulesTab() {
     final mc = context.mc;
     final rules = _settings.routeRules;
-    final unsupported = widget.controller.unsupportedRouteRules;
-    final locked = _isHybrid;
-    return ListView(
-      padding: const EdgeInsets.all(22),
-      children: [
-        if (locked) ...[
-          const _HybridModeNotice(),
-          const SizedBox(height: 12),
-        ],
-        if (unsupported.isNotEmpty) ...[
-          _UnsupportedRulesNotice(count: unsupported.length),
-          const SizedBox(height: 12),
-        ],
-        _RulesToolbar(
-          count: rules.length,
-          onAdd: locked ? null : _addRouteRule,
-          onRestore: locked ? null : _restoreDefaultRouteRules,
-          addLabel: '新增路由规则',
-          onDynamic: _openDynamicRuleDialog,
-        ),
-        const SizedBox(height: 12),
-        if (rules.isEmpty)
-          _EmptyHint(text: '尚无路由规则，可新增或恢复默认规则。')
-        else
-          for (var i = 0; i < rules.length; i++) ...[
-            _RuleCard(
-              index: i,
-              summary: _routeRuleSummary(rules[i]),
-              enabled: rules[i].enabled,
-              locked: locked,
-              onToggle: (v) => _toggleRouteRule(rules[i], v),
-              onEdit: () => _editRouteRule(rules[i]),
-              onDelete: () => _deleteRouteRule(rules[i]),
-              onMoveUp: i == 0 ? null : () => _moveRouteRule(i, i - 1),
-              onMoveDown: i == rules.length - 1
-                  ? null
-                  : () => _moveRouteRule(i, i + 1),
-              accentColor: mc.signalUp,
-            ),
-            if (i != rules.length - 1) const SizedBox(height: 12),
-          ],
-      ],
+    final locked = _isRouteHybrid;
+    return _buildRulesTabView(
+      locked: locked,
+      scope: _HybridScope.route,
+      unsupportedCount: widget.controller.unsupportedRouteRules.length,
+      toolbar: _RulesToolbar(
+        count: rules.length,
+        onAdd: locked ? null : _addRouteRule,
+        onRestore: locked ? null : _restoreDefaultRouteRules,
+        addLabel: '新增路由规则',
+        onDynamic: _openDynamicRuleDialog,
+      ),
+      emptyText: '尚无路由规则，可新增或恢复默认规则。',
+      itemCount: rules.length,
+      itemKey: (i) => ValueKey<String>('route-rule-${rules[i].id}'),
+      itemBuilder: (i) => _RuleCard(
+        index: i,
+        summary: _routeRuleSummary(rules[i]),
+        enabled: rules[i].enabled,
+        locked: locked,
+        dragHandle: _dragHandle(i, locked),
+        onToggle: (v) => _toggleRouteRule(rules[i], v),
+        onEdit: () => _editRouteRule(rules[i]),
+        onDelete: () => _deleteRouteRule(rules[i]),
+        onMoveUp: i == 0 ? null : () => _moveRouteRule(i, i - 1),
+        onMoveDown: i == rules.length - 1
+            ? null
+            : () => _moveRouteRule(i, i + 1),
+        accentColor: mc.signalUp,
+      ),
+      onReorder: (oldIndex, newIndex) {
+        unawaited(widget.controller.reorderRouteRules(oldIndex, newIndex));
+      },
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Tab 5: 规则集
+  // ---------------------------------------------------------------------------
+
+  Widget _buildRuleSetTab() => RuleSetPanel(controller: widget.controller);
 
   String _routeRuleSummary(RouteRule r) => formatRouteRuleSummary(r);
 
@@ -503,8 +647,9 @@ class _RoutingScreenState extends State<RoutingScreen>
 
   /// 规则集候选：已配置且启用的 tag + 官方 `.srs` 预设。
   ///
-  /// 预设即使尚未添加到 `settings.routeRuleSets` 也展示出来；保存规则时
-  /// 由 [_withPresetRuleSets] 自动补上定义，避免写出悬空的 rule_set 引用。
+  /// 预设即使尚未添加到 `settings.routeRuleSets` 也展示出来；保存规则时由
+  /// [AppController.saveRuleWithRuleSets] 自动补上定义并预下载，避免写出
+  /// 悬空的 rule_set 引用。
   List<String> get _availableRuleSets {
     final tags = <String>{
       for (final entry in _settings.routeRuleSets)
@@ -512,32 +657,6 @@ class _RoutingScreenState extends State<RoutingScreen>
       for (final preset in kSingBoxRuleSetPresets) preset.tag,
     };
     return tags.toList(growable: false);
-  }
-
-  /// 规则引用了预设 tag 但设置里还没有定义时，自动补一条 `.srs` 条目。
-  AppSettings _withPresetRuleSets(
-    AppSettings settings,
-    Iterable<String> referenced,
-  ) {
-    final existing = <String>{
-      for (final entry in settings.routeRuleSets) entry.tag.trim(),
-    };
-    final additions = <RouteRuleSetEntry>[];
-    for (final tag in referenced) {
-      final normalized = tag.trim();
-      if (normalized.isEmpty || existing.contains(normalized)) continue;
-      final preset = findRuleSetPreset(normalized);
-      if (preset == null) continue;
-      additions.add(presetRuleSetEntry(preset));
-      existing.add(normalized);
-    }
-    if (additions.isEmpty) return settings;
-    return settings.copyWith(
-      routeRuleSets: <RouteRuleSetEntry>[
-        ...settings.routeRuleSets,
-        ...additions,
-      ],
-    );
   }
 
   /// 出站候选：逻辑出口 proxy / direct + 当前配置里真实的出站 tag。
@@ -794,7 +913,8 @@ class _GlobalOverrideBanner extends StatelessWidget {
           Expanded(
             child: Text(
               '以下设置作为客户端全局覆写（Override）作用于当前激活配置；'
-              '未打开「覆盖原配置」时，原生配置仍以文件为准。',
+              'DNS 与路由可分别打开「覆盖原配置的 DNS」「覆盖原配置的路由」。'
+              '两个开关都关闭时，原生配置仍以文件为准。',
               style: TextStyle(
                 fontSize: 11.5,
                 height: 1.5,
@@ -871,12 +991,26 @@ class _BypassChinaCard extends StatelessWidget {
   }
 }
 
-class _HybridModeNotice extends StatelessWidget {
-  const _HybridModeNotice();
+/// 混合只读提示的作用域：DNS 与路由分别指向各自的覆盖开关。
+enum _HybridScope {
+  dns(
+    '当前以配置文件为准，打开「覆盖原配置的 DNS」后才能编辑；'
+    '动态规则仍可添加，并会优先于配置文件里已有的规则',
+  ),
+  route(
+    '当前以配置文件为准，打开「覆盖原配置的路由」后才能编辑；'
+    '动态规则仍可添加，并会优先于配置文件里已有的规则',
+  );
 
-  static const String message =
-      '当前以配置文件为准，打开「覆盖原配置」后才能编辑；'
-      '动态规则仍可添加，并会优先于配置文件里已有的规则';
+  const _HybridScope(this.message);
+
+  final String message;
+}
+
+class _HybridModeNotice extends StatelessWidget {
+  const _HybridModeNotice({required this.scope});
+
+  final _HybridScope scope;
 
   @override
   Widget build(BuildContext context) {
@@ -895,7 +1029,7 @@ class _HybridModeNotice extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              message,
+              scope.message,
               style: TextStyle(fontSize: 11.5, height: 1.5, color: mc.inkSecondary),
             ),
           ),
@@ -970,6 +1104,7 @@ class _RuleCard extends StatelessWidget {
     required this.onMoveUp,
     required this.onMoveDown,
     required this.accentColor,
+    this.dragHandle,
     this.locked = false,
   });
 
@@ -982,6 +1117,9 @@ class _RuleCard extends StatelessWidget {
   final VoidCallback? onMoveUp;
   final VoidCallback? onMoveDown;
   final Color accentColor;
+
+  /// 拖拽手柄（由页面包一层 [ReorderableDragStartListener] 传入）。
+  final Widget? dragHandle;
 
   /// 混合模式：规则仍然展示，但开关与行内操作全部置灰不可点。
   final bool locked;
@@ -996,111 +1134,171 @@ class _RuleCard extends StatelessWidget {
     // 只读态整卡压暗：规则内容照常可读，但一眼看出这里不能改。
     final active = enabled && !locked;
     final tint = active ? accentColor : mc.inkMuted;
+
+    final badge = Container(
+      width: 30,
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      decoration: BoxDecoration(
+        color: active
+            ? accentColor.withValues(alpha: 0.12)
+            : mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: active
+              ? accentColor.withValues(alpha: 0.26)
+              : mc.borderSubtle,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          '#${index + 1}',
+          style: MeridianTheme.tabular(
+            size: 11.5,
+            weight: FontWeight.w600,
+            color: tint,
+          ),
+        ),
+      ),
+    );
+
+    final toggle = Switch.adaptive(
+      value: enabled,
+      activeTrackColor: accentColor,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      onChanged: locked ? null : onToggle,
+    );
+
+    final criteriaText = Text(
+      criteria,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: MeridianTheme.mono(
+        size: 12.5,
+        weight: FontWeight.w600,
+        color: active ? mc.inkPrimary : mc.inkSecondary,
+      ),
+    );
+
+    MeridianPill? targetPill() {
+      if (target == null) return null;
+      return MeridianPill(
+        text: target,
+        fg: tint,
+        bg: active
+            ? accentColor.withValues(alpha: 0.12)
+            : mc.surfaceRecessed,
+        borderColor: active
+            ? accentColor.withValues(alpha: 0.3)
+            : mc.borderSubtle,
+      );
+    }
+
+    final actions = <Widget>[
+      _RuleIconButton(
+        tooltip: '上移',
+        icon: Icons.keyboard_arrow_up_rounded,
+        onPressed: locked ? null : onMoveUp,
+      ),
+      _RuleIconButton(
+        tooltip: '下移',
+        icon: Icons.keyboard_arrow_down_rounded,
+        onPressed: locked ? null : onMoveDown,
+      ),
+      const SizedBox(width: 2),
+      Container(width: 1, height: 15, color: mc.borderSubtle),
+      const SizedBox(width: 2),
+      _RuleIconButton(
+        tooltip: '编辑',
+        icon: Icons.edit_outlined,
+        onPressed: locked ? null : onEdit,
+      ),
+      _RuleIconButton(
+        tooltip: '删除',
+        icon: Icons.delete_outline_rounded,
+        onPressed: locked ? null : onDelete,
+        tone: mc.danger,
+      ),
+    ];
+
     return MeridianCard(
       radius: 12,
-      padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
-      child: Row(
-        children: [
-          Container(
-            width: 30,
-            height: 30,
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(
-              color: active
-                  ? accentColor.withValues(alpha: 0.12)
-                  : mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: active
-                    ? accentColor.withValues(alpha: 0.26)
-                    : mc.borderSubtle,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                '#${index + 1}',
-                style: MeridianTheme.tabular(
-                  size: 11.5,
-                  weight: FontWeight.w600,
-                  color: tint,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 360 宽的手机上单行放不下「手柄 + 序号 + 条件 + 开关 + 4 个按钮」，
+          // 切成两行；>460 保持原有单行布局。
+          final compact = constraints.maxWidth < 460;
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  criteria,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: MeridianTheme.mono(
-                    size: 12.5,
-                    weight: FontWeight.w600,
-                    color: active ? mc.inkPrimary : mc.inkSecondary,
-                  ),
+                Row(
+                  children: [
+                    if (dragHandle != null) ...[
+                      dragHandle!,
+                      const SizedBox(width: 2),
+                    ],
+                    badge,
+                    const SizedBox(width: 8),
+                    Expanded(child: criteriaText),
+                    const SizedBox(width: 4),
+                    toggle,
+                  ],
                 ),
-                if (target != null) ...[
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      // 窄屏（360 宽）里内容列只剩几十像素，胶囊必须能一起省略，
-                      // 否则它按固有宽度撑破这一行。
-                      Flexible(
-                        child: MeridianPill(
-                          text: target,
-                          fg: tint,
-                          bg: active
-                              ? accentColor.withValues(alpha: 0.12)
-                              : mc.surfaceRecessed,
-                          borderColor: active
-                              ? accentColor.withValues(alpha: 0.3)
-                              : mc.borderSubtle,
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    if (targetPill() != null)
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: targetPill(),
                         ),
+                      )
+                    else
+                      const Spacer(),
+                    ...actions,
+                  ],
+                ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              if (dragHandle != null) ...[
+                dragHandle!,
+                const SizedBox(width: 2),
+              ],
+              badge,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    criteriaText,
+                    if (targetPill() != null) ...[
+                      const SizedBox(height: 5),
+                      Row(
+                        children: [
+                          // 窄屏（360 宽）里内容列只剩几十像素，胶囊必须能一起
+                          // 省略，否则它按固有宽度撑破这一行。
+                          Flexible(child: targetPill()!),
+                        ],
                       ),
                     ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Switch.adaptive(
-            value: enabled,
-            activeTrackColor: accentColor,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onChanged: locked ? null : onToggle,
-          ),
-          const SizedBox(width: 6),
-          _RuleIconButton(
-            tooltip: '上移',
-            icon: Icons.keyboard_arrow_up_rounded,
-            onPressed: locked ? null : onMoveUp,
-          ),
-          _RuleIconButton(
-            tooltip: '下移',
-            icon: Icons.keyboard_arrow_down_rounded,
-            onPressed: locked ? null : onMoveDown,
-          ),
-          const SizedBox(width: 5),
-          Container(width: 1, height: 15, color: mc.borderSubtle),
-          const SizedBox(width: 3),
-          _RuleIconButton(
-            tooltip: '编辑',
-            icon: Icons.edit_outlined,
-            onPressed: locked ? null : onEdit,
-          ),
-          _RuleIconButton(
-            tooltip: '删除',
-            icon: Icons.delete_outline_rounded,
-            onPressed: locked ? null : onDelete,
-            tone: mc.danger,
-          ),
-        ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              toggle,
+              const SizedBox(width: 4),
+              ...actions,
+            ],
+          );
+        },
       ),
     );
   }

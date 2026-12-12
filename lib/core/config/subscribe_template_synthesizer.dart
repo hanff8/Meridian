@@ -118,6 +118,8 @@ class SubscribeTemplateSynthesizer {
     // 仍按 `{all}` 语义汇总 profile.nodes 与各分组（见 _resolveGroup）。
     Map<String, List<ProxyNode>> groups = const {},
     Map<String, String> customTextVariables = const {},
+    Map<String, String> localRuleSetPaths = const <String, String>{},
+    bool skipUncachedRemoteRuleSets = false,
   }) {
     final warnings = <String>[];
 
@@ -128,6 +130,8 @@ class SubscribeTemplateSynthesizer {
         profile: profile,
         settings: settings,
         groups: groups,
+        localRuleSetPaths: localRuleSetPaths,
+        skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
       );
     }
 
@@ -298,6 +302,8 @@ class SubscribeTemplateSynthesizer {
       root,
       settings,
       origin: ConfigOrigin.template,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );
 
     return TemplateSynthesizeResult(
@@ -322,6 +328,8 @@ class SubscribeTemplateSynthesizer {
     required ProfileEntry profile,
     required AppSettings settings,
     required Map<String, List<ProxyNode>> groups,
+    required Map<String, String> localRuleSetPaths,
+    required bool skipUncachedRemoteRuleSets,
   }) {
     // 与 _resolveGroup 一致，按大小写不敏感识别显式绑定的 {all}。
     List<ProxyNode>? explicitAll;
@@ -357,6 +365,8 @@ class SubscribeTemplateSynthesizer {
     final configJson = BuiltinTemplate.synthesize(
       profile: effective,
       settings: settings,
+      localRuleSetPaths: localRuleSetPaths,
+      skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );
     final map = jsonDecode(configJson) as Map<String, dynamic>;
     final outbounds = (map['outbounds'] as List?) ?? const [];
