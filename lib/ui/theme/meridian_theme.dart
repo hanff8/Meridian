@@ -56,55 +56,55 @@ class MeridianColors extends ThemeExtension<MeridianColors> {
   final Color dangerSoft;
 
   static const light = MeridianColors(
-    canvas: Color(0xFFF3F6FA),
+    canvas: Color(0xFFF7F7F8),
     surface: Color(0xFFFFFFFF),
     surfaceElevated: Color(0xFFFFFFFF),
-    surfaceRecessed: Color(0xFFF6F8FC),
-    surfaceHover: Color(0xFFECF1F8),
-    sidebarBg: Color(0xFFEBEEF5),
-    border: Color(0xFFDCE4EF),
-    borderSubtle: Color(0xFFE7EDF5),
-    borderStrong: Color(0xFFBCCAE0),
-    cardShadow: Color(0x0D0F172A),
-    inkPrimary: Color(0xFF0F172A),
-    inkSecondary: Color(0xFF475569),
-    inkMuted: Color(0xFF64748B),
-    accent: Color(0xFF2563EB),
-    accentEnd: Color(0xFF1D4ED8),
-    accentSoft: Color(0x162563EB),
-    signalUp: Color(0xFF059669),
-    signalUpEnd: Color(0xFF047857),
-    signalUpSoft: Color(0x16059669),
+    surfaceRecessed: Color(0xFFF2F2F4),
+    surfaceHover: Color(0xFFECECEF),
+    sidebarBg: Color(0xFFF3F3F5),
+    border: Color(0xFFE4E4E7),
+    borderSubtle: Color(0xFFEFEFF1),
+    borderStrong: Color(0xFFD4D4D8),
+    cardShadow: Color(0x0A09090B),
+    inkPrimary: Color(0xFF111113),
+    inkSecondary: Color(0xFF52525B),
+    inkMuted: Color(0xFF71717A),
+    accent: Color(0xFF0066CC),
+    accentEnd: Color(0xFF0066CC),
+    accentSoft: Color(0x140066CC),
+    signalUp: Color(0xFF16A34A),
+    signalUpEnd: Color(0xFF16A34A),
+    signalUpSoft: Color(0x1416A34A),
     warning: Color(0xFFD97706),
-    warningSoft: Color(0x16D97706),
+    warningSoft: Color(0x14D97706),
     danger: Color(0xFFDC2626),
-    dangerSoft: Color(0x16DC2626),
+    dangerSoft: Color(0x14DC2626),
   );
 
   static const dark = MeridianColors(
-    canvas: Color(0xFF090E17),
-    surface: Color(0xFF101827),
-    surfaceElevated: Color(0xFF162134),
-    surfaceRecessed: Color(0xFF0B111D),
-    surfaceHover: Color(0xFF172338),
-    sidebarBg: Color(0xFF0C121E),
-    border: Color(0xFF1F2D45),
-    borderSubtle: Color(0xFF172235),
-    borderStrong: Color(0xFF334A6E),
-    cardShadow: Color(0x3D020617),
-    inkPrimary: Color(0xFFF2F6FC),
-    inkSecondary: Color(0xFF98A9C2),
-    inkMuted: Color(0xFF687A96),
-    accent: Color(0xFF4B8BFF),
-    accentEnd: Color(0xFF6366F1),
-    accentSoft: Color(0x244B8BFF),
-    signalUp: Color(0xFF10D49B),
-    signalUpEnd: Color(0xFF059669),
-    signalUpSoft: Color(0x2010D49B),
-    warning: Color(0xFFF5A623),
-    warningSoft: Color(0x20F5A623),
-    danger: Color(0xFFF45B69),
-    dangerSoft: Color(0x20F45B69),
+    canvas: Color(0xFF0C0C0E),
+    surface: Color(0xFF141417),
+    surfaceElevated: Color(0xFF1C1C20),
+    surfaceRecessed: Color(0xFF101012),
+    surfaceHover: Color(0xFF1E1E22),
+    sidebarBg: Color(0xFF111113),
+    border: Color(0xFF26262B),
+    borderSubtle: Color(0xFF1D1D21),
+    borderStrong: Color(0xFF36363D),
+    cardShadow: Color(0x28000000),
+    inkPrimary: Color(0xFFFAFAFA),
+    inkSecondary: Color(0xFFA1A1AA),
+    inkMuted: Color(0xFF71717A),
+    accent: Color(0xFF3B82F6),
+    accentEnd: Color(0xFF3B82F6),
+    accentSoft: Color(0x1F3B82F6),
+    signalUp: Color(0xFF22C55E),
+    signalUpEnd: Color(0xFF22C55E),
+    signalUpSoft: Color(0x1C22C55E),
+    warning: Color(0xFFF59E0B),
+    warningSoft: Color(0x1CF59E0B),
+    danger: Color(0xFFEF4444),
+    dangerSoft: Color(0x1CEF4444),
   );
 
   Color latencyColor(int? ms) {
@@ -226,19 +226,16 @@ class MeridianTheme {
         'monospace',
       ];
 
-  static List<BoxShadow> cardShadowFor(MeridianColors mc) => [
-        BoxShadow(
-          color: mc.cardShadow,
-          blurRadius: 16,
-          offset: const Offset(0, 4),
-          spreadRadius: -2,
-        ),
-        BoxShadow(
-          color: mc.cardShadow.withValues(alpha: mc.cardShadow.a * 0.5),
-          blurRadius: 4,
-          offset: const Offset(0, 1),
-        ),
-      ];
+  /// 窄屏（手机竖屏）判定，与各页自适应边距和紧凑布局保持统一。
+  static bool isCompact(BuildContext context) =>
+      MediaQuery.sizeOf(context).width < 600;
+
+  /// 页面外边距：桌面 20px，窄屏 14px，为 360dp 手机释放更多横向内容空间。
+  static EdgeInsets pagePadding(BuildContext context) =>
+      EdgeInsets.all(isCompact(context) ? 14 : 20);
+
+  /// 极简扁平卡片不再堆叠模糊阴影，依靠 1px 发丝边框与表层色阶区分层次。
+  static List<BoxShadow> cardShadowFor(MeridianColors mc) => const [];
 
   static TextStyle mono({
     double size = 12.5,
@@ -310,7 +307,7 @@ class MeridianTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(10),
           side: BorderSide(color: palette.border, width: 1),
         ),
       ),

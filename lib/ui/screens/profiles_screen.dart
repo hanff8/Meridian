@@ -133,12 +133,13 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
               clipboardKind != _ClipboardImportKind.none;
           return AlertDialog(
             title: const Text('添加远程订阅', style: TextStyle(fontSize: 16)),
-            content: SizedBox(
-              width: 460,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+            content: SingleChildScrollView(
+              child: SizedBox(
+                width: 460,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                   Text(
                     '支持 sing-box 原生 JSON 订阅、Base64 订阅及多协议节点列表 (VLESS / VMess / Trojan / SS / Hysteria2 / TUIC)',
                     style: TextStyle(fontSize: 12, color: mc.inkSecondary),
@@ -208,14 +209,15 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                       ),
                     ),
                   ],
-                  if (errText != null) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      errText!,
-                      style: TextStyle(fontSize: 12, color: mc.danger),
-                    ),
+                    if (errText != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        errText!,
+                        style: TextStyle(fontSize: 12, color: mc.danger),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
             actions: [
@@ -744,13 +746,12 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
     final dateFmt = DateFormat('yyyy-MM-dd HH:mm');
 
     return Padding(
-      padding: const EdgeInsets.all(22),
+      padding: MeridianTheme.pagePadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           MeridianPageHeader(
-            title: '订阅与配置文件管理',
-            subtitle: '支持远程机场订阅、多协议分享链接自动合成与 sing-box v1.14 原生 JSON 托管',
+            title: '订阅与配置',
             badge: MeridianPill(text: '${profiles.length} 个配置'),
             actions: [
               _HeaderActionButton(
@@ -848,21 +849,12 @@ class _HeaderActionButtonState extends State<_HeaderActionButton> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
+          duration: const Duration(milliseconds: 120),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(8),
             border: Border.all(color: border),
-            boxShadow: primary
-                ? [
-                    BoxShadow(
-                      color: mc.accent.withValues(alpha: 0.28),
-                      blurRadius: 12,
-                      offset: const Offset(0, 3),
-                    ),
-                  ]
-                : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -930,19 +922,11 @@ class _ProfileCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 8,
-                height: 8,
+                width: 7,
+                height: 7,
                 decoration: BoxDecoration(
                   color: isActive ? mc.accent : mc.borderStrong,
                   shape: BoxShape.circle,
-                  boxShadow: isActive
-                      ? [
-                          BoxShadow(
-                            color: mc.accent.withValues(alpha: 0.5),
-                            blurRadius: 6,
-                          ),
-                        ]
-                      : null,
                 ),
               ),
               const SizedBox(width: 8),

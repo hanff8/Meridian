@@ -92,7 +92,7 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
     final s = _settings;
     final locked = _isRouteHybrid;
     return ListView(
-      padding: const EdgeInsets.all(22),
+      padding: MeridianTheme.pagePadding(context),
       children: [
         _SectionCard(
           title: '原配置的路由',
@@ -101,8 +101,7 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
             _ToggleRow(
               title: '覆盖原配置的路由',
               subtitle:
-                  '开启后运行时配置的路由规则与最终出站完全由本页设置生成，忽略导入配置文件中的对应部分；'
-                  '关闭时在本页规则之外保留原配置自带的路由。仅对导入的 JSON / 模板配置有效',
+                  '开启后由本页设置生成路由规则与最终出站；关闭时保留原配置自带路由（仅对 JSON / 模板有效）',
               value: s.overrideProfileRoute,
               onChanged: (v) =>
                   _persist(s.copyWith(overrideProfileRoute: v)),
@@ -110,13 +109,22 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
           ],
         ),
         if (locked) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           const _HybridNotice(),
         ],
         const SizedBox(height: 12),
         _SectionCard(
           title: '默认出站策略',
           children: [
+            _ToggleRow(
+              title: '绕过局域网与中国大陆地址 (CN Direct)',
+              subtitle: '自动对私有网段、.cn 域名与常用国内服务启用本地直连与国内 DNS 解析',
+              value: s.bypassLanAndChina,
+              onChanged: locked
+                  ? null
+                  : (v) => _persist(s.copyWith(bypassLanAndChina: v)),
+            ),
+            const SizedBox(height: 12),
             Text(
               '最终出站（未命中任何路由规则时使用）',
               style: TextStyle(
@@ -282,52 +290,6 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
           const SizedBox(height: 12),
           _buildPerAppProxyCard(s),
         ],
-        const SizedBox(height: 12),
-        _buildRuleSetsHintCard(s),
-      ],
-    );
-  }
-
-  /// 规则集入口说明。
-  ///
-  /// 规则集定义与缓存的完整管理已迁到「规则集」页签（[RuleSetPanel]），
-  /// 这里只保留计数与跳转说明，避免两个页面各维护一套编辑逻辑。
-  Widget _buildRuleSetsHintCard(AppSettings s) {
-    final mc = context.mc;
-    return _SectionCard(
-      title: '规则集 (rule_set)',
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.rule_folder_outlined, size: 16, color: mc.accent),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '规则集的定义、下载与缓存状态已移至顶部「规则集」页签集中管理；'
-                '这里只为路由 / DNS 规则提供引用来源。',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.5,
-                  color: mc.inkSecondary,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            MeridianPill(
-              icon: Icons.rule_folder_outlined,
-              text: '已配置 ${s.routeRuleSets.length} 个',
-              fg: mc.inkSecondary,
-              mono: false,
-            ),
-          ],
-        ),
       ],
     );
   }

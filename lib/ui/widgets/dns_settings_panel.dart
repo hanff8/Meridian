@@ -102,17 +102,16 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
     final s = _settings;
     final locked = _isDnsHybrid;
     return ListView(
-      padding: const EdgeInsets.all(22),
+      padding: MeridianTheme.pagePadding(context),
       children: [
-        if (locked) ...[const _HybridNotice(), const SizedBox(height: 12)],
+        if (locked) ...[const _HybridNotice(), const SizedBox(height: 10)],
         _SectionCard(
           title: '原配置的 DNS',
           children: [
             _ToggleRow(
               title: '覆盖原配置的 DNS',
               subtitle:
-                  '开启后运行时配置的 DNS 服务器与 DNS 规则完全由本页设置生成，忽略导入配置文件中的对应部分；'
-                  '关闭时在本页规则之外保留原配置自带的 DNS 设置。仅对导入的 JSON / 模板配置有效',
+                  '开启后由本页设置生成 DNS 服务器与规则；关闭时保留原配置自带 DNS（仅对 JSON / 模板有效）',
               value: s.overrideProfileDns,
               onChanged: (v) => _persist(s.copyWith(overrideProfileDns: v)),
             ),

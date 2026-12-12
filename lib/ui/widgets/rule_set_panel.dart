@@ -112,7 +112,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
   Widget build(BuildContext context) {
     final s = _settings;
     return ListView(
-      padding: const EdgeInsets.all(22),
+      padding: MeridianTheme.pagePadding(context),
       children: [
         _buildStatusCard(),
         const SizedBox(height: 12),

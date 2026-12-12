@@ -266,17 +266,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
             backgroundColor: mc.surface,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
+            toolbarHeight: 52,
             title: Text(
               'DNS 与路由',
               style: TextStyle(
                 fontSize: 16,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
                 color: mc.inkPrimary,
               ),
             ),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Divider(height: 1, color: mc.border),
+            ),
           ),
-          body: SafeArea(
-            child: RoutingScreen(controller: widget.controller),
+          body: MeridianPushedRouteScope(
+            child: SafeArea(
+              child: RoutingScreen(controller: widget.controller),
+            ),
           ),
         ),
       ),
@@ -298,13 +305,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(22),
+      padding: MeridianTheme.pagePadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           MeridianPageHeader(
-            title: '核心参数与系统设置',
-            subtitle: '基础网络、TUN、内核驱动与测速/外观，按四组折叠收纳',
+            title: '核心设置',
             actions: [
               FilledButton.icon(
                 onPressed: _saveAll,
@@ -313,7 +319,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
           // 1. 基础网络：DNS / 绕过大陆只保留跳转入口，避免两个可编辑位置。
           _SettingsSectionCard(

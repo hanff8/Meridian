@@ -274,16 +274,15 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
             : '活动 $visibleActive / 总计 ${base.length}';
 
         return Padding(
-          padding: const EdgeInsets.all(22),
+          padding: MeridianTheme.pagePadding(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               MeridianPageHeader(
-                title: '活动会话追踪',
-                subtitle: '实时监视通过 Clash API 捕获的 TCP / UDP 连接与规则命中链路',
+                title: '实时连接',
                 badge: MeridianPill(text: badgeText),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               _ConnectionsToolbar(
                 filter: _networkFilter,
                 onFilterChanged: (value) =>

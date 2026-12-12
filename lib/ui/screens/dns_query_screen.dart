@@ -228,13 +228,12 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
           ..sort(_compare);
 
         return Padding(
-          padding: const EdgeInsets.all(22),
+          padding: MeridianTheme.pagePadding(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               MeridianPageHeader(
                 title: 'DNS 查询',
-                subtitle: '实时追踪 sing-box 运行期间产生的 DNS 连接与域名解析详情',
                 badge: MeridianPill(
                   text: '记录 ${filtered.length} / 总计 ${ctrl.totalDnsQueries}',
                 ),

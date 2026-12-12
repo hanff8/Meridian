@@ -87,11 +87,12 @@ class _MeridianShellState extends State<MeridianShell> {
             backgroundColor: mc.surface,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
+            toolbarHeight: 52,
             title: Text(
               tab.label,
               style: TextStyle(
                 fontSize: 16,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
                 color: mc.inkPrimary,
               ),
             ),
@@ -100,7 +101,9 @@ class _MeridianShellState extends State<MeridianShell> {
               child: Divider(height: 1, color: mc.border),
             ),
           ),
-          body: SafeArea(child: _pageFor(tab, pushed: true)),
+          body: MeridianPushedRouteScope(
+            child: SafeArea(child: _pageFor(tab, pushed: true)),
+          ),
         ),
       ),
     );
@@ -212,20 +215,21 @@ class _MeridianShellState extends State<MeridianShell> {
             backgroundColor: mc.surface,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
-            titleSpacing: 16,
+            toolbarHeight: 52,
+            titleSpacing: 14,
             // 360dp 窄屏下「品牌名 + 状态胶囊」会撑破 AppBar title，
             // 因此两者都可收缩，状态胶囊在极窄时省略文字。
             title: Row(
               children: [
-                const MeridianBrandMark(size: 26),
-                const SizedBox(width: 9),
+                const MeridianBrandMark(size: 24),
+                const SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     'Meridian',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 15.5,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.2,
                       color: mc.inkPrimary,
@@ -260,7 +264,7 @@ class _MeridianShellState extends State<MeridianShell> {
                   size: 19,
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
             ],
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(1),
@@ -274,35 +278,41 @@ class _MeridianShellState extends State<MeridianShell> {
               child: _pageFor(_selectedTab),
             ),
           ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: selectedIndex,
-            backgroundColor: mc.surface,
-            indicatorColor: mc.accentSoft,
-            height: 64,
-            onDestinationSelected: (idx) =>
-                _openTab(_mobilePrimaryTabs[idx]),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.tune_rounded),
-                label: '控制台',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.hub_outlined),
-                label: '节点',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.layers_outlined),
-                label: '订阅',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.swap_horiz_rounded),
-                label: '连接',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.widgets_outlined),
-                label: '工具',
-              ),
-            ],
+          bottomNavigationBar: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: mc.border, width: 1)),
+            ),
+            child: NavigationBar(
+              selectedIndex: selectedIndex,
+              backgroundColor: mc.surface,
+              surfaceTintColor: Colors.transparent,
+              indicatorColor: mc.accentSoft,
+              height: 60,
+              onDestinationSelected: (idx) =>
+                  _openTab(_mobilePrimaryTabs[idx]),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.tune_rounded),
+                  label: '控制台',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.hub_outlined),
+                  label: '节点',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.layers_outlined),
+                  label: '订阅',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.swap_horiz_rounded),
+                  label: '连接',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.widgets_outlined),
+                  label: '工具',
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -341,9 +351,9 @@ class _DesktopSidebar extends StatelessWidget {
     final topInset = (!kIsWeb && Platform.isMacOS) ? 28.0 : 18.0;
 
     return Container(
-      width: 232,
+      width: 216,
       color: mc.sidebarBg,
-      padding: EdgeInsets.fromLTRB(12, topInset, 12, 14),
+      padding: EdgeInsets.fromLTRB(10, topInset, 10, 12),
       child: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
@@ -496,14 +506,13 @@ class _SidebarStatusDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
         color: mc.surface,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: connected ? mc.signalUp.withValues(alpha: 0.35) : mc.border,
         ),
-        boxShadow: MeridianTheme.cardShadowFor(mc),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,19 +520,11 @@ class _SidebarStatusDock extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 8,
-                height: 8,
+                width: 7,
+                height: 7,
                 decoration: BoxDecoration(
                   color: connected ? mc.signalUp : mc.inkMuted,
                   shape: BoxShape.circle,
-                  boxShadow: connected
-                      ? [
-                          BoxShadow(
-                            color: mc.signalUp.withValues(alpha: 0.55),
-                            blurRadius: 6,
-                          ),
-                        ]
-                      : null,
                 ),
               ),
               const SizedBox(width: 7),
@@ -654,47 +655,25 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
+          duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
-          padding: const EdgeInsets.fromLTRB(4, 8, 10, 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
             color: selected
-                ? mc.surface
+                ? mc.accentSoft
                 : (_hovered ? mc.surfaceHover : Colors.transparent),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(
-              color: selected ? mc.border : Colors.transparent,
-            ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: mc.cardShadow,
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
+            borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
             children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                width: 3,
-                height: 16,
-                decoration: BoxDecoration(
-                  color: selected ? mc.accent : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-              const SizedBox(width: 8),
               Icon(
                 widget.icon,
-                size: 17,
+                size: 16,
                 color: selected
                     ? mc.accent
                     : (_hovered ? mc.inkPrimary : mc.inkSecondary),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 9),
               Expanded(
                 child: Text(
                   widget.label,
@@ -710,27 +689,12 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
                 ),
               ),
               if (widget.badge != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 1.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected ? mc.accentSoft : mc.surfaceRecessed,
-                    borderRadius: BorderRadius.circular(5),
-                    border: Border.all(
-                      color: selected
-                          ? mc.accent.withValues(alpha: 0.25)
-                          : mc.borderSubtle,
-                    ),
-                  ),
-                  child: Text(
-                    widget.badge!,
-                    style: MeridianTheme.mono(
-                      size: 10.5,
-                      weight: FontWeight.w600,
-                      color: selected ? mc.accent : mc.inkMuted,
-                    ),
+                Text(
+                  widget.badge!,
+                  style: MeridianTheme.mono(
+                    size: 11,
+                    weight: FontWeight.w500,
+                    color: selected ? mc.accent : mc.inkMuted,
                   ),
                 ),
             ],

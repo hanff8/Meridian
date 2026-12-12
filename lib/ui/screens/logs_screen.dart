@@ -263,13 +263,12 @@ class _LogsScreenState extends State<LogsScreen> {
             : 'info';
 
         return Padding(
-          padding: const EdgeInsets.all(22),
+          padding: MeridianTheme.pagePadding(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               MeridianPageHeader(
                 title: '内核日志',
-                subtitle: '实时接收 sing-box 内核运行事件、连接告警与调度日志',
                 badge: MeridianPill(text: '${entries.length} 条记录'),
                 actions: [
                   _HeaderAction(

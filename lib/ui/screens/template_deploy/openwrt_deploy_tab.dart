@@ -128,10 +128,11 @@ class OpenWrtDeployTab extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 1020;
+        final hPad = MeridianTheme.isCompact(context) ? 14.0 : 20.0;
         if (!wide) {
           return ListView(
             primary: false,
-            padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+            padding: EdgeInsets.fromLTRB(hPad, 0, hPad, hPad),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: [
               ...leftColumn,
@@ -144,7 +145,7 @@ class OpenWrtDeployTab extends StatelessWidget {
         }
         final leftWidth = (constraints.maxWidth - 16) * 0.46;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+          padding: EdgeInsets.fromLTRB(hPad, 0, hPad, hPad),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

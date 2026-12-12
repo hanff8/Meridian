@@ -17,6 +17,7 @@ import '../../core/models/proxy_node.dart';
 import '../../core/models/template_variable.dart';
 import '../../core/storage/storage_service.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/route_config_editor.dart';
 import 'template_deploy/openwrt_deploy_tab.dart';
@@ -1037,14 +1038,14 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       for (final variable in _variables) variable.key,
     };
 
+    final hPad = MeridianTheme.isCompact(context) ? 14.0 : 20.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
+          padding: EdgeInsets.fromLTRB(hPad, hPad, hPad, 0),
           child: MeridianPageHeader(
             title: '模板与部署',
-            subtitle: '选择模板并绑定订阅变量，微调路由后保存到本地或部署至 OpenWrt',
             badge: MeridianPill(
               text: _nodeCount > 0
                   ? '$_nodeCount 节点 · ${_groupTags.length} 组'
@@ -1054,9 +1055,9 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22),
+          padding: EdgeInsets.symmetric(horizontal: hPad),
           child: TemplateDeploySegmentBar(
             selectedIndex: _selectedTab,
             onSelect: (index) => setState(() {
@@ -1065,7 +1066,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
             }),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         Expanded(
           child: IndexedStack(
             index: _selectedTab,

@@ -145,7 +145,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
     final rules = readRules(config);
 
     return ListView(
-      padding: const EdgeInsets.all(22),
+      padding: MeridianTheme.pagePadding(context),
       children: [
         _EditorCard(
           title: '策略组',

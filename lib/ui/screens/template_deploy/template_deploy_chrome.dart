@@ -183,20 +183,11 @@ class _SegmentButtonState extends State<_SegmentButton> {
                 color: selected
                     ? mc.surface
                     : (_hovered ? mc.surfaceHover : Colors.transparent),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(7),
                 border: Border.all(
                   color: borderColor,
                   width: _focused ? 1.4 : 1,
                 ),
-                boxShadow: selected
-                    ? [
-                        BoxShadow(
-                          color: mc.cardShadow,
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
-                    : null,
               ),
               child: Row(
                 mainAxisSize: widget.showCaption

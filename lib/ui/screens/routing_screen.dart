@@ -274,24 +274,20 @@ class _RoutingScreenState extends State<RoutingScreen>
 
   @override
   Widget build(BuildContext context) {
+    final hPad = MeridianTheme.isCompact(context) ? 14.0 : 20.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(22, 22, 22, 0),
-          child: MeridianPageHeader(
+        Padding(
+          padding: EdgeInsets.fromLTRB(hPad, hPad, hPad, 0),
+          child: const MeridianPageHeader(
             title: 'DNS 与路由',
-            subtitle: '分别配置域名解析策略与出站路由规则，未命中的流量由各自的最终出口承接',
+            subtitle: '客户端全局覆写（Override）· DNS 与路由可分别独立覆盖',
           ),
         ),
-        const SizedBox(height: 12),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 22),
-          child: _GlobalOverrideBanner(),
-        ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22),
+          padding: EdgeInsets.symmetric(horizontal: hPad),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: _SegmentedTabBar(
@@ -414,21 +410,22 @@ class _RoutingScreenState extends State<RoutingScreen>
     required Widget Function(int index) itemBuilder,
     required void Function(int oldIndex, int newIndex) onReorder,
   }) {
+    final pad = MeridianTheme.isCompact(context) ? 14.0 : 20.0;
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
+          padding: EdgeInsets.fromLTRB(pad, pad, pad, 12),
           sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (locked) ...[
                   _HybridModeNotice(scope: scope),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                 ],
                 if (unsupportedCount > 0) ...[
                   _UnsupportedRulesNotice(count: unsupportedCount),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                 ],
                 toolbar,
               ],
@@ -437,12 +434,12 @@ class _RoutingScreenState extends State<RoutingScreen>
         ),
         if (itemCount == 0)
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+            padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
             sliver: SliverToBoxAdapter(child: _EmptyHint(text: emptyText)),
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+            padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
             sliver: SliverReorderableList(
               itemCount: itemCount,
               // SliverReorderableList 不自动加拖拽手势，只认卡片左侧手柄，
@@ -452,7 +449,7 @@ class _RoutingScreenState extends State<RoutingScreen>
               itemBuilder: (context, index) => Padding(
                 key: itemKey(index),
                 padding: EdgeInsets.only(
-                  bottom: index == itemCount - 1 ? 0 : 12,
+                  bottom: index == itemCount - 1 ? 0 : 10,
                 ),
                 child: itemBuilder(index),
               ),
@@ -532,29 +529,12 @@ class _RoutingScreenState extends State<RoutingScreen>
   // ---------------------------------------------------------------------------
 
   Widget _buildRouteStrategyTab() {
-    // 绕过大陆从「核心设置」归口到这里，与 DNS 设置一起构成唯一真源。
-    // 放在面板上方而不是塞进面板内部，面板本身是 ListView，不能嵌套滚动。
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
-          child: _BypassChinaCard(
-            value: _settings.bypassLanAndChina,
-            locked: _isRouteHybrid,
-            onChanged: (v) async {
-              await _persist(_settings.copyWith(bypassLanAndChina: v));
-            },
-          ),
-        ),
-        Expanded(
-          child: RouteStrategyPanel(
-            controller: widget.controller,
-            routeFinalOptions: _routeFinalOptions,
-            routeFinalLabel: _routeFinalLabel,
-          ),
-        ),
-      ],
+    // 绕过大陆已内置进 RouteStrategyPanel 的 ListView，窄屏下整页顺畅滚动，
+    // 不再在顶部固定占去一块不可滚动区域。
+    return RouteStrategyPanel(
+      controller: widget.controller,
+      routeFinalOptions: _routeFinalOptions,
+      routeFinalLabel: _routeFinalLabel,
     );
   }
 
@@ -796,19 +776,10 @@ class _SegmentedTabBarState extends State<_SegmentedTabBar> {
                   : hovered
                       ? mc.surfaceHover
                       : Colors.transparent,
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(6),
               border: Border.all(
                 color: selected ? mc.border : Colors.transparent,
               ),
-              boxShadow: selected
-                  ? [
-                      BoxShadow(
-                        color: mc.cardShadow,
-                        blurRadius: 5,
-                        offset: const Offset(0, 1),
-                      ),
-                    ]
-                  : null,
             ),
             child: Text(
               widget.labels[index],
@@ -898,109 +869,6 @@ class _RulesToolbar extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-/// 混合模式提示：当前以配置文件为准，本页只读。
-///
-/// 淡色（非警告色）——这不是错误，只是说明编辑入口为什么被锁住。
-/// 页面级说明：这里的 DNS / 路由设置是客户端覆写，不是配置文件本体。
-class _GlobalOverrideBanner extends StatelessWidget {
-  const _GlobalOverrideBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: mc.accentSoft,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: mc.accent.withValues(alpha: 0.22)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.layers_outlined, size: 15, color: mc.accent),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '以下设置作为客户端全局覆写（Override）作用于当前激活配置；'
-              'DNS 与路由可分别打开「覆盖原配置的 DNS」「覆盖原配置的路由」。'
-              '两个开关都关闭时，原生配置仍以文件为准。',
-              style: TextStyle(
-                fontSize: 11.5,
-                height: 1.5,
-                color: mc.inkSecondary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 绕过局域网与中国大陆：唯一的编辑入口（核心设置里已改为跳转说明）。
-class _BypassChinaCard extends StatelessWidget {
-  const _BypassChinaCard({
-    required this.value,
-    required this.locked,
-    required this.onChanged,
-  });
-
-  final bool value;
-  final bool locked;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-      decoration: BoxDecoration(
-        color: mc.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: mc.border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '绕过局域网与中国大陆地址 (CN Direct)',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: mc.inkPrimary,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '自动对私有网段、.cn 域名与常用国内服务启用本地直连与国内 DNS 解析',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.5,
-                    color: mc.inkSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Switch.adaptive(
-            value: value,
-            mouseCursor: locked
-                ? SystemMouseCursors.basic
-                : SystemMouseCursors.click,
-            onChanged: locked ? null : onChanged,
-          ),
-        ],
-      ),
     );
   }
 }

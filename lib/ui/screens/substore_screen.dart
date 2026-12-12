@@ -542,12 +542,12 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Padding(
-      padding: const EdgeInsets.all(22),
+      padding: MeridianTheme.pagePadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildTopBar(mc),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Expanded(
             child: _activeTab == 0
                 ? _buildMainPanel(mc)
@@ -1182,19 +1182,10 @@ class _TabPillState extends State<_TabPill> {
             color: selected
                 ? mc.surface
                 : (_hovered ? mc.surfaceHover : Colors.transparent),
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(
               color: selected ? mc.border : Colors.transparent,
             ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: mc.cardShadow,
-                      blurRadius: 5,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

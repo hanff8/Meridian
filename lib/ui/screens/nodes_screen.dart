@@ -271,20 +271,19 @@ class _NodesScreenState extends State<NodesScreen> {
         }
 
         return Padding(
-          padding: const EdgeInsets.all(22),
+          padding: MeridianTheme.pagePadding(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               MeridianPageHeader(
                 title: '策略组',
-                subtitle: '按组展开查看节点与延迟，点击成员即可切换出站',
                 badge: MeridianPill(
                   text: query.isEmpty
                       ? '${groups.length} 个策略组'
                       : '${visibleGroups.length}/${groups.length} 组命中',
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               _buildToolbar(mc, groups, query, groupNames),
               const SizedBox(height: 12),
               Expanded(

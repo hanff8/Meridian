@@ -38,13 +38,13 @@ class DashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(22),
+      padding: MeridianTheme.pagePadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (controller.errorBanner != null || controller.infoBanner != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.only(bottom: 12),
               child: _AlertBanner(
                 message: controller.errorBanner ?? controller.infoBanner!,
                 isError: controller.errorBanner != null,
@@ -54,50 +54,59 @@ class DashboardScreen extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 900;
-              // 移动端在侧栏多出「VPN 保活 / 分应用代理」一行，给主控区多留
-              // 一点高度，避免 360dp 窄屏下快捷块被压到溢出。
-              final panelHeight = AppSettings.isMobileHost ? 286.0 : 236.0;
-              final hero = _TrafficHeroCard(controller: controller);
-              final side = _SideStack(
-                controller: controller,
-                onOpenProfiles: onOpenProfiles,
-                onOpenRouting: onOpenRouting,
-              );
-
               if (wide) {
+                final panelHeight = AppSettings.isMobileHost ? 276.0 : 228.0;
                 return SizedBox(
                   height: panelHeight,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(flex: 6, child: hero),
-                      const SizedBox(width: 14),
-                      Expanded(flex: 5, child: side),
+                      Expanded(
+                        flex: 6,
+                        child: _TrafficHeroCard(
+                          controller: controller,
+                          stretch: true,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 5,
+                        child: _SideStack(
+                          controller: controller,
+                          onOpenProfiles: onOpenProfiles,
+                          onOpenRouting: onOpenRouting,
+                          stretch: true,
+                        ),
+                      ),
                     ],
                   ),
                 );
               }
+              // 移动端纵向堆叠采用内容自适应高度，避免 360dp 或大字体下定高溢出。
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(height: panelHeight, child: hero),
-                  const SizedBox(height: 14),
-                  SizedBox(height: panelHeight, child: side),
+                  _TrafficHeroCard(controller: controller, stretch: false),
+                  const SizedBox(height: 12),
+                  _SideStack(
+                    controller: controller,
+                    onOpenProfiles: onOpenProfiles,
+                    onOpenRouting: onOpenRouting,
+                    stretch: false,
+                  ),
                 ],
               );
             },
           ),
-          const SizedBox(height: 14),
-          // 出站 IP 检测卡上移到 hero 之后、指标矩阵之上，让下半部只剩
-          // 占满宽度的实时流量波形。
+          const SizedBox(height: 12),
           _OutboundIpCard(controller: controller),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           _TelemetryMatrix(
             controller: controller,
             onOpenConnections: onOpenConnections,
             onOpenDns: onOpenDns,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           // 流量波形只依赖高频遥测；RepaintBoundary 把每秒重绘限制在图表内。
           RepaintBoundary(
             child: ListenableBuilder(
@@ -112,8 +121,6 @@ class DashboardScreen extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          _FooterPills(controller: controller),
         ],
       ),
     );
@@ -228,9 +235,9 @@ class _TelemetryMatrix extends StatelessWidget {
           builder: (context, constraints) {
             final width = constraints.maxWidth;
             final columns = width >= 900 ? 4 : 2;
-            const gap = 12.0;
+            const gap = 10.0;
             final cardWidth = (width - gap * (columns - 1)) / columns;
-            const cardHeight = 108.0;
+            const cardHeight = 98.0;
             return Wrap(
               spacing: gap,
               runSpacing: gap,
@@ -287,18 +294,15 @@ class _MetricCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: mc.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: mc.borderSubtle),
-        boxShadow: MeridianTheme.cardShadowFor(mc),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: mc.border),
       ),
-      // 圆角、边框、阴影仍由外层 Container 决定；内层透明 Material 只承载
-      // InkWell 的 hover 与水波纹，保证可点与不可点时外观完全一致。
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -307,16 +311,7 @@ class _MetricCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(icon, size: 13, color: accent),
-                    ),
+                    Icon(icon, size: 14, color: mc.inkMuted),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
@@ -340,7 +335,7 @@ class _MetricCard extends StatelessWidget {
                     Text(
                       valueLabel,
                       maxLines: 1,
-                      style: TextStyle(fontSize: 10, color: mc.inkMuted),
+                      style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -350,7 +345,7 @@ class _MetricCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
                         style: MeridianTheme.mono(
-                          size: 17,
+                          size: 16.5,
                           weight: FontWeight.w600,
                           color: mc.inkPrimary,
                         ),
@@ -358,7 +353,7 @@ class _MetricCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 footer,
               ],
             ),
@@ -883,9 +878,10 @@ class _EmptyIpView extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 class _TrafficHeroCard extends StatelessWidget {
-  const _TrafficHeroCard({required this.controller});
+  const _TrafficHeroCard({required this.controller, this.stretch = true});
 
   final AppController controller;
+  final bool stretch;
 
   String _uptime() {
     final started = controller.engineStatus.startedAt;
@@ -915,19 +911,15 @@ class _TrafficHeroCard extends StatelessWidget {
       TunnelLifecycleState.disconnected => mc.inkMuted,
     };
 
-    final wash = statusColor.withValues(alpha: connected ? 0.07 : 0.03);
+    final readout = _LiveTrafficReadout(controller: controller);
 
     return MeridianCard(
       highlighted: connected,
       highlightColor: mc.signalUp,
-      backgroundGradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Color.alphaBlend(wash, mc.surface), mc.surface],
-      ),
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
         children: [
           Row(
             children: [
@@ -937,27 +929,19 @@ class _TrafficHeroCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: statusColor,
                   shape: BoxShape.circle,
-                  boxShadow: connected
-                      ? [
-                          BoxShadow(
-                            color: mc.signalUp.withValues(alpha: 0.5),
-                            blurRadius: 7,
-                          ),
-                        ]
-                      : null,
                 ),
               ),
               const SizedBox(width: 8),
               Text(
                 state.label,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                   color: mc.inkPrimary,
                 ),
               ),
               const SizedBox(width: 8),
-              Flexible(
+              Expanded(
                 child: Text(
                   '$driver${version.isNotEmpty ? ' · v$version' : ''}',
                   maxLines: 1,
@@ -965,23 +949,25 @@ class _TrafficHeroCard extends StatelessWidget {
                   style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
                 ),
               ),
-              const Spacer(),
-              // 运行时长按轮询节奏刷新；只重绘这枚胶囊，不牵动整张 hero 卡。
+              const SizedBox(width: 8),
               ListenableBuilder(
                 listenable: controller.telemetry,
-                builder: (context, _) => MeridianPill(
-                  icon: Icons.schedule_rounded,
-                  text: _uptime(),
-                  fg: connected ? mc.inkSecondary : mc.inkMuted,
+                builder: (context, _) => Text(
+                  _uptime(),
+                  style: MeridianTheme.mono(
+                    size: 11.5,
+                    color: connected ? mc.inkSecondary : mc.inkMuted,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          // 环形吞吐圈已移除：实时速率改为并排读数块，底部用 Spacer 把
-          // 累计信息与主开关压到底部，宽/窄屏都不会留出空洞。
-          Expanded(child: _LiveTrafficReadout(controller: controller)),
-          const SizedBox(height: 10),
+          if (stretch)
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: readout))
+          else
+            readout,
+          const SizedBox(height: 14),
           _PrimaryPowerButton(
             connected: connected,
             busy: busy,
@@ -997,8 +983,7 @@ class _TrafficHeroCard extends StatelessWidget {
   }
 }
 
-/// hero 卡内的实时读数：只监听遥测 Notifier，生命周期 / 主题变化仍由外层
-/// 页面重建，互不牵动。
+/// hero 卡内的实时读数：只监听遥测 Notifier，累计流量已由指标矩阵统一展示。
 class _LiveTrafficReadout extends StatelessWidget {
   const _LiveTrafficReadout({required this.controller});
 
@@ -1009,38 +994,25 @@ class _LiveTrafficReadout extends StatelessWidget {
     final mc = context.mc;
     return ListenableBuilder(
       listenable: controller.telemetry,
-      builder: (context, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      builder: (context, _) => Row(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _RateStat(
-                  label: '下行',
-                  value: formatBytes(
-                    controller.currentDownBps,
-                    perSecond: true,
-                  ),
-                  color: mc.accent,
-                ),
+          Expanded(
+            child: _RateStat(
+              label: '下行',
+              value: formatBytes(
+                controller.currentDownBps,
+                perSecond: true,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _RateStat(
-                  label: '上行',
-                  value: formatBytes(controller.currentUpBps, perSecond: true),
-                  color: mc.signalUp,
-                ),
-              ),
-            ],
+              color: mc.accent,
+            ),
           ),
-          const Spacer(),
-          Text(
-            '累计 ↓ ${formatBytes(controller.sessionDownloadBytes)}'
-            '   ↑ ${formatBytes(controller.sessionUploadBytes)}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _RateStat(
+              label: '上行',
+              value: formatBytes(controller.currentUpBps, perSecond: true),
+              color: mc.signalUp,
+            ),
           ),
         ],
       ),
@@ -1143,24 +1115,15 @@ class _PrimaryPowerButton extends StatelessWidget {
       child: GestureDetector(
         onTap: busy ? null : onPressed,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
+          duration: const Duration(milliseconds: 140),
           width: fullWidth ? double.infinity : null,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
             color: connected ? bg : mc.accent,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: connected ? fg.withValues(alpha: 0.4) : Colors.transparent,
+              color: connected ? fg.withValues(alpha: 0.35) : Colors.transparent,
             ),
-            boxShadow: connected
-                ? null
-                : [
-                    BoxShadow(
-                      color: mc.accent.withValues(alpha: 0.28),
-                      blurRadius: 12,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1241,11 +1204,13 @@ class _SideStack extends StatelessWidget {
     required this.controller,
     required this.onOpenProfiles,
     this.onOpenRouting,
+    this.stretch = true,
   });
 
   final AppController controller;
   final VoidCallback onOpenProfiles;
   final VoidCallback? onOpenRouting;
+  final bool stretch;
 
   /// 移动端没有「系统代理」概念，分应用代理入口统一落到路由页。
   void _openRouting(BuildContext context) {
@@ -1254,11 +1219,32 @@ class _SideStack extends StatelessWidget {
       callback();
       return;
     }
+    final mc = context.mc;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          backgroundColor: context.mc.canvas,
-          body: SafeArea(child: RoutingScreen(controller: controller)),
+          backgroundColor: mc.canvas,
+          appBar: AppBar(
+            backgroundColor: mc.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            toolbarHeight: 52,
+            title: Text(
+              '路由与 DNS',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: mc.inkPrimary,
+              ),
+            ),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Divider(height: 1, color: mc.border),
+            ),
+          ),
+          body: MeridianPushedRouteScope(
+            child: SafeArea(child: RoutingScreen(controller: controller)),
+          ),
         ),
       ),
     );
@@ -1271,70 +1257,71 @@ class _SideStack extends StatelessWidget {
     // 「VPN 保活」与「分应用代理」两个移动端专属入口。
     final mobile = AppSettings.isMobileHost;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: mobile
-              ? _QuickToggleTile(
+    final topRow = mobile
+        ? _QuickToggleTile(
+            icon: Icons.vpn_lock_rounded,
+            title: 'TUN 网卡',
+            caption: '三层隧道接管',
+            value: true,
+            readOnly: true,
+            onChanged: (v) => controller.toggleTunMode(v),
+          )
+        : Row(
+            crossAxisAlignment:
+                stretch ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: _QuickToggleTile(
+                  icon: Icons.public_rounded,
+                  title: '系统代理',
+                  caption:
+                      'HTTP / SOCKS5 :${controller.effectiveMixedPort}',
+                  value: settings.systemProxyEnabled,
+                  onChanged: (v) => controller.toggleSystemProxy(v),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _QuickToggleTile(
                   icon: Icons.vpn_lock_rounded,
                   title: 'TUN 网卡',
-                  caption: '三层隧道接管',
-                  value: true,
-                  readOnly: true,
+                  caption:
+                      '${settings.tunStack.label} · MTU ${settings.tunMtu}',
+                  value: settings.tunEnabled,
                   onChanged: (v) => controller.toggleTunMode(v),
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: _QuickToggleTile(
-                        icon: Icons.public_rounded,
-                        title: '系统代理',
-                        caption:
-                            'HTTP / SOCKS5 :${controller.effectiveMixedPort}',
-                        value: settings.systemProxyEnabled,
-                        onChanged: (v) => controller.toggleSystemProxy(v),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _QuickToggleTile(
-                        icon: Icons.vpn_lock_rounded,
-                        title: 'TUN 网卡',
-                        caption:
-                            '${settings.tunStack.label} · MTU ${settings.tunMtu}',
-                        value: settings.tunEnabled,
-                        onChanged: (v) => controller.toggleTunMode(v),
-                      ),
-                    ),
-                  ],
                 ),
-        ),
+              ),
+            ],
+          );
+
+    final modeTile = _QuickToggleTile(
+      icon: Icons.alt_route_rounded,
+      title: '路由模式',
+      caption: settings.routingMode.summary,
+      value: settings.routingMode != RoutingMode.direct,
+      onChanged: null,
+      trailing: _RoutingModeSelector(
+        value: settings.routingMode,
+        onChanged: controller.setRoutingMode,
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        if (stretch) Expanded(child: topRow) else topRow,
         const SizedBox(height: 8),
-        Expanded(
-          child: _QuickToggleTile(
-            icon: Icons.alt_route_rounded,
-            title: '路由模式',
-            caption: settings.routingMode.summary,
-            value: settings.routingMode != RoutingMode.direct,
-            onChanged: null,
-            trailing: _RoutingModeSelector(
-              value: settings.routingMode,
-              onChanged: controller.setRoutingMode,
-            ),
-          ),
-        ),
+        if (stretch) Expanded(child: modeTile) else modeTile,
         const SizedBox(height: 8),
         if (mobile)
           SizedBox(
-            // 两行文案（连接状态 + 电池优化）需要约 58dp，留 2dp 余量。
             height: 60,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(child: _MobileKeepAliveTile(controller: controller)),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: _MobilePerAppTile(
                     mode: settings.perAppProxyMode,
@@ -1346,7 +1333,6 @@ class _SideStack extends StatelessWidget {
             ),
           )
         else
-          // 桌面端把托盘 / 自启做成紧凑状态条，避免像主快捷块一样占高度。
           SizedBox(
             height: 34,
             child: Row(
@@ -1361,7 +1347,7 @@ class _SideStack extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: _MiniToggleTile(
                     icon: Icons.power_settings_new_rounded,
@@ -1661,40 +1647,30 @@ class _QuickToggleTile extends StatelessWidget {
     final interactive = !readOnly && onChanged != null;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      // 桌面侧栏在 236 高度内要塞下两行快捷块 + 托盘/自启状态条 + 当前出站，
-      // 收紧纵向内边距避免 3px 级溢出。
-      padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
+      duration: const Duration(milliseconds: 140),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       decoration: BoxDecoration(
         color: on
-            ? Color.alphaBlend(mc.accent.withValues(alpha: 0.06), mc.surface)
+            ? Color.alphaBlend(mc.accent.withValues(alpha: 0.05), mc.surface)
             : mc.surface,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: on ? mc.accent.withValues(alpha: 0.38) : mc.border,
+          color: on ? mc.accent.withValues(alpha: 0.35) : mc.border,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
             children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: on ? mc.accentSoft : mc.surfaceRecessed,
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  icon,
-                  size: 14,
-                  color: on ? mc.accent : mc.inkSecondary,
-                ),
+              Icon(
+                icon,
+                size: 15,
+                color: on ? mc.accent : mc.inkSecondary,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 7),
               Expanded(
                 child: Text(
                   title,
@@ -1994,39 +1970,6 @@ class _ActiveLatencyChip extends StatelessWidget {
                 ),
         ),
       ),
-    );
-  }
-}
-
-class _FooterPills extends StatelessWidget {
-  const _FooterPills({required this.controller});
-
-  final AppController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    final settings = controller.settings;
-    return Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      children: [
-        MeridianPill(
-          icon: Icons.lan_outlined,
-          text: 'Mixed 127.0.0.1:${controller.effectiveMixedPort}',
-          fg: mc.inkMuted,
-        ),
-        MeridianPill(
-          icon: Icons.api_rounded,
-          text: 'Clash API ${settings.clashApiAddress}',
-          fg: mc.inkMuted,
-        ),
-        MeridianPill(
-          icon: Icons.hub_outlined,
-          text: '${controller.activeNodes.length} 个节点',
-          fg: mc.inkMuted,
-        ),
-      ],
     );
   }
 }

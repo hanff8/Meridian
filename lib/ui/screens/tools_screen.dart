@@ -42,16 +42,23 @@ class ToolsScreen extends StatelessWidget {
             backgroundColor: mc.surface,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
+            toolbarHeight: 52,
             title: Text(
               tab.label,
               style: TextStyle(
                 fontSize: 16,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
                 color: mc.inkPrimary,
               ),
             ),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Divider(height: 1, color: mc.border),
+            ),
           ),
-          body: SafeArea(child: _standalonePage(tab)),
+          body: MeridianPushedRouteScope(
+            child: SafeArea(child: _standalonePage(tab)),
+          ),
         ),
       ),
     );
@@ -74,31 +81,26 @@ class ToolsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(22),
+      padding: MeridianTheme.pagePadding(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const MeridianPageHeader(
-            title: '工具',
-            subtitle: '诊断、分流与核心能力都收纳在这里，不常用的入口不再挤占底部导航',
-          ),
-          const SizedBox(height: 16),
+          const MeridianPageHeader(title: '工具'),
+          const SizedBox(height: 14),
           _ToolGroup(
             title: '诊断与监控',
-            icon: Icons.monitor_heart_outlined,
             children: [
               _ToolTile(
                 icon: Icons.terminal_rounded,
                 title: '内核日志',
-                subtitle: '查看 sing-box 运行日志、过滤级别与实时追踪',
+                subtitle: '运行事件、级别过滤与日志导出',
                 onTap: () => _open(context, MeridianTab.logs),
               ),
               _ToolTile(
                 icon: Icons.travel_explore_rounded,
                 title: 'DNS 查询',
-                subtitle: '对指定域名发起解析并查看命中的 DNS 服务器',
+                subtitle: '实时 DNS 解析记录与手动查询',
                 onTap: () => _open(context, MeridianTab.dnsQuery),
               ),
             ],
@@ -106,18 +108,17 @@ class ToolsScreen extends StatelessWidget {
           const SizedBox(height: 14),
           _ToolGroup(
             title: '分流与配置',
-            icon: Icons.alt_route_rounded,
             children: [
               _ToolTile(
                 icon: Icons.alt_route_rounded,
                 title: '路由与 DNS',
-                subtitle: '客户端全局覆写：DNS 服务器、规则与最终出口',
+                subtitle: 'DNS 服务器、分流规则与规则集',
                 onTap: () => _open(context, MeridianTab.routing),
               ),
               _ToolTile(
                 icon: Icons.cloud_upload_outlined,
                 title: '模板与部署',
-                subtitle: '生成配置草稿、编辑路由并推送到 OpenWrt 设备',
+                subtitle: '配置草稿生成与 OpenWrt 推送',
                 onTap: () => _open(context, MeridianTab.templateDeploy),
               ),
             ],
@@ -125,30 +126,24 @@ class ToolsScreen extends StatelessWidget {
           const SizedBox(height: 14),
           _ToolGroup(
             title: '应用与核心',
-            icon: Icons.memory_rounded,
             children: [
               _ToolTile(
                 icon: Icons.settings_outlined,
                 title: '核心设置',
-                subtitle: '端口、TUN、测速与内核驱动参数',
+                subtitle: '端口、TUN、测速与常规设置',
                 onTap: () => _open(context, MeridianTab.settings),
               ),
               if (AppSettings.isMobileHost)
                 _ToolTile(
                   icon: Icons.info_outline_rounded,
                   title: '核心版本信息',
-                  subtitle: '只读展示随应用打包的 sing-box 内核版本与架构',
+                  subtitle: '查看内置 sing-box 版本与设备架构',
                   onTap: () => showDialog<void>(
                     context: context,
                     builder: (_) => _KernelInfoDialog(controller: controller),
                   ),
                 ),
             ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            '桌面端可在「核心设置」内直接下载与替换内核版本。',
-            style: TextStyle(fontSize: 11.5, height: 1.6, color: mc.inkMuted),
           ),
         ],
       ),
@@ -157,48 +152,47 @@ class ToolsScreen extends StatelessWidget {
 }
 
 class _ToolGroup extends StatelessWidget {
-  const _ToolGroup({
-    required this.title,
-    required this.icon,
-    required this.children,
-  });
+  const _ToolGroup({required this.title, required this.children});
 
   final String title;
-  final IconData icon;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return MeridianCard(
-      radius: 12,
-      padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-            child: Row(
-              children: [
-                Icon(icon, size: 16, color: mc.accent),
-                const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: mc.inkSecondary,
-                  ),
-                ),
-              ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 6),
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: mc.inkMuted,
             ),
           ),
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) Divider(height: 1, color: mc.borderSubtle),
-            children[i],
-          ],
-        ],
-      ),
+        ),
+        MeridianCard(
+          radius: 10,
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    indent: 46,
+                    color: mc.borderSubtle,
+                  ),
+                children[i],
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -237,26 +231,16 @@ class _ToolTileState extends State<_ToolTile> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            constraints: const BoxConstraints(minHeight: 60),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            duration: const Duration(milliseconds: 120),
+            constraints: const BoxConstraints(minHeight: 54),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: _hovered ? mc.surfaceHover : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
             ),
             child: Row(
               children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: mc.accentSoft,
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(widget.icon, size: 18, color: mc.accent),
-                ),
-                const SizedBox(width: 12),
+                Icon(widget.icon, size: 19, color: mc.inkSecondary),
+                const SizedBox(width: 13),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -275,8 +259,8 @@ class _ToolTileState extends State<_ToolTile> {
                         widget.subtitle,
                         style: TextStyle(
                           fontSize: 11.5,
-                          height: 1.4,
-                          color: mc.inkSecondary,
+                          height: 1.35,
+                          color: mc.inkMuted,
                         ),
                       ),
                     ],
@@ -285,7 +269,7 @@ class _ToolTileState extends State<_ToolTile> {
                 const SizedBox(width: 8),
                 Icon(
                   Icons.chevron_right_rounded,
-                  size: 20,
+                  size: 18,
                   color: mc.inkMuted,
                 ),
               ],

@@ -53,44 +53,21 @@ class TrafficOscilloscope extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final ceilingBps = _computeCeilingBps();
-
-    final metricTiles = [
-      _MetricReadoutTile(
-        label: '实时下行',
-        value: formatBytes(currentDownBps, perSecond: true),
-        accentColor: mc.accent,
-        dotColor: mc.accent,
-      ),
-      _MetricReadoutTile(
-        label: '实时上行',
-        value: formatBytes(currentUpBps, perSecond: true),
-        accentColor: mc.signalUp,
-        dotColor: mc.signalUp,
-      ),
-      _MetricReadoutTile(
-        label: '累计接收',
-        value: formatBytes(totalDownBytes),
-      ),
-      _MetricReadoutTile(
-        label: '累计发送',
-        value: formatBytes(totalUpBytes),
-      ),
-      _MetricReadoutTile(
-        label: '并发连接',
-        value: '$activeConnectionsCount',
-      ),
-    ];
+    final compact = MeridianTheme.isCompact(context);
+    final chartHeight = compact ? 140.0 : 168.0;
 
     return MeridianCard(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           MeridianSectionHeader(
             icon: Icons.show_chart_rounded,
-            iconColor: mc.accent,
             title: '实时流量',
-            badge: const MeridianPill(text: '最近 60 秒'),
+            badge: Text(
+              '最近 60 秒',
+              style: TextStyle(fontSize: 11, color: mc.inkMuted),
+            ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -100,36 +77,15 @@ class TrafficOscilloscope extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth >= 500) {
-                return Row(
-                  children: [
-                    for (var i = 0; i < metricTiles.length; i++) ...[
-                      Expanded(child: metricTiles[i]),
-                      if (i != metricTiles.length - 1)
-                        const SizedBox(width: 10),
-                    ],
-                  ],
-                );
-              }
-              return Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: metricTiles,
-              );
-            },
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Container(
-            height: 210,
+            height: chartHeight,
             decoration: BoxDecoration(
               color: mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
               border: Border.all(color: mc.borderSubtle),
             ),
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -144,23 +100,23 @@ class TrafficOscilloscope extends StatelessWidget {
                   ),
                 ),
                 Positioned(
-                  right: 4,
-                  top: 2,
-                  child: _ScaleLabelPill(
+                  right: 2,
+                  top: 0,
+                  child: _ScaleLabel(
                     text: formatBytes(ceilingBps, perSecond: true),
                   ),
                 ),
                 Positioned(
-                  right: 4,
-                  top: 91,
-                  child: _ScaleLabelPill(
+                  right: 2,
+                  top: (chartHeight - 16) / 2 - 7,
+                  child: _ScaleLabel(
                     text: formatBytes(ceilingBps ~/ 2, perSecond: true),
                   ),
                 ),
                 const Positioned(
-                  right: 4,
-                  bottom: 2,
-                  child: _ScaleLabelPill(text: '0 B/s'),
+                  right: 2,
+                  bottom: 0,
+                  child: _ScaleLabel(text: '0 B/s'),
                 ),
               ],
             ),
@@ -171,24 +127,17 @@ class TrafficOscilloscope extends StatelessWidget {
   }
 }
 
-class _ScaleLabelPill extends StatelessWidget {
-  const _ScaleLabelPill({required this.text});
+class _ScaleLabel extends StatelessWidget {
+  const _ScaleLabel({required this.text});
 
   final String text;
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-      decoration: BoxDecoration(
-        color: mc.surface.withValues(alpha: 0.78),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        text,
-        style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
-      ),
+    return Text(
+      text,
+      style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
     );
   }
 }
@@ -206,92 +155,23 @@ class _TraceLegendDot extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 8,
-          height: 8,
+          width: 7,
+          height: 7,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(2.5),
+            shape: BoxShape.circle,
           ),
         ),
         const SizedBox(width: 5),
         Text(
           label,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 11.5,
             fontWeight: FontWeight.w500,
             color: mc.inkSecondary,
           ),
         ),
       ],
-    );
-  }
-}
-
-class _MetricReadoutTile extends StatelessWidget {
-  const _MetricReadoutTile({
-    required this.label,
-    required this.value,
-    this.accentColor,
-    this.dotColor,
-  });
-
-  final String label;
-  final String value;
-  final Color? accentColor;
-  final Color? dotColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return Container(
-      constraints: const BoxConstraints(minWidth: 96),
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-      decoration: BoxDecoration(
-        color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: mc.borderSubtle),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (dotColor != null) ...[
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: dotColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 5),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: mc.inkMuted),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: MeridianTheme.mono(
-              size: 13.5,
-              weight: FontWeight.w600,
-              color: accentColor ?? mc.inkPrimary,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

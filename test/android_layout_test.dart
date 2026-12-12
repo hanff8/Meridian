@@ -309,6 +309,52 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('360×800 工具页进入全部二级页面不溢出且不出现重复标题', (tester) async {
+      _setSize(tester, _smallPhone);
+      await tester.pumpWidget(
+        _app(MeridianShell(controller: controller), dark: false),
+      );
+      await tester.pumpAndSettle();
+
+      // 首页不再堆叠重复的底部端口胶囊与流量图五连指标条。
+      expect(find.text('实时下行'), findsNothing);
+      expect(find.text('并发连接'), findsNothing);
+      expect(find.textContaining('Clash API 127.0.0.1'), findsNothing);
+
+      // 进入「工具」并逐个打开二级页面（AppBar 已展示标题，页面内不再重复大标题）。
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('工具'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      for (final entry in const ['内核日志', 'DNS 查询', '路由与 DNS', '核心设置']) {
+        final tile = find.text(entry).first;
+        await tester.ensureVisible(tile);
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+        // AppBar 里有且仅有一个标题，不再在正文顶部重复渲染同名大标题。
+        expect(
+          find.descendant(of: find.byType(AppBar), matching: find.text(entry)),
+          findsOneWidget,
+          reason: '二级页面 $entry 应在 AppBar 显示标题',
+        );
+        expect(tester.takeException(), isNull, reason: '二级页面 $entry 在 360×800 溢出');
+        // 路由页额外校验「路由策略」页签滚动与绕过开关不溢出。
+        if (entry == '路由与 DNS') {
+          await tester.tap(find.text('路由策略'));
+          await tester.pumpAndSettle();
+          expect(find.textContaining('绕过局域网与中国大陆地址'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+    });
+
     test('注入 iOS 也应判定为移动端', () {
       AppSettings.debugPlatformOverride = TargetPlatform.iOS;
       expect(AppSettings.isMobileHost, isTrue);
