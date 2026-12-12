@@ -10,17 +10,22 @@ set -euo pipefail
 #
 # 用法：
 #   bash scripts/fetch_android_substore_runtime.sh           # 准备全架构 (arm64-v8a / armeabi-v7a / x86_64)
-#   bash scripts/fetch_android_substore_runtime.sh --arm64   # 仅提取 arm64-v8a（本机调试更快）
+#   bash scripts/fetch_android_substore_runtime.sh --arm64   # 仅提取 arm64-v8a（真机调试）
+#   bash scripts/fetch_android_substore_runtime.sh --x86_64  # 仅提取 x86_64（本机模拟器调试）
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEV_ENV="${MERDIAN_DEV_ENV:-/e/MyDevEnv}"
 NODEJS_MOBILE_VERSION="${NODEJS_MOBILE_VERSION:-v18.20.4}"
-NODEJS_MOBILE_URL="https://github.com/nodejs-mobile/nodejs-mobile/releases/download/${NODEJS_MOBILE_VERSION}/nodejs-mobile-${NODEJS_MOBILE_VERSION}-android.zip"
+NODEJS_MOBILE_STAMP="${NODEJS_MOBILE_VERSION}-16kb"
+# 使用 16 KB ELF 段对齐构建的 nodejs-mobile v18.20.4（来自 nodejs-mobile#148），
+# 避免 Android 15/16/17 16 KB 页设备出现 PageSizeMismatchDialog 或 dlopen 失败。
+NODEJS_MOBILE_URL="${NODEJS_MOBILE_URL:-https://github.com/alzhuravlev/nodejs-mobile/releases/download/${NODEJS_MOBILE_VERSION}/nodejs-mobile-android.zip}"
 
 ABI_MODE="all"
 for arg in "$@"; do
   case "$arg" in
     --arm64|arm64|arm64-v8a) ABI_MODE="arm64" ;;
+    --x86_64|x86_64|amd64) ABI_MODE="x86_64" ;;
     --all|all) ABI_MODE="all" ;;
     *) echo "未知参数: $arg" >&2; exit 1 ;;
   esac
@@ -33,7 +38,7 @@ else
 fi
 mkdir -p "${CACHE_DIR}"
 
-ZIP_PATH="${CACHE_DIR}/nodejs-mobile-${NODEJS_MOBILE_VERSION}-android.zip"
+ZIP_PATH="${CACHE_DIR}/nodejs-mobile-${NODEJS_MOBILE_STAMP}-android.zip"
 LIBNODE_DIR="${ROOT_DIR}/android/app/libnode"
 ASSETS_DIR="${ROOT_DIR}/android/app/src/main/assets/substore"
 SUBSTORE_SRC="${ROOT_DIR}/tool/substore"
@@ -49,6 +54,8 @@ SUBSTORE_SRC="${ROOT_DIR}/tool/substore"
 
 if [[ "${ABI_MODE}" == "arm64" ]]; then
   WANT_ABIS=("arm64-v8a")
+elif [[ "${ABI_MODE}" == "x86_64" ]]; then
+  WANT_ABIS=("x86_64")
 else
   WANT_ABIS=("arm64-v8a" "armeabi-v7a" "x86_64")
 fi
@@ -72,8 +79,10 @@ fi
 
 # 2. 解压 libnode 头文件与所需架构的 libnode.so
 NEED_EXTRACT=0
-if [[ ! -f "${LIBNODE_DIR}/include/node/node.h" ]] || [[ "$(cat "${LIBNODE_DIR}/.version" 2>/dev/null || true)" != "${NODEJS_MOBILE_VERSION}" ]]; then
+VERSION_CHANGED=0
+if [[ ! -f "${LIBNODE_DIR}/include/node/node.h" ]] || [[ "$(cat "${LIBNODE_DIR}/.version" 2>/dev/null || true)" != "${NODEJS_MOBILE_STAMP}" ]]; then
   NEED_EXTRACT=1
+  VERSION_CHANGED=1
 fi
 for abi in "${WANT_ABIS[@]}"; do
   if [[ ! -f "${LIBNODE_DIR}/bin/${abi}/libnode.so" ]]; then
@@ -82,9 +91,13 @@ for abi in "${WANT_ABIS[@]}"; do
 done
 
 if [[ "${NEED_EXTRACT}" == "1" ]]; then
-  echo "==> 解压 nodejs-mobile ${NODEJS_MOBILE_VERSION} (${WANT_ABIS[*]}) 到 android/app/libnode/..."
+  if [[ "${VERSION_CHANGED}" == "1" ]]; then
+    # 版本切换（例如 4KB 升级为 16KB 对齐版）时清掉旧架构 .so，防止跨 ABI 残留旧库。
+    rm -rf "${LIBNODE_DIR}/bin"
+  fi
+  echo "==> 解压 nodejs-mobile ${NODEJS_MOBILE_STAMP} (${WANT_ABIS[*]}) 到 android/app/libnode/..."
   PYTHON_BIN="$(command -v python3 || command -v python)"
-  "${PYTHON_BIN}" - "${ZIP_PATH}" "${LIBNODE_DIR}" "${NODEJS_MOBILE_VERSION}" "${WANT_ABIS[@]}" <<'PY'
+  "${PYTHON_BIN}" - "${ZIP_PATH}" "${LIBNODE_DIR}" "${NODEJS_MOBILE_STAMP}" "${WANT_ABIS[@]}" <<'PY'
 import os
 import pathlib
 import shutil
@@ -125,7 +138,7 @@ fi
 # 3. 同步 Sub-Store 后端脚本、前端静态资源（排除 .gz 重复包）与兼容引导脚本
 BACKEND_VER="$(tr -d '\r\n' < "${SUBSTORE_SRC}/VERSION")"
 FRONTEND_VER="$(tr -d '\r\n' < "${SUBSTORE_SRC}/FRONTEND_VERSION")"
-BUNDLE_STAMP="${BACKEND_VER}+${FRONTEND_VER}+entry-v1"
+BUNDLE_STAMP="${BACKEND_VER}+${FRONTEND_VER}+entry-v2"
 CUR_STAMP="$(cat "${ASSETS_DIR}/bundle_stamp.txt" 2>/dev/null || true)"
 
 if [[ "${CUR_STAMP}" != "${BUNDLE_STAMP}" ]] || [[ ! -f "${ASSETS_DIR}/substore.js" ]] || [[ ! -f "${ASSETS_DIR}/android_entry.js" ]] || [[ ! -f "${ASSETS_DIR}/frontend/index.html" ]]; then
@@ -160,8 +173,9 @@ for path in src_root.rglob("*"):
 print(f"synced {count} frontend files")
 PY
 
-  # Node 18.20.4 (nodejs-mobile) 兼容引导层：不改动上游 substore.js，仅补齐
-  # undici / 现代依赖在 Node 20+ 才全局暴露的 Promise.withResolvers 与 File。
+  # Node 18.20.4 (nodejs-mobile) 兼容引导层：不改动上游 substore.js，仅在运行期
+  # 补齐 Promise.withResolvers / File，并在无 ICU 构建中把正则 \p{Cc} 在内存中
+  # 等价映射为控制字符区间 \u0000-\u001F\u007F-\u009F。
   cat > "${ASSETS_DIR}/android_entry.js" <<'JS'
 'use strict';
 
@@ -184,6 +198,32 @@ if (typeof globalThis.File === 'undefined') {
       globalThis.File = buf.File;
     }
   } catch (_) {}
+}
+
+// nodejs-mobile 默认 --with-intl=none（无 ICU），V8 不支持 \p{Cc} 属性转义；
+// 在加载 substore.js 时于内存中替换为完全等价的控制字符区间，不修改磁盘上的上游文件。
+let supportsUnicodeProp = true;
+try {
+  // eslint-disable-next-line no-new
+  new RegExp('\\p{Cc}', 'u');
+} catch (_) {
+  supportsUnicodeProp = false;
+}
+
+if (!supportsUnicodeProp) {
+  const fs = require('node:fs');
+  const Module = require('node:module');
+  const origJs = Module._extensions['.js'];
+  Module._extensions['.js'] = function patchedJsLoader(module, filename) {
+    if (filename && filename.endsWith('substore.js')) {
+      const content = fs
+        .readFileSync(filename, 'utf8')
+        .replace(/\\p\{Cc\}/g, '\\u0000-\\u001F\\u007F-\\u009F');
+      module._compile(content, filename);
+      return;
+    }
+    return origJs(module, filename);
+  };
 }
 
 process.on('uncaughtException', (err) => {

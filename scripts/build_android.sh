@@ -9,8 +9,9 @@ set -euo pipefail
 # android/gradle/wrapper 里的 distributionUrl 即可离线构建。
 #
 # 用法：
-#   bash scripts/build_android.sh                  # 本机调试：仅编译 arm64-v8a debug APK
-#   bash scripts/build_android.sh --release        # 本机调试：仅编译 arm64-v8a release APK
+#   bash scripts/build_android.sh                  # 本机真机调试：仅编译 arm64-v8a debug APK
+#   bash scripts/build_android.sh --release        # 本机真机调试：仅编译 arm64-v8a release APK
+#   bash scripts/build_android.sh --release --x86_64    # 本机 x86_64 模拟器调试 APK
 #   bash scripts/build_android.sh --release --all-abis  # 分架构出包（arm64-v8a / armeabi-v7a / x86_64）
 #   bash scripts/build_android.sh --release --universal # 通用单包（含全架构）
 #   bash scripts/build_android.sh --aab            # release AAB（上架用）
@@ -31,6 +32,7 @@ for arg in "$@"; do
     --debug)   BUILD_MODE="debug" ;;
     --aab)     BUILD_MODE="release"; OUTPUT_AAB=1 ;;
     --arm64)   ABI_MODE="arm64" ;;
+    --x86_64)  ABI_MODE="x86_64" ;;
     --all-abis|--split-per-abi) ABI_MODE="split" ;;
     --universal) ABI_MODE="universal" ;;
     -h|--help)
@@ -131,6 +133,8 @@ cd "${ROOT_DIR}"
 if [[ "${SKIP_ANDROID_SUBSTORE:-0}" != "1" ]]; then
   if [[ "${ABI_MODE}" == "arm64" ]]; then
     bash "${ROOT_DIR}/scripts/fetch_android_substore_runtime.sh" --arm64
+  elif [[ "${ABI_MODE}" == "x86_64" ]]; then
+    bash "${ROOT_DIR}/scripts/fetch_android_substore_runtime.sh" --x86_64
   else
     bash "${ROOT_DIR}/scripts/fetch_android_substore_runtime.sh" --all
   fi
@@ -154,6 +158,10 @@ elif [[ "${ABI_MODE}" == "arm64" ]]; then
   log "本机单架构构建 ${BUILD_MODE} APK (arm64-v8a)"
   flutter build apk --"${BUILD_MODE}" --split-per-abi --target-platform android-arm64
   ARTIFACTS+=("${APK_DIR}/app-arm64-v8a-${BUILD_MODE}.apk")
+elif [[ "${ABI_MODE}" == "x86_64" ]]; then
+  log "本机模拟器单架构构建 ${BUILD_MODE} APK (x86_64)"
+  flutter build apk --"${BUILD_MODE}" --split-per-abi --target-platform android-x64
+  ARTIFACTS+=("${APK_DIR}/app-x86_64-${BUILD_MODE}.apk")
 else
   log "通用单包构建 ${BUILD_MODE} APK"
   flutter build apk --"${BUILD_MODE}"

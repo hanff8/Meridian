@@ -329,15 +329,27 @@ class SubStoreService {
     }
     _startedAt = DateTime.now();
     _startAndroidLogPolling();
-    // 首次启动需要解压前端静态文件并初始化 V8，预留 35 秒健康检查窗口。
-    final ok = await _waitHealthy(const Duration(seconds: 35));
+    // 首次启动需要解压前端静态文件并初始化 V8，预留 35 秒健康检查窗口；
+    // 若后端进程异常提前退出则立即中止等待。
+    final ok = await _waitHealthy(
+      const Duration(seconds: 35),
+      abortCheck: () async {
+        await refreshAndroidLogs();
+        return _logBuffer.any(
+          (l) =>
+              l.contains('[meridian] Node.js 进程退出') ||
+              l.contains('[err] Sub-Store 启动异常'),
+        );
+      },
+    );
     await refreshAndroidLogs();
     if (ok) {
       _setStatus(SubStoreStatus.running);
       _log('Sub-Store 已就绪: $baseUrl');
     } else {
+      _stopAndroidLogPolling();
       _setStatus(SubStoreStatus.unhealthy);
-      _lastError = 'Sub-Store 启动后健康检查超时（请查看运行日志）';
+      _lastError = 'Sub-Store 启动失败或健康检查超时（请查看运行日志）';
       _log(_lastError);
     }
   }
@@ -423,10 +435,14 @@ class SubStoreService {
     }
   }
 
-  Future<bool> _waitHealthy(Duration timeout) async {
+  Future<bool> _waitHealthy(
+    Duration timeout, {
+    Future<bool> Function()? abortCheck,
+  }) async {
     final deadline = DateTime.now().add(timeout);
     while (DateTime.now().isBefore(deadline)) {
       if (await ping()) return true;
+      if (abortCheck != null && await abortCheck()) return false;
       await Future<void>.delayed(const Duration(milliseconds: 400));
     }
     return false;

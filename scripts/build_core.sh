@@ -99,6 +99,9 @@ case "${TARGET}" in
       arm64|--arm64|arm64-v8a)
         GOMOBILE_TARGET="android/arm64"
         ;;
+      x86_64|--x86_64|amd64)
+        GOMOBILE_TARGET="android/amd64"
+        ;;
       all|--all|"")
         GOMOBILE_TARGET="android/arm64,android/arm,android/amd64"
         ;;

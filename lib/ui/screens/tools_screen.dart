@@ -127,7 +127,7 @@ class ToolsScreen extends StatelessWidget {
               _ToolTile(
                 icon: Icons.storefront_outlined,
                 title: 'Sub-Store',
-                subtitle: '连接远端 / 局域网 Sub-Store 并一键导入订阅',
+                subtitle: '内置完整 Sub-Store 后端与订阅管理',
                 onTap: () => _open(context, MeridianTab.substore),
               ),
             ],
