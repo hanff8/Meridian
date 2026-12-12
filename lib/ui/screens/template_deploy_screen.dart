@@ -19,6 +19,7 @@ import '../../core/storage/storage_service.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/meridian_dialog.dart';
 import '../widgets/route_config_editor.dart';
 import 'template_deploy/openwrt_deploy_tab.dart';
 import 'template_deploy/template_deploy_chrome.dart';
@@ -813,22 +814,12 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
         .where((preset) => preset.id == id)
         .toList(growable: false);
     if (matches.isEmpty) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('删除预设「${matches.first.name}」？'),
-        content: const Text('只删除本机保存的设备信息，不影响路由器。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await showMeridianConfirmDialog(
+      context,
+      title: '删除预设「${matches.first.name}」？',
+      message: '只删除本机保存的设备信息，不影响路由器。',
+      confirmLabel: '删除',
+      destructive: true,
     );
     if (confirmed != true) return;
     final nextPresets = _presets
@@ -903,25 +894,11 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     bool confirm = false,
   }) async {
     if (confirm) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text('确认$label？'),
-          content: const Text('这将影响 OpenWrt 设备上的 sing-box 服务状态。'),
-          actions: [
-            TemplateDeployActionButton(
-              label: '取消',
-              icon: Icons.close_outlined,
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-            ),
-            TemplateDeployActionButton(
-              label: '确认',
-              icon: Icons.check_outlined,
-              filled: true,
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-            ),
-          ],
-        ),
+      final confirmed = await showMeridianConfirmDialog(
+        context,
+        title: '确认$label？',
+        message: '这将影响 OpenWrt 设备上的 sing-box 服务状态。',
+        confirmLabel: '确认',
       );
       if (confirmed != true) return;
     }

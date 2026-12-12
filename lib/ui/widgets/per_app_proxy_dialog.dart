@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
+import 'meridian_dialog.dart';
 
 /// 已安装应用信息。
 ///
@@ -182,21 +183,14 @@ class _PerAppProxyDialogState extends State<PerAppProxyDialog> {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final filtered = _filtered;
-    final width = (MediaQuery.of(context).size.width - 64).clamp(280.0, 560.0);
-    final height = MediaQuery.of(context).size.height * 0.72;
+    final height = (MediaQuery.sizeOf(context).height * 0.62).clamp(240.0, 560.0);
 
-    return AlertDialog(
-      title: Text(
-        '选择分应用代理应用',
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: mc.inkPrimary,
-        ),
-      ),
-      contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    return MeridianDialog(
+      title: '选择分应用代理应用',
+      icon: Icons.apps_rounded,
+      maxWidth: 560,
+      scrollable: false,
       content: SizedBox(
-        width: width,
         height: height,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

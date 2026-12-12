@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meridian/core/config/dynamic_rule_parser.dart';
 import 'package:meridian/core/engine/ffi_engine.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/dns_route_options.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/models/telemetry_snapshot.dart';
 import 'package:meridian/core/storage/storage_service.dart';
@@ -15,6 +16,8 @@ import 'package:meridian/ui/screens/connections_screen.dart';
 import 'package:meridian/ui/screens/routing_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 import 'package:meridian/ui/widgets/dynamic_rule_dialog.dart';
+import 'package:meridian/ui/widgets/meridian_dialog.dart';
+import 'package:meridian/ui/widgets/rule_set_picker.dart';
 
 /// 动态规则的状态层 + UI 入口测试。
 ///
@@ -209,7 +212,8 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      expect(find.text('动态添加分流规则'), findsOneWidget);
+      expect(find.byType(MeridianDialog), findsOneWidget);
+      expect(find.text('新增路由规则'), findsOneWidget);
       expect(find.text('DOMAIN-SUFFIX · openai.com'), findsOneWidget);
       expect(find.text('DOMAIN · api.chat.openai.com'), findsOneWidget);
       expect(find.text('PROCESS-NAME · chrome.exe'), findsOneWidget);
@@ -287,12 +291,84 @@ void main() {
       await tester.tap(find.text('添加规则'));
       await tester.pumpAndSettle();
 
-      expect(find.text('动态添加分流规则'), findsNothing);
+      expect(find.byType(MeridianDialog), findsNothing);
       expect(controller.settings.routeRules.length, before + 1);
       expect(
         controller.settings.routeRules.first.domainSuffixes,
         ['openai.com'],
       );
+    });
+
+    testWidgets('选择 RULE-SET 类型时基于当前已有规则集展示下拉框', (tester) async {
+      FfiSingBoxEngine.debugSimulateMissingLibrary = true;
+      addTearDown(() => FfiSingBoxEngine.debugSimulateMissingLibrary = false);
+      final controller = AppController(storage: _NoIoStorage());
+      addTearDown(controller.dispose);
+      await controller.updateSettings(
+        controller.settings.copyWith(
+          routeRuleSets: const [
+            RouteRuleSetEntry(
+              id: 'rs-1',
+              tag: 'geosite-openai',
+              type: RouteRuleSetType.remote,
+              format: RouteRuleSetFormat.binary,
+              url: 'https://example.com/geosite-openai.srs',
+            ),
+            RouteRuleSetEntry(
+              id: 'rs-2',
+              tag: 'geosite-cn',
+              type: RouteRuleSetType.remote,
+              format: RouteRuleSetFormat.binary,
+              url: 'https://example.com/geosite-cn.srs',
+            ),
+          ],
+        ),
+        reloadCore: false,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MeridianTheme.build(dark: false),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () =>
+                    showAddRouteRuleDialog(context, controller: controller),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      // 切换规则类型为 RULE-SET（菜单项较多，需滚动可见再点击）。
+      await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('RULE-SET'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('RULE-SET').last);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SingleRuleSetDropdown), findsOneWidget);
+      expect(find.text('RULE-SET,geosite-openai,PROXY'), findsOneWidget);
+
+      // 通过下拉框切换到第二个已有规则集并提交。
+      await tester.tap(find.byType(SingleRuleSetDropdown));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('geosite-cn').last);
+      await tester.pumpAndSettle();
+      expect(find.text('RULE-SET,geosite-cn,PROXY'), findsOneWidget);
+
+      await tester.tap(find.text('添加规则'));
+      await tester.pumpAndSettle();
+      expect(controller.settings.routeRules.first.ruleSets, ['geosite-cn']);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -345,7 +421,8 @@ void main() {
       await tester.tap(find.byTooltip('快速添加分流规则'));
       await tester.pumpAndSettle();
 
-      expect(find.text('动态添加分流规则'), findsOneWidget);
+      expect(find.byType(MeridianDialog), findsOneWidget);
+      expect(find.text('新增路由规则'), findsOneWidget);
       expect(find.text('DOMAIN-SUFFIX · openai.com'), findsOneWidget);
       expect(find.text('添加后断开当前连接以立即生效'), findsOneWidget);
     });
@@ -358,7 +435,7 @@ void main() {
   });
 
   group('路由与 DNS 页入口', () {
-    testWidgets('路由规则页提供动态规则按钮', (tester) async {
+    testWidgets('路由规则页统一为单个「新增路由规则」按钮，无重复动态规则入口', (tester) async {
       final controller = _newController();
       addTearDown(controller.dispose);
 
@@ -379,17 +456,26 @@ void main() {
       await tester.tap(find.text('路由规则').first);
       await tester.pumpAndSettle();
 
-      expect(find.text('动态规则 (Loon/Surge)'), findsOneWidget);
+      expect(find.text('动态规则 (Loon/Surge)'), findsNothing);
+      expect(find.text('新增路由规则'), findsOneWidget);
       final button = tester.widget<ButtonStyleButton>(
         find.ancestor(
-          of: find.text('动态规则 (Loon/Surge)'),
+          of: find.text('新增路由规则'),
           matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
         ),
       );
       expect(button.onPressed, isNotNull);
+
+      // 点击后打开统一对话框，支持快速规则 / Loon·Surge 语法 / 高级规则三模式切换。
+      await tester.tap(find.text('新增路由规则'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MeridianDialog), findsOneWidget);
+      expect(find.text('快速规则'), findsOneWidget);
+      expect(find.text('Loon / Surge 语法'), findsOneWidget);
+      expect(find.text('高级规则 (sing-box)'), findsOneWidget);
     });
 
-    testWidgets('混合模式下动态规则按钮仍可用', (tester) async {
+    testWidgets('混合模式下统一「新增路由规则」仍可用且自动置顶', (tester) async {
       tester.view.physicalSize = const Size(1200, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(() {
@@ -410,11 +496,11 @@ void main() {
       expect(find.textContaining('当前以配置文件为准'), findsOneWidget);
       final button = tester.widget<ButtonStyleButton>(
         find.ancestor(
-          of: find.text('动态规则 (Loon/Surge)'),
+          of: find.text('新增路由规则'),
           matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
         ),
       );
-      expect(button.onPressed, isNotNull, reason: '混合模式也允许动态规则');
+      expect(button.onPressed, isNotNull, reason: '混合模式也允许新增置顶路由规则');
     });
   });
 }

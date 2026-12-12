@@ -10,6 +10,7 @@ import '../../core/substore/substore_service.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/meridian_dialog.dart';
 import '../widgets/port_conflict_dialog.dart';
 
 /// Sub-Store 内嵌控制台界面。
@@ -308,97 +309,95 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final mc = ctx.mc;
-          return AlertDialog(
-            title: const Text(
-              '导入当前订阅链接到 Meridian',
-              style: TextStyle(fontSize: 16),
-            ),
-            content: SizedBox(
-              width: 460,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    '把 Sub-Store 生成的订阅输出链接粘贴到这里，导入后会出现在'
-                    '「订阅与配置」，并立即成为活动配置。',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.5,
-                      color: mc.inkSecondary,
-                    ),
+          return MeridianDialog(
+            title: '导入当前订阅链接到 Meridian',
+            icon: Icons.playlist_add_rounded,
+            maxWidth: 480,
+            showCloseButton: !submitting,
+            onClose: submitting ? null : () => Navigator.of(ctx).pop(),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '把 Sub-Store 生成的订阅输出链接粘贴到这里，导入后会出现在'
+                  '「订阅与配置」，并立即成为活动配置。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: mc.inkSecondary,
                   ),
-                  if (clipboardUrl != null) ...[
-                    const SizedBox(height: 10),
-                    MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: GestureDetector(
-                        onTap: () {
-                          urlCtrl.text = clipboardUrl!;
-                          setModalState(() {});
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 9,
+                ),
+                if (clipboardUrl != null) ...[
+                  const SizedBox(height: 10),
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: () {
+                        urlCtrl.text = clipboardUrl!;
+                        setModalState(() {});
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: mc.accentSoft,
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(
+                            color: mc.accent.withValues(alpha: 0.35),
                           ),
-                          decoration: BoxDecoration(
-                            color: mc.accentSoft,
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(
-                              color: mc.accent.withValues(alpha: 0.35),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.content_paste_go_rounded,
+                              size: 17,
+                              color: mc.accent,
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.content_paste_go_rounded,
-                                size: 17,
-                                color: mc.accent,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  '使用剪贴板中的订阅链接',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: mc.accent,
-                                  ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '使用剪贴板中的订阅链接',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: mc.accent,
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '配置名称 (可选)',
-                      hintText: '例如：Sub-Store 自动合并',
-                    ),
                   ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: urlCtrl,
-                    autofocus: clipboardUrl == null,
-                    decoration: const InputDecoration(
-                      labelText: 'Sub-Store 订阅链接',
-                      hintText: 'http://127.0.0.1:3001/download/...',
-                    ),
-                  ),
-                  if (errText != null) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      errText!,
-                      style: TextStyle(fontSize: 12, color: mc.danger),
-                    ),
-                  ],
                 ],
-              ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '配置名称 (可选)',
+                    hintText: '例如：Sub-Store 自动合并',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: urlCtrl,
+                  autofocus: clipboardUrl == null,
+                  decoration: const InputDecoration(
+                    labelText: 'Sub-Store 订阅链接',
+                    hintText: 'http://127.0.0.1:3001/download/...',
+                  ),
+                ),
+                if (errText != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    errText!,
+                    style: TextStyle(fontSize: 12, color: mc.danger),
+                  ),
+                ],
+              ],
             ),
             actions: [
               TextButton(
@@ -1819,81 +1818,74 @@ class _SubStoreSettingsDialogState extends State<_SubStoreSettingsDialog> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return AlertDialog(
-      backgroundColor: mc.surfaceElevated,
-      title: const Text('Sub-Store 设置'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '若启动时提示「找不到 Node 运行时」，可在此指定本机的 Node 可执行文件路径；留空则自动在包内 substore 目录与系统 PATH 中探测。',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.5,
-                  color: mc.inkSecondary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _nodeCtrl,
-                style: MeridianTheme.mono(size: 12.5),
-                decoration: const InputDecoration(
-                  labelText: 'Node 可执行文件路径',
-                  hintText: '例如 C:/Program Files/nodejs/node.exe',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _portCtrl,
-                keyboardType: TextInputType.number,
-                style: MeridianTheme.mono(size: 12.5),
-                decoration: const InputDecoration(
-                  labelText: '服务端口',
-                  hintText: '3001',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _dataCtrl,
-                style: MeridianTheme.mono(size: 12.5),
-                decoration: const InputDecoration(
-                  labelText: '数据目录（留空使用默认）',
-                  hintText: '例如 D:/Meridian/substore-data',
-                ),
-              ),
-              const SizedBox(height: 12),
-              _SettingToggleRow(
-                title: '开机自动启动',
-                subtitle: '启动 Meridian 时自动拉起 Sub-Store 服务',
-                value: _autoStart,
-                onChanged: (v) => setState(() => _autoStart = v),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _error!,
-                  style: TextStyle(fontSize: 11.5, color: mc.danger),
-                ),
-              ],
-            ],
+    return MeridianDialog(
+      title: 'Sub-Store 设置',
+      icon: Icons.tune_rounded,
+      maxWidth: 480,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '若启动时提示「找不到 Node 运行时」，可在此指定本机的 Node 可执行文件路径；留空则自动在包内 substore 目录与系统 PATH 中探测。',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.5,
+              color: mc.inkSecondary,
+            ),
           ),
-        ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _nodeCtrl,
+            style: MeridianTheme.mono(size: 12.5),
+            decoration: const InputDecoration(
+              labelText: 'Node 可执行文件路径',
+              hintText: '例如 C:/Program Files/nodejs/node.exe',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _portCtrl,
+            keyboardType: TextInputType.number,
+            style: MeridianTheme.mono(size: 12.5),
+            decoration: const InputDecoration(
+              labelText: '服务端口',
+              hintText: '3001',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _dataCtrl,
+            style: MeridianTheme.mono(size: 12.5),
+            decoration: const InputDecoration(
+              labelText: '数据目录（留空使用默认）',
+              hintText: '例如 D:/Meridian/substore-data',
+            ),
+          ),
+          const SizedBox(height: 12),
+          _SettingToggleRow(
+            title: '开机自动启动',
+            subtitle: '启动 Meridian 时自动拉起 Sub-Store 服务',
+            value: _autoStart,
+            onChanged: (v) => setState(() => _autoStart = v),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              style: TextStyle(fontSize: 11.5, color: mc.danger),
+            ),
+          ],
+        ],
       ),
       actions: [
-        _ToolButton(
-          label: '取消',
-          icon: Icons.close_outlined,
+        TextButton(
           onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
         ),
-        _ToolButton(
-          label: '保存并应用',
-          icon: Icons.check_outlined,
-          filled: true,
+        FilledButton(
           onPressed: _submit,
+          child: const Text('保存并应用'),
         ),
       ],
     );

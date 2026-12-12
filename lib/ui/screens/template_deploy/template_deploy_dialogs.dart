@@ -11,6 +11,7 @@ import '../../../core/models/profile_entry.dart';
 import '../../../core/models/template_variable.dart';
 import '../../theme/meridian_theme.dart';
 import '../../widgets/json_code_viewer.dart';
+import '../../widgets/meridian_dialog.dart';
 import 'template_deploy_chrome.dart';
 
 /// 「保存为本地配置文件」弹窗的返回值。
@@ -33,33 +34,29 @@ Future<String?> showImportTemplateDialog(BuildContext context) async {
   final input = TextEditingController();
   final payload = await showDialog<String>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('导入模板 JSON'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: TextField(
-          controller: input,
-          minLines: 8,
-          maxLines: 12,
-          style: MeridianTheme.mono(size: 12),
-          decoration: const InputDecoration(
-            labelText: '模板 JSON',
-            hintText: '粘贴模板对象或 sing-box 配置 JSON',
-            alignLabelWithHint: true,
-          ),
+    builder: (dialogContext) => MeridianDialog(
+      title: '导入模板 JSON',
+      icon: Icons.code_rounded,
+      maxWidth: 560,
+      content: TextField(
+        controller: input,
+        minLines: 8,
+        maxLines: 12,
+        style: MeridianTheme.mono(size: 12),
+        decoration: const InputDecoration(
+          labelText: '模板 JSON',
+          hintText: '粘贴模板对象或 sing-box 配置 JSON',
+          alignLabelWithHint: true,
         ),
       ),
       actions: [
-        TemplateDeployActionButton(
-          label: '取消',
-          icon: Icons.close_outlined,
+        TextButton(
           onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('取消'),
         ),
-        TemplateDeployActionButton(
-          label: '保存',
-          icon: Icons.check_outlined,
-          filled: true,
+        FilledButton(
           onPressed: () => Navigator.of(dialogContext).pop(input.text),
+          child: const Text('保存'),
         ),
       ],
     ),
@@ -72,35 +69,31 @@ Future<String?> showImportTemplateUrlDialog(BuildContext context) async {
   final input = TextEditingController();
   final url = await showDialog<String>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('从 URL 导入模板'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: TextField(
-          controller: input,
-          autofocus: true,
-          style: MeridianTheme.mono(size: 12),
-          decoration: const InputDecoration(
-            labelText: '模板 URL',
-            hintText: 'https://example.com/template.json',
-            alignLabelWithHint: true,
-          ),
+    builder: (dialogContext) => MeridianDialog(
+      title: '从 URL 导入模板',
+      icon: Icons.cloud_download_outlined,
+      maxWidth: 480,
+      content: TextField(
+        controller: input,
+        autofocus: true,
+        style: MeridianTheme.mono(size: 12),
+        decoration: const InputDecoration(
+          labelText: '模板 URL',
+          hintText: 'https://example.com/template.json',
+          alignLabelWithHint: true,
         ),
       ),
       actions: [
-        TemplateDeployActionButton(
-          label: '取消',
-          icon: Icons.close_outlined,
+        TextButton(
           onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('取消'),
         ),
-        TemplateDeployActionButton(
-          label: '拉取',
-          icon: Icons.cloud_download_outlined,
-          filled: true,
+        FilledButton(
           onPressed: () {
             final text = input.text.trim();
             Navigator.of(dialogContext).pop(text.isEmpty ? null : text);
           },
+          child: const Text('拉取'),
         ),
       ],
     ),
@@ -125,104 +118,98 @@ Future<TemplateVariable?> showAddVariableDialog(
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setDialogState) {
         final mc = dialogContext.mc;
-        return AlertDialog(
-          backgroundColor: mc.surface,
-          title: const Text('新增占位符变量', style: TextStyle(fontSize: 16)),
-          content: SizedBox(
-            width: 430,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: keyController,
-                  autofocus: true,
-                  style: MeridianTheme.mono(size: 13),
-                  decoration: const InputDecoration(
-                    labelText: '变量名',
-                    hintText: '例如 custom_dns（不含花括号）',
-                  ),
+        return MeridianDialog(
+          title: '新增占位符变量',
+          icon: Icons.data_array_rounded,
+          maxWidth: 460,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: keyController,
+                autofocus: true,
+                style: MeridianTheme.mono(size: 13),
+                decoration: const InputDecoration(
+                  labelText: '变量名',
+                  hintText: '例如 custom_dns（不含花括号）',
                 ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    TemplateDeployActionButton(
-                      label: '订阅节点',
-                      icon: Icons.hub_outlined,
-                      filled: kind == TemplateVariableKind.nodeGroup,
-                      onPressed: () => setDialogState(
-                        () => kind = TemplateVariableKind.nodeGroup,
-                      ),
-                    ),
-                    TemplateDeployActionButton(
-                      label: '文本值',
-                      icon: Icons.text_fields_outlined,
-                      filled: kind == TemplateVariableKind.text,
-                      onPressed: () => setDialogState(
-                        () => kind = TemplateVariableKind.text,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (kind == TemplateVariableKind.nodeGroup)
-                  DropdownButtonFormField<String>(
-                    initialValue: profileId,
-                    decoration: const InputDecoration(labelText: '关联订阅'),
-                    items: [
-                      const DropdownMenuItem<String>(
-                        value: TemplateVariable.activeProfileToken,
-                        child: Text('当前活动订阅'),
-                      ),
-                      const DropdownMenuItem<String>(
-                        value: TemplateVariable.allProfilesToken,
-                        child: Text('合并全部订阅'),
-                      ),
-                      for (final profile in profiles)
-                        DropdownMenuItem<String>(
-                          value: profile.id,
-                          child: Text(
-                            profile.name,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) => setDialogState(
-                      () => profileId =
-                          value ?? TemplateVariable.activeProfileToken,
-                    ),
-                  )
-                else
-                  TextField(
-                    controller: textController,
-                    style: MeridianTheme.mono(size: 13),
-                    decoration: const InputDecoration(
-                      labelText: '替换文本',
-                      hintText: '例如 https://1.1.1.1/dns-query',
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TemplateDeployActionButton(
+                    label: '订阅节点',
+                    icon: Icons.hub_outlined,
+                    filled: kind == TemplateVariableKind.nodeGroup,
+                    onPressed: () => setDialogState(
+                      () => kind = TemplateVariableKind.nodeGroup,
                     ),
                   ),
-                if (error != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    error!,
-                    style: TextStyle(fontSize: 11.5, color: mc.danger),
+                  TemplateDeployActionButton(
+                    label: '文本值',
+                    icon: Icons.text_fields_outlined,
+                    filled: kind == TemplateVariableKind.text,
+                    onPressed: () => setDialogState(
+                      () => kind = TemplateVariableKind.text,
+                    ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              if (kind == TemplateVariableKind.nodeGroup)
+                DropdownButtonFormField<String>(
+                  initialValue: profileId,
+                  decoration: const InputDecoration(labelText: '关联订阅'),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: TemplateVariable.activeProfileToken,
+                      child: Text('当前活动订阅'),
+                    ),
+                    const DropdownMenuItem<String>(
+                      value: TemplateVariable.allProfilesToken,
+                      child: Text('合并全部订阅'),
+                    ),
+                    for (final profile in profiles)
+                      DropdownMenuItem<String>(
+                        value: profile.id,
+                        child: Text(
+                          profile.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) => setDialogState(
+                    () => profileId =
+                        value ?? TemplateVariable.activeProfileToken,
+                  ),
+                )
+              else
+                TextField(
+                  controller: textController,
+                  style: MeridianTheme.mono(size: 13),
+                  decoration: const InputDecoration(
+                    labelText: '替换文本',
+                    hintText: '例如 https://1.1.1.1/dns-query',
+                  ),
+                ),
+              if (error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  error!,
+                  style: TextStyle(fontSize: 11.5, color: mc.danger),
+                ),
               ],
-            ),
+            ],
           ),
           actions: [
-            TemplateDeployActionButton(
-              label: '取消',
-              icon: Icons.close_outlined,
+            TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
             ),
-            TemplateDeployActionButton(
-              label: '添加',
-              icon: Icons.check_outlined,
-              filled: true,
+            FilledButton(
               onPressed: () {
                 final key = TemplateVariable.normalizeKey(keyController.text);
                 final validation = TemplateVariable.validateKey(
@@ -242,6 +229,7 @@ Future<TemplateVariable?> showAddVariableDialog(
                   ),
                 );
               },
+              child: const Text('添加'),
             ),
           ],
         );
@@ -322,83 +310,72 @@ class _TemplatePreviewDialog extends StatelessWidget {
     final copyText = formatted.text;
     final byteLength = utf8.encode(copyText).length;
 
-    return AlertDialog(
-      backgroundColor: mc.surface,
-      title: Text(
-        '模板预览 · ${template.name}',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w700,
-          color: mc.inkPrimary,
-        ),
-      ),
-      content: SizedBox(
-        width: 720,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _PreviewMetaRow(
-              label: '名称',
-              value: template.name,
-              style: metaStyle,
-            ),
-            _PreviewMetaRow(
-              label: '来源',
-              value: template.isBuiltIn ? '内置模板' : '自定义模板',
-              style: metaStyle,
-            ),
-            _PreviewMetaRow(
-              label: '描述',
-              value: template.description.isEmpty
-                  ? '（无描述）'
-                  : template.description,
-              style: metaStyle,
-            ),
-            _PreviewMetaRow(
-              label: '字节数',
-              value: '$byteLength 字节',
-              style: metaStyle,
+    return MeridianDialog(
+      title: '模板预览 · ${template.name}',
+      icon: Icons.description_outlined,
+      maxWidth: 720,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _PreviewMetaRow(
+            label: '名称',
+            value: template.name,
+            style: metaStyle,
+          ),
+          _PreviewMetaRow(
+            label: '来源',
+            value: template.isBuiltIn ? '内置模板' : '自定义模板',
+            style: metaStyle,
+          ),
+          _PreviewMetaRow(
+            label: '描述',
+            value: template.description.isEmpty
+                ? '（无描述）'
+                : template.description,
+            style: metaStyle,
+          ),
+          _PreviewMetaRow(
+            label: '字节数',
+            value: '$byteLength 字节',
+            style: metaStyle,
+          ),
+          const SizedBox(height: 12),
+          if (_isDynamic) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: mc.accentSoft,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: mc.border),
+              ),
+              child: Text(
+                '分组增强模板按当前订阅动态生成地区组与应用组。'
+                '下方为模板骨架：地区组用 {all} 占位并按 filter 关键字过滤，'
+                '生成时才会展开为真实节点。',
+                style: TextStyle(fontSize: 11.5, color: mc.inkPrimary),
+              ),
             ),
             const SizedBox(height: 12),
-            if (_isDynamic) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: mc.accentSoft,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: mc.border),
-                ),
-                child: Text(
-                  '分组增强模板按当前订阅动态生成地区组与应用组。'
-                  '下方为模板骨架：地区组用 {all} 占位并按 filter 关键字过滤，'
-                  '生成时才会展开为真实节点。',
-                  style: TextStyle(fontSize: 11.5, color: mc.inkPrimary),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            JsonCodeViewer(
-              json: copyText,
-              maxHeight: 340,
-              showCopy: true,
-              isPreformatted: formatted.isValidJson,
-            ),
           ],
-        ),
+          JsonCodeViewer(
+            json: copyText,
+            maxHeight: 340,
+            showCopy: true,
+            isPreformatted: formatted.isValidJson,
+          ),
+        ],
       ),
       actions: [
-        TemplateDeployActionButton(
-          label: '复制模板 JSON',
-          icon: Icons.copy_all_outlined,
+        OutlinedButton.icon(
           onPressed: copyText.isEmpty ? null : () => _copy(context, copyText),
+          icon: const Icon(Icons.copy_all_outlined, size: 15),
+          label: const Text('复制模板 JSON'),
         ),
-        TemplateDeployActionButton(
-          label: '关闭',
-          icon: Icons.close_outlined,
-          filled: true,
+        FilledButton(
           onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
         ),
       ],
     );
@@ -449,48 +426,37 @@ class _DeployPreviewDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final metaStyle = TextStyle(fontSize: 11.5, color: mc.inkSecondary);
-    return AlertDialog(
-      backgroundColor: mc.surface,
-      title: Text(
-        '预览待推送配置',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w700,
-          color: mc.inkPrimary,
-        ),
-      ),
-      content: SizedBox(
-        width: 680,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _PreviewMetaRow(label: '目标', value: target, style: metaStyle),
-            _PreviewMetaRow(
-              label: '远端路径',
-              value: remoteConfigPath,
-              style: metaStyle,
-            ),
-            _PreviewMetaRow(label: '服务名', value: serviceName, style: metaStyle),
-            _PreviewMetaRow(
-              label: '字节数',
-              value: '$byteLength 字节',
-              style: metaStyle,
-            ),
-            const SizedBox(height: 12),
-            JsonCodeViewer(
-              json: configText,
-              maxHeight: 380,
-              showCopy: true,
-              isPreformatted: isPreformatted,
-            ),
-          ],
-        ),
+    return MeridianDialog(
+      title: '预览待推送配置',
+      icon: Icons.preview_rounded,
+      maxWidth: 700,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _PreviewMetaRow(label: '目标', value: target, style: metaStyle),
+          _PreviewMetaRow(
+            label: '远端路径',
+            value: remoteConfigPath,
+            style: metaStyle,
+          ),
+          _PreviewMetaRow(label: '服务名', value: serviceName, style: metaStyle),
+          _PreviewMetaRow(
+            label: '字节数',
+            value: '$byteLength 字节',
+            style: metaStyle,
+          ),
+          const SizedBox(height: 12),
+          JsonCodeViewer(
+            json: configText,
+            maxHeight: 380,
+            showCopy: true,
+            isPreformatted: isPreformatted,
+          ),
+        ],
       ),
       actions: [
-        TemplateDeployActionButton(
-          label: '复制',
-          icon: Icons.copy_all_outlined,
+        OutlinedButton.icon(
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: configText));
             if (!context.mounted) return;
@@ -498,12 +464,12 @@ class _DeployPreviewDialog extends StatelessWidget {
               context,
             ).showSnackBar(const SnackBar(content: Text('配置已复制到剪贴板')));
           },
+          icon: const Icon(Icons.copy_all_outlined, size: 15),
+          label: const Text('复制'),
         ),
-        TemplateDeployActionButton(
-          label: '关闭',
-          icon: Icons.close_outlined,
-          filled: true,
+        FilledButton(
           onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
         ),
       ],
     );
@@ -520,34 +486,33 @@ Future<SaveProfileRequest?> showSaveLocalProfileDialog(
   final result = await showDialog<SaveProfileRequest>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
-      builder: (dialogContext, setDialogState) => AlertDialog(
-        title: const Text('保存为本地配置文件'),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: '配置名称'),
+      builder: (dialogContext, setDialogState) => MeridianDialog(
+        title: '保存为本地配置文件',
+        icon: Icons.save_outlined,
+        maxWidth: 420,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: '配置名称'),
+            ),
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: activate,
+              title: const Text(
+                '保存后立即设为当前激活配置',
+                style: TextStyle(fontSize: 12.5),
               ),
-              const SizedBox(height: 8),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: activate,
-                title: const Text(
-                  '保存后立即设为当前激活配置',
-                  style: TextStyle(fontSize: 12.5),
-                ),
-                onChanged: (value) =>
-                    setDialogState(() => activate = value ?? true),
-              ),
-            ],
-          ),
+              onChanged: (value) =>
+                  setDialogState(() => activate = value ?? true),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -581,15 +546,14 @@ Future<String?> showSavePresetDialog(
   final nameCtrl = TextEditingController(text: initialName);
   final name = await showDialog<String>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('保存为设备预设'),
-      content: SizedBox(
-        width: 360,
-        child: TextField(
-          controller: nameCtrl,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: '预设名称'),
-        ),
+    builder: (dialogContext) => MeridianDialog(
+      title: '保存为设备预设',
+      icon: Icons.router_outlined,
+      maxWidth: 400,
+      content: TextField(
+        controller: nameCtrl,
+        autofocus: true,
+        decoration: const InputDecoration(labelText: '预设名称'),
       ),
       actions: [
         TextButton(

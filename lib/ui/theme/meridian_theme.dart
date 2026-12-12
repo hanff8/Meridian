@@ -453,8 +453,20 @@ class MeridianTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: palette.surfaceElevated,
         surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        titleTextStyle: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: palette.inkPrimary,
+        ),
+        contentTextStyle: TextStyle(
+          fontSize: 13,
+          height: 1.5,
+          color: palette.inkSecondary,
+        ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: palette.border),
         ),
       ),

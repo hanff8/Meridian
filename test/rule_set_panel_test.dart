@@ -237,7 +237,7 @@ void main() {
     await tester.tap(find.text('新增规则集源'));
     await tester.pumpAndSettle();
     final dialogFields = find.descendant(
-      of: find.byType(AlertDialog),
+      of: find.byType(Dialog),
       matching: find.byType(TextField),
     );
     expect(dialogFields, findsNWidgets(2));

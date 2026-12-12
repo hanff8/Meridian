@@ -10,6 +10,7 @@ import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/meridian_dialog.dart';
 
 // 列宽 / 弹性比例 / 间距常量：表头与数据行通过 `_ConnectionColumnsRow` 共用，
 // 保证左右对齐轴像素级重合，且窄屏下维持最小表格宽度以支持横向滚动。
@@ -1517,99 +1518,88 @@ void _showConnectionDetailDialog(
   showDialog<void>(
     context: context,
     builder: (dialogContext) {
-      return AlertDialog(
-        backgroundColor: mc.surfaceElevated,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-        contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-        title: Text(
-          '连接详情',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: mc.inkPrimary,
-          ),
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      return MeridianDialog(
+        title: '连接详情',
+        icon: Icons.hub_outlined,
+        maxWidth: 460,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final field in fields)
+              _DetailField(
+                label: field.$1,
+                value: field.$2,
+                onCopy: () {
+                  Clipboard.setData(ClipboardData(text: field.$2));
+                  messenger
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text('已复制 ${field.$1}'),
+                        duration: const Duration(seconds: 1),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                },
+              ),
+            const SizedBox(height: 10),
+            Text(
+              '一键分流（写入全局路由规则）',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: mc.inkMuted,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                for (final field in fields)
-                  _DetailField(
-                    label: field.$1,
-                    value: field.$2,
-                    onCopy: () {
-                      Clipboard.setData(ClipboardData(text: field.$2));
-                      messenger
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          SnackBar(
-                            content: Text('已复制 ${field.$1}'),
-                            duration: const Duration(seconds: 1),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                    },
-                  ),
-                const SizedBox(height: 10),
-                Text(
-                  '一键分流（写入全局路由规则）',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: mc.inkMuted,
+                _QuickRuleButton(
+                  icon: Icons.link_rounded,
+                  label: '域名加入直连',
+                  onTap: () => _applyConnectionQuickRule(
+                    context,
+                    controller,
+                    type: 'DOMAIN-SUFFIX',
+                    value: destinationHost(item.destination),
+                    policy: 'DIRECT',
                   ),
                 ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _QuickRuleButton(
-                      icon: Icons.link_rounded,
-                      label: '域名加入直连',
-                      onTap: () => _applyConnectionQuickRule(
-                        context,
-                        controller,
-                        type: 'DOMAIN-SUFFIX',
-                        value: destinationHost(item.destination),
-                        policy: 'DIRECT',
-                      ),
-                    ),
-                    _QuickRuleButton(
-                      icon: Icons.alt_route_rounded,
-                      label: '域名加入代理',
-                      onTap: () => _applyConnectionQuickRule(
-                        context,
-                        controller,
-                        type: 'DOMAIN-SUFFIX',
-                        value: destinationHost(item.destination),
-                        policy: 'PROXY',
-                      ),
-                    ),
-                    if (item.processName.trim().isNotEmpty)
-                      _QuickRuleButton(
-                        icon: Icons.memory_rounded,
-                        label: '进程加入直连',
-                        onTap: () => _applyConnectionQuickRule(
-                          context,
-                          controller,
-                          type: 'PROCESS-NAME',
-                          value: item.processName.trim(),
-                          policy: 'DIRECT',
-                        ),
-                      ),
-                  ],
+                _QuickRuleButton(
+                  icon: Icons.alt_route_rounded,
+                  label: '域名加入代理',
+                  onTap: () => _applyConnectionQuickRule(
+                    context,
+                    controller,
+                    type: 'DOMAIN-SUFFIX',
+                    value: destinationHost(item.destination),
+                    policy: 'PROXY',
+                  ),
                 ),
+                if (item.processName.trim().isNotEmpty)
+                  _QuickRuleButton(
+                    icon: Icons.memory_rounded,
+                    label: '进程加入直连',
+                    onTap: () => _applyConnectionQuickRule(
+                      context,
+                      controller,
+                      type: 'PROCESS-NAME',
+                      value: item.processName.trim(),
+                      policy: 'DIRECT',
+                    ),
+                  ),
               ],
             ),
-          ),
+          ],
         ),
         actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
           FilledButton.icon(
             onPressed: () {
               // 先关详情再开规则对话框：两个对话框叠在一起会互相遮挡。
@@ -1640,21 +1630,7 @@ void _showConnectionDetailDialog(
               });
             },
             icon: const Icon(Icons.rule_folder_outlined, size: 16),
-            label: const Text(
-              '添加分流规则',
-              style: TextStyle(fontSize: 13),
-            ),
-            style: FilledButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              minimumSize: const Size(0, 34),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(
-              '关闭',
-              style: TextStyle(color: mc.accent, fontWeight: FontWeight.w600),
-            ),
+            label: const Text('添加分流规则'),
           ),
         ],
       );

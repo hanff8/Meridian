@@ -5,6 +5,7 @@ import '../../core/models/app_settings.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/meridian_dialog.dart';
 
 /// 核心下载页。
 ///
@@ -148,27 +149,14 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
 
   Future<void> _download(CoreRelease release) async {
     if (_downloading) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('下载 ${release.tag}'),
-        content: Text(
-          '将从 GitHub 下载 ${release.channel.label} 通道的核心，'
+    final confirmed = await showMeridianConfirmDialog(
+      context,
+      title: '下载 ${release.tag}',
+      icon: Icons.download_rounded,
+      message: '将从 GitHub 下载 ${release.channel.label} 通道的核心，'
           '覆盖当前托管目录下的核心文件。\n\n'
           '下载完成后需要重启隧道才会生效。',
-          style: const TextStyle(fontSize: 13, height: 1.6),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('开始下载'),
-          ),
-        ],
-      ),
+      confirmLabel: '开始下载',
     );
     if (confirmed != true) return;
 
@@ -214,26 +202,13 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
   }
 
   Future<void> _rollback() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('回滚到上一版本'),
-        content: const Text(
-          '将把托管目录里的备份核心恢复为正式二进制。\n\n'
+    final confirmed = await showMeridianConfirmDialog(
+      context,
+      title: '回滚到上一版本',
+      icon: Icons.restore_rounded,
+      message: '将把托管目录里的备份核心恢复为正式二进制。\n\n'
           '回滚完成后需要重启隧道才会生效。',
-          style: TextStyle(fontSize: 13, height: 1.6),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('回滚'),
-          ),
-        ],
-      ),
+      confirmLabel: '回滚',
     );
     if (confirmed != true) return;
     try {
@@ -462,9 +437,14 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
     if (path == null) return;
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('核心路径'),
-        content: SelectableText(path, style: const TextStyle(fontSize: 12.5)),
+      builder: (ctx) => MeridianDialog(
+        title: '核心路径',
+        icon: Icons.folder_open_rounded,
+        maxWidth: 460,
+        content: SelectableText(
+          path,
+          style: MeridianTheme.mono(size: 12.5, color: ctx.mc.inkPrimary),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -479,9 +459,14 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
     // 页面内不自带 URL 打开能力，交由外部浏览器处理（由 shell 层提供）。
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('发布页地址'),
-        content: SelectableText(url, style: const TextStyle(fontSize: 12.5)),
+      builder: (ctx) => MeridianDialog(
+        title: '发布页地址',
+        icon: Icons.link_rounded,
+        maxWidth: 460,
+        content: SelectableText(
+          url,
+          style: MeridianTheme.mono(size: 12.5, color: ctx.mc.inkPrimary),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),

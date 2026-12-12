@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/net/port_inspector.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_components.dart';
+import 'meridian_dialog.dart';
 
 /// 端口被占用时用户做出的处理选择。
 enum PortConflictChoice {
@@ -37,102 +38,60 @@ Future<PortConflictChoice> showPortConflictDialog(
           ? '${occupant.pid}'
           : '未能识别（可能需要管理员权限）';
 
-      return AlertDialog(
-        backgroundColor: mc.surfaceElevated,
-        titlePadding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
-        contentPadding: const EdgeInsets.fromLTRB(22, 6, 22, 16),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        title: Row(
+      return MeridianDialog(
+        title: '端口 ${occupant.port} 已被占用',
+        subtitle: '启动 $serviceName 前检测到端口冲突',
+        icon: Icons.warning_amber_rounded,
+        iconColor: mc.warning,
+        maxWidth: 460,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: mc.warningSoft,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: mc.warning.withValues(alpha: 0.3)),
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                Icons.warning_amber_rounded,
-                size: 19,
-                color: mc.warning,
+            Text(
+              occupant.canKill
+                  ? '当前端口正被其他进程监听。你可以选择终止该占用进程后自动启动，或取消并改用其他端口。'
+                  : (occupant.isCurrentProcess
+                      ? '该端口正被当前 Meridian 进程自身占用，请先停止对应服务或更换端口。'
+                      : '未能获取可终止的进程 PID，请手动关闭占用该端口的程序，或在设置中更换端口。'),
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: mc.inkSecondary,
               ),
             ),
-            const SizedBox(width: 11),
-            Expanded(
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: mc.surfaceRecessed,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: mc.borderSubtle),
+              ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    '端口 ${occupant.port} 已被占用',
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                      color: mc.inkPrimary,
-                    ),
+                  _DetailRow(
+                    label: '冲突地址',
+                    value: occupant.localAddress ??
+                        '127.0.0.1:${occupant.port}',
+                    mono: true,
                   ),
-                  Text(
-                    '启动 $serviceName 前检测到端口冲突',
-                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                  const SizedBox(height: 8),
+                  _DetailRow(
+                    label: '占用进程',
+                    value: procLabel,
+                    mono: occupant.processName != null,
+                  ),
+                  const SizedBox(height: 8),
+                  _DetailRow(
+                    label: '进程 PID',
+                    value: pidLabel,
+                    mono: occupant.pid != null,
                   ),
                 ],
               ),
             ),
           ],
-        ),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                occupant.canKill
-                    ? '当前端口正被其他进程监听。你可以选择终止该占用进程后自动启动，或取消并改用其他端口。'
-                    : (occupant.isCurrentProcess
-                        ? '该端口正被当前 Meridian 进程自身占用，请先停止对应服务或更换端口。'
-                        : '未能获取可终止的进程 PID，请手动关闭占用该端口的程序，或在设置中更换端口。'),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.5,
-                  color: mc.inkSecondary,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: mc.surfaceRecessed,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: mc.borderSubtle),
-                ),
-                child: Column(
-                  children: [
-                    _DetailRow(
-                      label: '冲突地址',
-                      value: occupant.localAddress ??
-                          '127.0.0.1:${occupant.port}',
-                      mono: true,
-                    ),
-                    const SizedBox(height: 8),
-                    _DetailRow(
-                      label: '占用进程',
-                      value: procLabel,
-                      mono: occupant.processName != null,
-                    ),
-                    const SizedBox(height: 8),
-                    _DetailRow(
-                      label: '进程 PID',
-                      value: pidLabel,
-                      mono: occupant.pid != null,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
         ),
         actions: [
           TextButton(

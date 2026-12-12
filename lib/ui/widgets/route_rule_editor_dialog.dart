@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/config/dns_route_builder.dart';
 import '../theme/meridian_theme.dart';
+import 'meridian_dialog.dart';
+import 'rule_set_picker.dart';
 
 /// 新增 / 编辑路由规则的对话框。
 ///
@@ -28,7 +30,7 @@ class RouteRuleEditorDialog extends StatefulWidget {
   final List<String> availableDnsServers;
   final List<String> availableInbounds;
 
-  /// 规则集候选：已配置的 `route.rule_set` tag + 官方 `.srs` 预设。
+  /// 规则集候选：当前已有的 `route.rule_set` tag。
   final List<String> availableRuleSets;
 
   @override
@@ -36,6 +38,69 @@ class RouteRuleEditorDialog extends StatefulWidget {
 }
 
 class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
+  final GlobalKey<RouteRuleFormBodyState> _formKey =
+      GlobalKey<RouteRuleFormBodyState>();
+
+  void _save() {
+    final result = _formKey.currentState?.buildRuleOrError();
+    if (result == null) return;
+    if (result.error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result.error!)),
+      );
+      return;
+    }
+    Navigator.of(context).pop(result.rule);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MeridianDialog(
+      title: widget.title,
+      icon: Icons.alt_route_rounded,
+      maxWidth: 580,
+      content: RouteRuleFormBody(
+        key: _formKey,
+        initial: widget.initial,
+        availableOutbounds: widget.availableOutbounds,
+        availableDnsServers: widget.availableDnsServers,
+        availableInbounds: widget.availableInbounds,
+        availableRuleSets: widget.availableRuleSets,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('保存')),
+      ],
+    );
+  }
+}
+
+/// 可复用的 sing-box 路由规则表单主体：同时供「编辑路由规则」弹窗与
+/// 统一「新增路由规则」弹窗的「高级规则」页签复用。
+class RouteRuleFormBody extends StatefulWidget {
+  const RouteRuleFormBody({
+    super.key,
+    required this.initial,
+    this.availableOutbounds = const ['proxy', 'direct'],
+    this.availableDnsServers = const ['dns-remote', 'dns-direct', 'dns-local'],
+    this.availableInbounds = const ['mixed-in', 'tun-in'],
+    this.availableRuleSets = const [],
+  });
+
+  final RouteRule initial;
+  final List<String> availableOutbounds;
+  final List<String> availableDnsServers;
+  final List<String> availableInbounds;
+  final List<String> availableRuleSets;
+
+  @override
+  State<RouteRuleFormBody> createState() => RouteRuleFormBodyState();
+}
+
+class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
   late final TextEditingController _outboundController =
       TextEditingController(text: widget.initial.outbound ?? '');
   late final TextEditingController _overrideAddressController =
@@ -133,19 +198,17 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
       !_tlsFragment &&
       !_tlsRecordFragment;
 
-  void _save() {
+  /// 校验当前表单并返回构建好的 [RouteRule]，失败时返回错误文案。
+  ({RouteRule? rule, String? error}) buildRuleOrError() {
     if (_action == RouteRuleAction.routeOptions && _routeOptionsEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('route-options 至少需要一项参数')),
-      );
-      return;
+      return (rule: null, error: 'route-options 至少需要一项参数');
     }
     final outbound = _outboundController.text.trim().isEmpty
         ? (widget.availableOutbounds.isNotEmpty
             ? widget.availableOutbounds.first
             : 'proxy')
         : _outboundController.text.trim();
-    Navigator.of(context).pop(_buildRule(outbound));
+    return (rule: _buildRule(outbound), error: null);
   }
 
   RouteRule _buildRule(String outbound) {
@@ -238,85 +301,60 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return AlertDialog(
-      title: Text(
-        widget.title,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: mc.inkPrimary,
-        ),
-      ),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 580,
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _sectionTitle(mc, '动作 action'),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final action in RouteRuleAction.values)
-                    ChoiceChip(
-                      label: Text(
-                        action.id,
-                        style: const TextStyle(fontSize: 12.5),
-                      ),
-                      selected: _action == action,
-                      onSelected: (_) => setState(() => _action = action),
-                    ),
-                ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle(mc, '动作 action'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final action in RouteRuleAction.values)
+              ChoiceChip(
+                label: Text(
+                  action.id,
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                selected: _action == action,
+                onSelected: (_) => setState(() => _action = action),
               ),
-              const SizedBox(height: 10),
-              _buildActionPanel(mc),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(child: _sectionTitle(mc, '匹配条件')),
-                  OutlinedButton.icon(
-                    onPressed: _showAddFieldDialog,
-                    icon: const Icon(Icons.add_rounded, size: 15),
-                    label: const Text(
-                      '添加匹配条件',
-                      style: TextStyle(fontSize: 12.5),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      minimumSize: const Size(0, 30),
-                    ),
-                  ),
-                ],
+          ],
+        ),
+        const SizedBox(height: 10),
+        _buildActionPanel(mc),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(child: _sectionTitle(mc, '匹配条件')),
+            OutlinedButton.icon(
+              onPressed: _showAddFieldDialog,
+              icon: const Icon(Icons.add_rounded, size: 15),
+              label: const Text(
+                '添加匹配条件',
+                style: TextStyle(fontSize: 12.5),
               ),
-              const SizedBox(height: 8),
-              if (_active.isEmpty)
-                Text(
-                  '未添加匹配条件：这条规则会匹配全部流量。',
-                  style: TextStyle(fontSize: 11, color: mc.inkMuted),
-                )
-              else
-                for (final spec in _routeMatchFields)
-                  if (_active.contains(spec.key))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: _buildField(mc, spec),
-                    ),
-            ],
-          ),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 30),
+              ),
+            ),
+          ],
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _save, child: const Text('保存')),
+        const SizedBox(height: 8),
+        if (_active.isEmpty)
+          Text(
+            '未添加匹配条件：这条规则会匹配全部流量。',
+            style: TextStyle(fontSize: 11, color: mc.inkMuted),
+          )
+        else
+          for (final spec in _routeMatchFields)
+            if (_active.contains(spec.key))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _buildField(mc, spec),
+              ),
       ],
     );
   }
@@ -778,6 +816,13 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
           decoration: InputDecoration(labelText: spec.key, hintText: spec.hint),
         );
       case _FieldKind.textList:
+        if (spec.key == 'rule_set') {
+          return MultiRuleSetDropdown(
+            availableTags: widget.availableRuleSets,
+            selectedTags: _list('rule_set'),
+            onChanged: (next) => setState(() => _values['rule_set'] = next),
+          );
+        }
         final field = TextField(
           controller: _controllerFor(spec),
           onChanged: (v) => setState(() => _values[spec.key] = _parseList(v)),
@@ -786,11 +831,8 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
             hintText: spec.hint,
           ),
         );
-        final options = spec.key == 'inbound'
-            ? widget.availableInbounds
-            : spec.key == 'rule_set'
-                ? widget.availableRuleSets
-                : const <String>[];
+        final options =
+            spec.key == 'inbound' ? widget.availableInbounds : const <String>[];
         if (options.isEmpty) return field;
         final selected = _list(spec.key);
         return Column(
@@ -1101,60 +1143,48 @@ class _AddMatchFieldDialog extends StatelessWidget {
     for (final field in fields) {
       categories.putIfAbsent(field.category, () => []).add(field);
     }
-    return AlertDialog(
-      title: Text(
-        '添加匹配条件',
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: mc.inkPrimary,
-        ),
-      ),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 480,
-          maxHeight: MediaQuery.of(context).size.height * 0.6,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (fields.isEmpty)
-                Text(
-                  '所有可用字段都已添加。',
-                  style: TextStyle(fontSize: 12, color: mc.inkMuted),
-                )
-              else
-                for (final entry in categories.entries) ...[
-                  Text(
-                    entry.key,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: mc.inkSecondary,
+    return MeridianDialog(
+      title: '添加匹配条件',
+      icon: Icons.filter_alt_outlined,
+      maxWidth: 480,
+      maxHeightFactor: 0.68,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (fields.isEmpty)
+            Text(
+              '所有可用字段都已添加。',
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
+            )
+          else
+            for (final entry in categories.entries) ...[
+              Text(
+                entry.key,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: mc.inkSecondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final field in entry.value)
+                    ActionChip(
+                      label: Text(
+                        field.label,
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                      onPressed: () => Navigator.of(context).pop(field.key),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final field in entry.value)
-                        ActionChip(
-                          label: Text(
-                            field.label,
-                            style: const TextStyle(fontSize: 12.5),
-                          ),
-                          onPressed: () => Navigator.of(context).pop(field.key),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
                 ],
+              ),
+              const SizedBox(height: 12),
             ],
-          ),
-        ),
+        ],
       ),
       actions: [
         TextButton(

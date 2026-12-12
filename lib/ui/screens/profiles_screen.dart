@@ -13,6 +13,7 @@ import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/json_code_viewer.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/meridian_dialog.dart';
 
 /// 剪贴板内容类型：决定「从剪贴板识别并填充」落到哪个导入入口。
 enum _ClipboardImportKind { none, subscriptionUrl, shareUri }
@@ -131,94 +132,97 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
               !clipboardHandled &&
               clipboardText != null &&
               clipboardKind != _ClipboardImportKind.none;
-          return AlertDialog(
-            title: const Text('添加远程订阅', style: TextStyle(fontSize: 16)),
-            content: SingleChildScrollView(
-              child: SizedBox(
-                width: 460,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                  Text(
-                    '支持 sing-box 原生 JSON 订阅、Base64 订阅及多协议节点列表 (VLESS / VMess / Trojan / SS / Hysteria2 / TUIC)',
-                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+          return MeridianDialog(
+            title: '添加远程订阅',
+            icon: Icons.cloud_download_outlined,
+            maxWidth: 480,
+            showCloseButton: !submitting,
+            onClose: submitting ? null : () => Navigator.of(ctx).pop(),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '支持 sing-box 原生 JSON 订阅、Base64 订阅及多协议节点列表 (VLESS / VMess / Trojan / SS / Hysteria2 / TUIC)',
+                  style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                ),
+                if (showClipboardHint) ...[
+                  const SizedBox(height: 12),
+                  _ClipboardHintBanner(
+                    kind: clipboardKind,
+                    preview: clipboardText,
+                    onTap: () {
+                      if (clipboardKind ==
+                          _ClipboardImportKind.subscriptionUrl) {
+                        urlCtrl.text = clipboardText;
+                        setModalState(() => clipboardHandled = true);
+                      } else {
+                        // 分享链接不是 HTTP 订阅：转到「导入链接 / JSON」，
+                        // 在那里可以直接解析成节点。
+                        Navigator.of(ctx).pop();
+                        _showImportContentDialog(initialContent: clipboardText);
+                      }
+                    },
                   ),
-                  if (showClipboardHint) ...[
-                    const SizedBox(height: 12),
-                    _ClipboardHintBanner(
-                      kind: clipboardKind,
-                      preview: clipboardText,
-                      onTap: () {
-                        if (clipboardKind ==
-                            _ClipboardImportKind.subscriptionUrl) {
-                          urlCtrl.text = clipboardText;
-                          setModalState(() => clipboardHandled = true);
-                        } else {
-                          // 分享链接不是 HTTP 订阅：转到「导入链接 / JSON」，
-                          // 在那里可以直接解析成节点。
-                          Navigator.of(ctx).pop();
-                          _showImportContentDialog(initialContent: clipboardText);
+                ],
+                const SizedBox(height: 14),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '备注名称 (可选，留空自动识别)',
+                    hintText: '例如：主力亚太专线',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: urlCtrl,
+                  autofocus: prefillUrl == null,
+                  decoration: InputDecoration(
+                    labelText: '订阅 URL',
+                    hintText:
+                        'https://example.com/api/v1/client/subscribe?token=...',
+                    suffixIcon: IconButton(
+                      tooltip: '粘贴剪贴板',
+                      icon: const Icon(Icons.content_paste_rounded, size: 17),
+                      onPressed: () async {
+                        final text = await _readClipboardText();
+                        if (text != null) {
+                          urlCtrl.text = text;
                         }
                       },
                     ),
-                  ],
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '备注名称 (可选，留空自动识别)',
-                      hintText: '例如：主力亚太专线',
-                    ),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: urlCtrl,
-                    autofocus: prefillUrl == null,
-                    decoration: InputDecoration(
-                      labelText: '订阅 URL',
-                      hintText: 'https://example.com/api/v1/client/subscribe?token=...',
-                      suffixIcon: IconButton(
-                        tooltip: '粘贴剪贴板',
-                        icon: const Icon(Icons.content_paste_rounded, size: 17),
-                        onPressed: () async {
-                          final text = await _readClipboardText();
-                          if (text != null) {
-                            urlCtrl.text = text;
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                  if (AppSettings.isMobileHost) ...[
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          final external = widget.onScanQrRequested;
-                          if (external != null) {
-                            external();
-                          } else {
-                            _showQrImportGuide();
-                          }
-                        },
-                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
-                        label: const Text('扫描二维码导入'),
-                      ),
-                    ),
-                  ],
-                    if (errText != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        errText!,
-                        style: TextStyle(fontSize: 12, color: mc.danger),
-                      ),
-                    ],
-                  ],
                 ),
-              ),
+                if (AppSettings.isMobileHost) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        final external = widget.onScanQrRequested;
+                        if (external != null) {
+                          external();
+                        } else {
+                          _showQrImportGuide();
+                        }
+                      },
+                      icon: const Icon(
+                        Icons.qr_code_scanner_rounded,
+                        size: 17,
+                      ),
+                      label: const Text('扫描二维码导入'),
+                    ),
+                  ),
+                ],
+                if (errText != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    errText!,
+                    style: TextStyle(fontSize: 12, color: mc.danger),
+                  ),
+                ],
+              ],
             ),
             actions: [
               TextButton(
@@ -282,44 +286,43 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
       context: context,
       builder: (ctx) {
         final mc = ctx.mc;
-        return AlertDialog(
-          title: const Text('扫描二维码导入', style: TextStyle(fontSize: 16)),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '当前版本不内置相机扫码插件。请用系统相机扫码得到订阅链接或分享链接，'
-                  '复制后回到这里即可一键识别。',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.5,
-                    color: mc.inkSecondary,
-                  ),
+        return MeridianDialog(
+          title: '扫描二维码导入',
+          icon: Icons.qr_code_scanner_rounded,
+          maxWidth: 440,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '当前版本不内置相机扫码插件。请用系统相机扫码得到订阅链接或分享链接，'
+                '复制后回到这里即可一键识别。',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.5,
+                  color: mc.inkSecondary,
                 ),
-                const SizedBox(height: 12),
-                if (kind != _ClipboardImportKind.none)
-                  _ClipboardHintBanner(
-                    kind: kind,
-                    preview: clipboardText!,
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      if (kind == _ClipboardImportKind.subscriptionUrl) {
-                        _showAddSubscriptionDialog(prefillUrl: clipboardText);
-                      } else {
-                        _showImportContentDialog(initialContent: clipboardText);
-                      }
-                    },
-                  )
-                else
-                  Text(
-                    '剪贴板中暂未识别到 http(s) 订阅链接或分享链接。',
-                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
-                  ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 12),
+              if (kind != _ClipboardImportKind.none)
+                _ClipboardHintBanner(
+                  kind: kind,
+                  preview: clipboardText!,
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    if (kind == _ClipboardImportKind.subscriptionUrl) {
+                      _showAddSubscriptionDialog(prefillUrl: clipboardText);
+                    } else {
+                      _showImportContentDialog(initialContent: clipboardText);
+                    }
+                  },
+                )
+              else
+                Text(
+                  '剪贴板中暂未识别到 http(s) 订阅链接或分享链接。',
+                  style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                ),
+            ],
           ),
           actions: [
             TextButton(
@@ -342,57 +345,57 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final mc = ctx.mc;
-          return AlertDialog(
-            title: const Text('导入节点链接或 sing-box JSON', style: TextStyle(fontSize: 16)),
-            content: SizedBox(
-              width: 540,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: nameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: '配置名称',
-                            hintText: '例如：自建 Reality 节点组',
-                          ),
+          return MeridianDialog(
+            title: '导入节点链接或 sing-box JSON',
+            icon: Icons.code_rounded,
+            maxWidth: 560,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: '配置名称',
+                          hintText: '例如：自建 Reality 节点组',
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final clip = await Clipboard.getData('text/plain');
-                          if (clip?.text != null) {
-                            contentCtrl.text = clip!.text!;
-                          }
-                        },
-                        icon: const Icon(Icons.content_paste_rounded, size: 16),
-                        label: const Text('粘贴剪贴板'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: contentCtrl,
-                    maxLines: 9,
-                    style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
-                    decoration: const InputDecoration(
-                      alignLabelWithHint: true,
-                      labelText: '每行一条分享链接 (vless://, hy2://, vmess://, ss://, trojan://) 或完整 JSON',
                     ),
-                  ),
-                  if (errText != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      errText!,
-                      style: TextStyle(fontSize: 12, color: mc.danger),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final clip = await Clipboard.getData('text/plain');
+                        if (clip?.text != null) {
+                          contentCtrl.text = clip!.text!;
+                        }
+                      },
+                      icon: const Icon(Icons.content_paste_rounded, size: 16),
+                      label: const Text('粘贴剪贴板'),
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: contentCtrl,
+                  maxLines: 9,
+                  style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
+                  decoration: const InputDecoration(
+                    alignLabelWithHint: true,
+                    labelText:
+                        '每行一条分享链接 (vless://, hy2://, vmess://, ss://, trojan://) 或完整 JSON',
+                  ),
+                ),
+                if (errText != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    errText!,
+                    style: TextStyle(fontSize: 12, color: mc.danger),
+                  ),
                 ],
-              ),
+              ],
             ),
             actions: [
               TextButton(
@@ -434,88 +437,83 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final mc = ctx.mc;
-          return AlertDialog(
-            title: Text(
-              '自动更新 · ${entry.name}',
-              style: const TextStyle(fontSize: 16),
-            ),
-            content: SizedBox(
-              width: 430,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    '到期后应用会静默刷新订阅节点与流量配额，不打断当前连接。',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.5,
-                      color: mc.inkSecondary,
-                    ),
+          return MeridianDialog(
+            title: '自动更新 · ${entry.name}',
+            icon: Icons.autorenew_rounded,
+            maxWidth: 440,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '到期后应用会静默刷新订阅节点与流量配额，不打断当前连接。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: mc.inkSecondary,
                   ),
-                  const SizedBox(height: 6),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('自动更新', style: TextStyle(fontSize: 13)),
-                    subtitle: Text(
-                      '按固定间隔检查远程订阅',
-                      style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-                    ),
-                    value: enabled,
-                    onChanged: (value) => setModalState(() => enabled = value),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('自动更新', style: TextStyle(fontSize: 13)),
+                  subtitle: Text(
+                    '按固定间隔检查远程订阅',
+                    style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '更新间隔',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: mc.inkSecondary,
-                    ),
+                  value: enabled,
+                  onChanged: (value) => setModalState(() => enabled = value),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '更新间隔',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: mc.inkSecondary,
                   ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (final option in const [12, 24, 72])
-                        ChoiceChip(
-                          label: Text(
-                            '$option 小时',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          selected: hours == option,
-                          selectedColor: mc.accentSoft,
-                          side: BorderSide(
-                            color: hours == option
-                                ? mc.accent.withValues(alpha: 0.45)
-                                : mc.border,
-                          ),
-                          onSelected: enabled
-                              ? (_) => setModalState(() => hours = option)
-                              : null,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final option in const [12, 24, 72])
+                      ChoiceChip(
+                        label: Text(
+                          '$option 小时',
+                          style: const TextStyle(fontSize: 12),
                         ),
-                    ],
+                        selected: hours == option,
+                        selectedColor: mc.accentSoft,
+                        side: BorderSide(
+                          color: hours == option
+                              ? mc.accent.withValues(alpha: 0.45)
+                              : mc.border,
+                        ),
+                        onSelected: enabled
+                            ? (_) => setModalState(() => hours = option)
+                            : null,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text(
+                    '应用启动时静默刷新',
+                    style: TextStyle(fontSize: 13),
                   ),
-                  const SizedBox(height: 6),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text(
-                      '应用启动时静默刷新',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    subtitle: Text(
-                      '每次启动后台拉取一次，失败不提示',
-                      style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-                    ),
-                    value: onStartup,
-                    onChanged: (value) =>
-                        setModalState(() => onStartup = value),
+                  subtitle: Text(
+                    '每次启动后台拉取一次，失败不提示',
+                    style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
                   ),
-                ],
-              ),
+                  value: onStartup,
+                  onChanged: (value) => setModalState(() => onStartup = value),
+                ),
+              ],
             ),
             actions: [
               TextButton(
@@ -566,128 +564,123 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final mc = ctx.mc;
-          return AlertDialog(
-            title: Row(
-              children: [
-                Text(
-                  editableEntry != null
-                      ? '配置 JSON 检视与编辑 · ${editableEntry.name}'
-                      : '合成运行态 sing-box v1.14 配置',
-                  style: const TextStyle(fontSize: 15.5),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: '复制完整 JSON',
-                  icon: const Icon(Icons.copy_rounded, size: 17),
-                  onPressed: () {
-                    Clipboard.setData(
-                      ClipboardData(
-                        text: showCompiled ? compiledJson : editorCtrl.text,
-                      ),
-                    );
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('已复制 JSON 到剪贴板')),
-                    );
-                  },
-                ),
-              ],
+          return MeridianDialog(
+            title: editableEntry != null
+                ? '配置 JSON 检视与编辑 · ${editableEntry.name}'
+                : '合成运行态 sing-box v1.14 配置',
+            icon: Icons.data_object_rounded,
+            maxWidth: 720,
+            titleTrailing: IconButton(
+              tooltip: '复制完整 JSON',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: Icon(Icons.copy_rounded, size: 16, color: mc.inkSecondary),
+              onPressed: () {
+                Clipboard.setData(
+                  ClipboardData(
+                    text: showCompiled ? compiledJson : editorCtrl.text,
+                  ),
+                );
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('已复制 JSON 到剪贴板')),
+                );
+              },
             ),
-            content: SizedBox(
-              width: 700,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (editableEntry != null) ...[
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (editableEntry != null) ...[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      _InspectorModeButton(
+                        label: '原始订阅配置',
+                        icon: Icons.description_outlined,
+                        selected: !showCompiled,
+                        onTap: () => setModalState(() => showCompiled = false),
+                      ),
+                      _InspectorModeButton(
+                        label: '运行时最终生效配置',
+                        icon: Icons.bolt_rounded,
+                        selected: showCompiled,
+                        onTap: () => setModalState(() {
+                          showCompiled = true;
+                          checkStatus = null;
+                        }),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (!showCompiled)
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
                       children: [
                         _InspectorModeButton(
-                          label: '原始订阅配置',
-                          icon: Icons.description_outlined,
-                          selected: !showCompiled,
-                          onTap: () =>
-                              setModalState(() => showCompiled = false),
+                          label: '折叠预览',
+                          icon: Icons.unfold_more_rounded,
+                          selected: foldPreview,
+                          onTap: () => setModalState(() => foldPreview = true),
                         ),
                         _InspectorModeButton(
-                          label: '运行时最终生效配置',
-                          icon: Icons.bolt_rounded,
-                          selected: showCompiled,
-                          onTap: () => setModalState(() {
-                            showCompiled = true;
-                            checkStatus = null;
-                          }),
+                          label: '编辑模式',
+                          icon: Icons.edit_note_rounded,
+                          selected: !foldPreview,
+                          onTap: () =>
+                              setModalState(() => foldPreview = false),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    if (!showCompiled)
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          _InspectorModeButton(
-                            label: '折叠预览',
-                            icon: Icons.unfold_more_rounded,
-                            selected: foldPreview,
-                            onTap: () =>
-                                setModalState(() => foldPreview = true),
-                          ),
-                          _InspectorModeButton(
-                            label: '编辑模式',
-                            icon: Icons.edit_note_rounded,
-                            selected: !foldPreview,
-                            onTap: () =>
-                                setModalState(() => foldPreview = false),
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 10),
-                  ],
-                  if (showCompiled)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          '由当前设置合成，已注入 Clash API、DNS 与路由覆写；只读。',
-                          style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-                        ),
-                        const SizedBox(height: 6),
-                        JsonCodeViewer(
-                          json: compiledJson,
-                          maxHeight: 420,
-                          showCopy: true,
-                        ),
-                      ],
-                    )
-                  else if (foldPreview)
-                    JsonCodeViewer(
-                      json: editorCtrl.text,
-                      maxHeight: 420,
-                      showCopy: true,
-                    )
-                  else
-                    TextField(
-                      controller: editorCtrl,
-                      maxLines: 16,
-                      style: MeridianTheme.mono(
-                        size: 11.8,
-                        color: mc.inkPrimary,
-                      ),
-                    ),
-                  if (checkStatus != null) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      checkStatus!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: checkOk ? mc.signalUp : mc.danger,
-                      ),
-                    ),
-                  ],
+                  const SizedBox(height: 10),
                 ],
-              ),
+                if (showCompiled)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '由当前设置合成，已注入 Clash API、DNS 与路由覆写；只读。',
+                        style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                      ),
+                      const SizedBox(height: 6),
+                      JsonCodeViewer(
+                        json: compiledJson,
+                        maxHeight: 420,
+                        showCopy: true,
+                      ),
+                    ],
+                  )
+                else if (foldPreview)
+                  JsonCodeViewer(
+                    json: editorCtrl.text,
+                    maxHeight: 420,
+                    showCopy: true,
+                  )
+                else
+                  TextField(
+                    controller: editorCtrl,
+                    maxLines: 16,
+                    style: MeridianTheme.mono(
+                      size: 11.8,
+                      color: mc.inkPrimary,
+                    ),
+                  ),
+                if (checkStatus != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    checkStatus!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: checkOk ? mc.signalUp : mc.danger,
+                    ),
+                  ),
+                ],
+              ],
             ),
             actions: [
               OutlinedButton.icon(

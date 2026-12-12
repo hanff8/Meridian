@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meridian/core/config/dns_route_builder.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 import 'package:meridian/ui/widgets/dns_rule_editor_dialog.dart';
+import 'package:meridian/ui/widgets/meridian_dialog.dart';
 import 'package:meridian/ui/widgets/route_rule_editor_dialog.dart';
+import 'package:meridian/ui/widgets/rule_set_picker.dart';
 
 void main() {
   group('RouteRuleAction / DnsRuleAction 官方英文枚举', () {
@@ -587,6 +589,58 @@ void main() {
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(captured?.action, RouteRuleAction.reject);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('添加 rule_set 条件时基于已有规则集展示下拉选择并写入列表', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      RouteRule? captured;
+      await tester.pumpWidget(
+        _dialogHost<RouteRule>(
+          onOpen: (context) => showDialog<RouteRule>(
+            context: context,
+            builder: (_) => const RouteRuleEditorDialog(
+              title: '编辑路由规则',
+              initial: RouteRule(id: 'r', outbound: 'proxy'),
+              availableRuleSets: ['geosite-cn', 'geosite-openai'],
+            ),
+          ),
+          onResult: (value) => captured = value,
+        ),
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MeridianDialog), findsOneWidget);
+
+      await tester.ensureVisible(find.text('添加匹配条件'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加匹配条件'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.widgetWithText(ActionChip, '规则集 rule_set'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ActionChip, '规则集 rule_set'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MultiRuleSetDropdown), findsOneWidget);
+      await tester.ensureVisible(find.byType(MultiRuleSetDropdown));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('geosite-openai').last);
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(InputChip, 'geosite-openai'), findsOneWidget);
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(captured?.ruleSets, ['geosite-openai']);
       expect(tester.takeException(), isNull);
     });
   });

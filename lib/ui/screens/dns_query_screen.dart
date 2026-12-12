@@ -10,6 +10,7 @@ import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/meridian_dialog.dart';
 
 // 行内栅格常量：表头与数据行共用，保证各列纵向对齐轴一致。
 const double _kColGap = 8;
@@ -1059,7 +1060,6 @@ void _showDnsDetail(
   AppController controller,
   DnsConnectionRecord record,
 ) {
-  final mc = context.mc;
   final messenger = ScaffoldMessenger.of(context);
   final fields = <(String, String)>[
     ('时间', _formatDateTime(record.timestamp)),
@@ -1081,59 +1081,44 @@ void _showDnsDetail(
   showDialog<void>(
     context: context,
     builder: (dialogContext) {
-      return AlertDialog(
-        backgroundColor: mc.surfaceElevated,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-        contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-        title: Text(
-          'DNS 解析详情',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: mc.inkPrimary,
-          ),
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (record.answers.any(isFakeIp))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: _FakeIpPill(),
-                    ),
-                  ),
-                for (final field in fields)
-                  _DetailField(
-                    label: field.$1,
-                    value: field.$2,
-                    onCopy: () {
-                      Clipboard.setData(ClipboardData(text: field.$2));
-                      messenger
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          SnackBar(
-                            content: Text('已复制 ${field.$1}'),
-                            duration: const Duration(seconds: 1),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                    },
-                  ),
-              ],
-            ),
-          ),
+      return MeridianDialog(
+        title: 'DNS 解析详情',
+        icon: Icons.dns_outlined,
+        maxWidth: 460,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (record.answers.any(isFakeIp))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _FakeIpPill(),
+                ),
+              ),
+            for (final field in fields)
+              _DetailField(
+                label: field.$1,
+                value: field.$2,
+                onCopy: () {
+                  Clipboard.setData(ClipboardData(text: field.$2));
+                  messenger
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text('已复制 ${field.$1}'),
+                        duration: const Duration(seconds: 1),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                },
+              ),
+          ],
         ),
         actions: [
           if (record.domain.trim().isNotEmpty)
-            TextButton.icon(
+            OutlinedButton.icon(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
                 showDynamicRuleDialog(
@@ -1142,18 +1127,12 @@ void _showDnsDetail(
                   destination: record.domain.trim(),
                 );
               },
-              icon: Icon(Icons.rule_folder_outlined, size: 15, color: mc.accent),
-              label: Text(
-                '添加分流规则',
-                style: TextStyle(color: mc.accent, fontWeight: FontWeight.w600),
-              ),
+              icon: const Icon(Icons.rule_folder_outlined, size: 15),
+              label: const Text('添加分流规则'),
             ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(
-              '关闭',
-              style: TextStyle(color: mc.accent, fontWeight: FontWeight.w600),
-            ),
+            child: const Text('关闭'),
           ),
         ],
       );
@@ -1359,238 +1338,211 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
             ? null
             : _findLiveRecord(controller, result.questionName);
 
-        return AlertDialog(
-          backgroundColor: mc.surfaceElevated,
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 24,
-          ),
-          titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-          contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          title: Text(
-            '手动 DNS 解析',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: mc.inkPrimary,
-            ),
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        return MeridianDialog(
+          title: '手动 DNS 解析',
+          icon: Icons.travel_explore_rounded,
+          maxWidth: 480,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '通过当前内核的 Clash API /dns/query 发起一次查询，'
+                '结果只显示在本弹窗，不影响实时 DNS 记录。',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.45,
+                  color: mc.inkSecondary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _domainCtrl,
+                enabled: !querying,
+                textInputAction: TextInputAction.search,
+                autocorrect: false,
+                enableSuggestions: false,
+                onSubmitted: (_) {
+                  if (connected && !querying) _submit();
+                },
+                style: TextStyle(fontSize: 13, color: mc.inkPrimary),
+                decoration: InputDecoration(
+                  labelText: '域名',
+                  hintText: '例如 example.com',
+                  prefixIcon: Icon(
+                    Icons.travel_explore_rounded,
+                    size: 16,
+                    color: mc.inkMuted,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    '通过当前内核的 Clash API /dns/query 发起一次查询，'
-                    '结果只显示在本弹窗，不影响实时 DNS 记录。',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.45,
-                      color: mc.inkSecondary,
-                    ),
+                    '常用域名',
+                    style: TextStyle(fontSize: 11, color: mc.inkMuted),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _domainCtrl,
-                    enabled: !querying,
-                    textInputAction: TextInputAction.search,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    onSubmitted: (_) {
-                      if (connected && !querying) _submit();
-                    },
-                    style: TextStyle(fontSize: 13, color: mc.inkPrimary),
-                    decoration: InputDecoration(
-                      labelText: '域名',
-                      hintText: '例如 example.com',
-                      prefixIcon: Icon(
-                        Icons.travel_explore_rounded,
-                        size: 16,
-                        color: mc.inkMuted,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        '常用域名',
-                        style: TextStyle(fontSize: 11, color: mc.inkMuted),
-                      ),
-                      for (final domain in _quickDomains)
-                        ActionChip(
-                          label: Text(
-                            domain,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: mc.inkSecondary,
-                            ),
-                          ),
-                          onPressed: querying ? null : () => _runDomain(domain),
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          side: BorderSide(color: mc.border),
-                          backgroundColor: mc.surfaceRecessed,
-                          labelPadding: const EdgeInsets.symmetric(
-                            horizontal: 2,
-                          ),
+                  for (final domain in _quickDomains)
+                    ActionChip(
+                      label: Text(
+                        domain,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: mc.inkSecondary,
                         ),
-                    ],
+                      ),
+                      onPressed: querying ? null : () => _runDomain(domain),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide(color: mc.border),
+                      backgroundColor: mc.surfaceRecessed,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                    ),
+                ],
+              ),
+              if (_history.entries.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '最近查询',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: mc.inkMuted,
                   ),
-                  if (_history.entries.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      '最近查询',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: mc.inkMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    for (final entry in _history.entries)
-                      _HistoryRow(
-                        entry: entry,
-                        onTap: querying
-                            ? null
-                            : () => _runDomain(
-                                entry.domain,
-                                recordType: entry.recordType,
-                              ),
-                      ),
-                  ],
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: _recordType,
-                    decoration: const InputDecoration(labelText: '记录类型'),
-                    icon: Icon(
-                      Icons.expand_more_rounded,
-                      size: 18,
-                      color: mc.inkMuted,
-                    ),
-                    items: [
-                      for (final type in _recordTypes)
-                        DropdownMenuItem<String>(
-                          value: type,
-                          child: Text(
-                            type,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: mc.inkPrimary,
-                              fontFeatures: const <FontFeature>[
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                    onChanged: querying
+                ),
+                const SizedBox(height: 4),
+                for (final entry in _history.entries)
+                  _HistoryRow(
+                    entry: entry,
+                    onTap: querying
                         ? null
-                        : (value) {
-                            if (value != null) {
-                              setState(() => _recordType = value);
-                            }
-                          },
+                        : () => _runDomain(
+                            entry.domain,
+                            recordType: entry.recordType,
+                          ),
                   ),
-                  if (!connected) ...[
-                    const SizedBox(height: 10),
-                    _InlineNotice(
-                      icon: Icons.power_settings_new_rounded,
-                      message: '请先启动代理后再查询 DNS',
-                      tone: mc.warning,
+              ],
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _recordType,
+                decoration: const InputDecoration(labelText: '记录类型'),
+                icon: Icon(
+                  Icons.expand_more_rounded,
+                  size: 18,
+                  color: mc.inkMuted,
+                ),
+                items: [
+                  for (final type in _recordTypes)
+                    DropdownMenuItem<String>(
+                      value: type,
+                      child: Text(
+                        type,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: mc.inkPrimary,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                      ),
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton.icon(
-                      onPressed: connected && !querying ? _submit : null,
-                      icon: querying
-                          ? SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: mc.accent,
-                              ),
-                            )
-                          : const Icon(Icons.search_rounded, size: 16),
-                      label: Text(querying ? '查询中' : '查询'),
-                    ),
-                  ),
-                  if (querying) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        SizedBox(
-                          width: 16,
-                          height: 16,
+                ],
+                onChanged: querying
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          setState(() => _recordType = value);
+                        }
+                      },
+              ),
+              if (!connected) ...[
+                const SizedBox(height: 10),
+                _InlineNotice(
+                  icon: Icons.power_settings_new_rounded,
+                  message: '请先启动代理后再查询 DNS',
+                  tone: mc.warning,
+                ),
+              ],
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.icon(
+                  onPressed: connected && !querying ? _submit : null,
+                  icon: querying
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
                             color: mc.accent,
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          '正在查询…',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: mc.inkSecondary,
-                          ),
-                        ),
-                      ],
+                        )
+                      : const Icon(Icons.search_rounded, size: 16),
+                  label: Text(querying ? '查询中' : '查询'),
+                ),
+              ),
+              if (querying) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: mc.accent,
+                      ),
                     ),
-                  ],
-                  if (error != null) ...[
-                    const SizedBox(height: 12),
-                    _InlineNotice(
-                      icon: Icons.error_outline_rounded,
-                      message: error,
-                      tone: mc.danger,
-                    ),
-                  ],
-                  if (!querying && error == null && result == null) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(width: 10),
                     Text(
-                      '输入域名后点击「查询」，解析结果会显示在这里。',
+                      '正在查询…',
                       style: TextStyle(
-                        fontSize: 12,
-                        height: 1.45,
-                        color: mc.inkMuted,
+                        fontSize: 12.5,
+                        color: mc.inkSecondary,
                       ),
                     ),
                   ],
-                  if (!querying && result != null) ...[
-                    const SizedBox(height: 12),
-                    _ManualResult(
-                      result: result,
-                      elapsedMs: _lastElapsedMs,
-                      fallbackServer: liveMatch?.server ?? '',
-                      fallbackRule: liveMatch?.rule ?? '',
-                    ),
-                  ],
-                ],
-              ),
-            ),
+                ),
+              ],
+              if (error != null) ...[
+                const SizedBox(height: 12),
+                _InlineNotice(
+                  icon: Icons.error_outline_rounded,
+                  message: error,
+                  tone: mc.danger,
+                ),
+              ],
+              if (!querying && error == null && result == null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  '输入域名后点击「查询」，解析结果会显示在这里。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.45,
+                    color: mc.inkMuted,
+                  ),
+                ),
+              ],
+              if (!querying && result != null) ...[
+                const SizedBox(height: 12),
+                _ManualResult(
+                  result: result,
+                  elapsedMs: _lastElapsedMs,
+                  fallbackServer: liveMatch?.server ?? '',
+                  fallbackRule: liveMatch?.rule ?? '',
+                ),
+              ],
+            ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: Text(
-                '关闭',
-                style: TextStyle(
-                  color: mc.accent,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+              child: const Text('关闭'),
             ),
           ],
         );

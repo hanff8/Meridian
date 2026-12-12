@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/config/dns_route_builder.dart';
 import '../theme/meridian_theme.dart';
+import 'meridian_dialog.dart';
+import 'rule_set_picker.dart';
 
 /// 新增 / 编辑 DNS 规则的对话框。
 ///
@@ -229,77 +231,64 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return AlertDialog(
-      title: Text(
-        widget.title,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: mc.inkPrimary,
-        ),
-      ),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 560,
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return MeridianDialog(
+      title: widget.title,
+      icon: Icons.dns_outlined,
+      maxWidth: 560,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionTitle(mc, '动作 action'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              _sectionTitle(mc, '动作 action'),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final action in DnsRuleAction.values)
-                    ChoiceChip(
-                      label: Text(
-                        action.id,
-                        style: const TextStyle(fontSize: 12.5),
-                      ),
-                      selected: _action == action,
-                      onSelected: (_) => setState(() => _action = action),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              _buildActionPanel(mc),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(child: _sectionTitle(mc, '匹配条件')),
-                  OutlinedButton.icon(
-                    onPressed: _showAddFieldDialog,
-                    icon: const Icon(Icons.add_rounded, size: 15),
-                    label: const Text(
-                      '添加匹配条件',
-                      style: TextStyle(fontSize: 12.5),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      minimumSize: const Size(0, 30),
-                    ),
+              for (final action in DnsRuleAction.values)
+                ChoiceChip(
+                  label: Text(
+                    action.id,
+                    style: const TextStyle(fontSize: 12.5),
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (_active.isEmpty)
-                Text(
-                  '未添加匹配条件：这条规则会匹配全部 DNS 查询。',
-                  style: TextStyle(fontSize: 11, color: mc.inkMuted),
-                )
-              else
-                for (final key in _orderedActiveKeys())
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _buildField(mc, _dnsFieldByKey[key]!),
-                  ),
+                  selected: _action == action,
+                  onSelected: (_) => setState(() => _action = action),
+                ),
             ],
           ),
-        ),
+          const SizedBox(height: 10),
+          _buildActionPanel(mc),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(child: _sectionTitle(mc, '匹配条件')),
+              OutlinedButton.icon(
+                onPressed: _showAddFieldDialog,
+                icon: const Icon(Icons.add_rounded, size: 15),
+                label: const Text(
+                  '添加匹配条件',
+                  style: TextStyle(fontSize: 12.5),
+                ),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 30),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (_active.isEmpty)
+            Text(
+              '未添加匹配条件：这条规则会匹配全部 DNS 查询。',
+              style: TextStyle(fontSize: 11, color: mc.inkMuted),
+            )
+          else
+            for (final key in _orderedActiveKeys())
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _buildField(mc, _dnsFieldByKey[key]!),
+              ),
+        ],
       ),
       actions: [
         TextButton(
@@ -690,6 +679,13 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
           decoration: InputDecoration(labelText: spec.key, hintText: spec.hint),
         );
       case _FieldKind.textList:
+        if (spec.key == 'rule_set') {
+          return MultiRuleSetDropdown(
+            availableTags: widget.availableRuleSets,
+            selectedTags: _list('rule_set'),
+            onChanged: (next) => setState(() => _values['rule_set'] = next),
+          );
+        }
         final field = TextField(
           controller: _controllerFor(spec),
           onChanged: (v) => setState(() => _values[spec.key] = _parseList(v)),
@@ -698,12 +694,9 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
             hintText: spec.hint,
           ),
         );
-        // inbound / rule_set：已知 tag 快捷 Chip + 自定义输入。
-        final options = spec.key == 'inbound'
-            ? widget.availableInbounds
-            : spec.key == 'rule_set'
-                ? widget.availableRuleSets
-                : const <String>[];
+        // inbound：已知 tag 快捷 Chip + 自定义输入。
+        final options =
+            spec.key == 'inbound' ? widget.availableInbounds : const <String>[];
         if (options.isEmpty) return field;
         final selected = _list(spec.key);
         return Column(
@@ -1023,60 +1016,48 @@ class _AddMatchFieldDialog extends StatelessWidget {
     for (final field in fields) {
       categories.putIfAbsent(field.category, () => []).add(field);
     }
-    return AlertDialog(
-      title: Text(
-        '添加匹配条件',
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: mc.inkPrimary,
-        ),
-      ),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 480,
-          maxHeight: MediaQuery.of(context).size.height * 0.6,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (fields.isEmpty)
-                Text(
-                  '所有可用字段都已添加。',
-                  style: TextStyle(fontSize: 12, color: mc.inkMuted),
-                )
-              else
-                for (final entry in categories.entries) ...[
-                  Text(
-                    entry.key,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: mc.inkSecondary,
+    return MeridianDialog(
+      title: '添加匹配条件',
+      icon: Icons.filter_alt_outlined,
+      maxWidth: 480,
+      maxHeightFactor: 0.68,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (fields.isEmpty)
+            Text(
+              '所有可用字段都已添加。',
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
+            )
+          else
+            for (final entry in categories.entries) ...[
+              Text(
+                entry.key,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: mc.inkSecondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final field in entry.value)
+                    ActionChip(
+                      label: Text(
+                        field.label,
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                      onPressed: () => Navigator.of(context).pop(field.key),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final field in entry.value)
-                        ActionChip(
-                          label: Text(
-                            field.label,
-                            style: const TextStyle(fontSize: 12.5),
-                          ),
-                          onPressed: () => Navigator.of(context).pop(field.key),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
                 ],
+              ),
+              const SizedBox(height: 12),
             ],
-          ),
-        ),
+        ],
       ),
       actions: [
         TextButton(

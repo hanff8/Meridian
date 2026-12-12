@@ -5,6 +5,7 @@ import '../../state/app_controller.dart';
 import '../shell/meridian_shell.dart' show MeridianTab;
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/meridian_dialog.dart';
 import 'dns_query_screen.dart';
 import 'logs_screen.dart';
 import 'routing_screen.dart';
@@ -294,8 +295,10 @@ class _KernelInfoDialog extends StatelessWidget {
     final version =
         status.coreVersion.isEmpty ? '随应用打包' : status.coreVersion;
 
-    return AlertDialog(
-      title: const Text('核心版本信息'),
+    return MeridianDialog(
+      title: '核心版本信息',
+      icon: Icons.memory_rounded,
+      maxWidth: 420,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

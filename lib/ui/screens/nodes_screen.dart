@@ -6,6 +6,7 @@ import '../../core/models/strategy_group_config.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/meridian_dialog.dart';
 import '../widgets/strategy_group_editor_dialog.dart';
 
 enum _NodeSortMode {
@@ -184,26 +185,41 @@ class _NodesScreenState extends State<NodesScreen> {
     final refs = _groupReferences(group.tag);
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除策略组'),
-        content: Text(
-          refs.isEmpty
-              ? '确定删除策略组「${group.tag}」？'
-              : '策略组「${group.tag}」仍被 ${refs.join('、')} 引用，'
-                    '删除后这些引用会回退到默认代理出站。确定继续？',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('取消'),
+      builder: (dialogContext) {
+        final mc = dialogContext.mc;
+        return MeridianDialog(
+          title: '删除策略组',
+          icon: Icons.warning_amber_rounded,
+          iconColor: mc.danger,
+          maxWidth: 420,
+          content: Text(
+            refs.isEmpty
+                ? '确定删除策略组「${group.tag}」？'
+                : '策略组「${group.tag}」仍被 ${refs.join('、')} 引用，'
+                      '删除后这些引用会回退到默认代理出站。确定继续？',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.5,
+              color: mc.inkSecondary,
+            ),
           ),
-          FilledButton(
-            key: const ValueKey('delete-strategy-group-confirm'),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const ValueKey('delete-strategy-group-confirm'),
+              style: FilledButton.styleFrom(
+                backgroundColor: mc.danger,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('删除'),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true || !mounted) return;
     final result = await widget.controller.deleteCustomStrategyGroup(group.id);

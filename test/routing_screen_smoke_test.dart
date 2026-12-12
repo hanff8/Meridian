@@ -388,7 +388,9 @@ void main() {
 
     await tester.tap(find.text('路由规则').first);
     await tester.pumpAndSettle();
-    expect(toolbarButtonEnabled(tester, '新增路由规则'), isFalse);
+    // 混合模式下「恢复默认」锁定，但统一后的「新增路由规则」仍可用于添加置顶规则。
+    expect(toolbarButtonEnabled(tester, '恢复默认'), isFalse);
+    expect(toolbarButtonEnabled(tester, '新增路由规则'), isTrue);
     expect(
       find.textContaining('当前以配置文件为准，打开「覆盖原配置的路由」'),
       findsOneWidget,
@@ -406,8 +408,9 @@ void main() {
 
     await tester.tap(find.text('路由规则').first);
     await tester.pumpAndSettle();
+    expect(toolbarButtonEnabled(tester, '恢复默认'), isTrue);
     expect(toolbarButtonEnabled(tester, '新增路由规则'), isTrue);
-    expect(find.textContaining('当前以配置文件为准，打开「覆盖原配置的路由」'), findsNothing);
+    expect(find.textContaining('当前以配置文件为准'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -542,6 +545,8 @@ void main() {
     await tester.tap(find.text('路由规则').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('新增路由规则'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('高级规则 (sing-box)'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('geoip'), findsNothing);

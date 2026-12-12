@@ -607,6 +607,27 @@ class AppController extends ChangeNotifier {
     return (ok: true, error: null);
   }
 
+  /// 当前已有的规则集 tag 列表（启用的自定义规则集 + 当前生效配置自带规则集）。
+  ///
+  /// 供路由/DNS 规则编辑器与快速规则的 `rule_set` 下拉框使用，保证只能选到
+  /// 当前已有的规则集，不产生悬空引用。
+  List<String> get availableRuleSetTags {
+    final tags = <String>[];
+    final seen = <String>{};
+    void add(String raw) {
+      final tag = raw.trim();
+      if (tag.isNotEmpty && seen.add(tag)) tags.add(tag);
+    }
+
+    for (final entry in _settings.routeRuleSets) {
+      if (entry.enabled) add(entry.tag);
+    }
+    for (final entry in _knownRuleSetEntries()) {
+      if (entry.id.startsWith('active-')) add(entry.tag);
+    }
+    return tags;
+  }
+
   /// 按 tag 找规则集条目：用户设置优先，其次当前生效配置的 `route.rule_set`。
   RouteRuleSetEntry? _findRuleSetEntry(String tag) {
     for (final entry in _knownRuleSetEntries()) {
@@ -3501,10 +3522,7 @@ class AppController extends ChangeNotifier {
       knownOutbounds.add(group.name);
       knownOutbounds.addAll(group.all);
     }
-    final knownRuleSets = <String>{
-      for (final entry in _settings.routeRuleSets)
-        if (entry.enabled && entry.tag.trim().isNotEmpty) entry.tag.trim(),
-    };
+    final knownRuleSets = availableRuleSetTags.toSet();
 
     final indexByKey = <String, int>{};
     for (var i = 0; i < working.length; i++) {

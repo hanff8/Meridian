@@ -1017,14 +1017,6 @@ void main() {
 
       await scrollRoutePanelTo(tester, find.text('多网络策略与回退'));
       expect(find.text('多网络策略与回退'), findsOneWidget);
-
-      // 规则集编辑已迁到「规则集」页签，这里只剩引导卡片。
-      await scrollRoutePanelTo(tester, find.text('规则集 (rule_set)'));
-      expect(find.text('规则集 (rule_set)'), findsOneWidget);
-      expect(
-        find.textContaining('已移至顶部「规则集」页签集中管理'),
-        findsOneWidget,
-      );
       expect(tester.takeException(), isNull);
     });
 
@@ -1059,12 +1051,6 @@ void main() {
       for (final chip in chips) {
         expect(chip.onSelected, isNull);
       }
-
-      await scrollRoutePanelTo(tester, find.text('规则集 (rule_set)'));
-      expect(
-        find.textContaining('已移至顶部「规则集」页签集中管理'),
-        findsOneWidget,
-      );
       expect(tester.takeException(), isNull);
     });
 

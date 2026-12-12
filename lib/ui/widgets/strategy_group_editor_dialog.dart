@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/models/strategy_group_config.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
+import 'meridian_dialog.dart';
 
 /// 新增 / 编辑自定义策略组的对话框。
 ///
@@ -198,19 +199,15 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
       context: context,
       builder: (context) {
         final mc = context.mc;
-        return AlertDialog(
-          title: Text(
-            '删除策略组',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: mc.inkPrimary,
-            ),
-          ),
+        return MeridianDialog(
+          title: '删除策略组',
+          icon: Icons.warning_amber_rounded,
+          iconColor: mc.danger,
+          maxWidth: 420,
           content: Text(
             '确定删除策略组「${initial.tag}」？删除后不可恢复。',
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 13,
               height: 1.5,
               color: mc.inkSecondary,
             ),
@@ -222,7 +219,10 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
             ),
             FilledButton(
               key: const ValueKey('strategy-group-delete-confirm'),
-              style: FilledButton.styleFrom(backgroundColor: mc.danger),
+              style: FilledButton.styleFrom(
+                backgroundColor: mc.danger,
+                foregroundColor: Colors.white,
+              ),
               onPressed: () => Navigator.of(context).pop(true),
               child: const Text('删除'),
             ),
@@ -257,25 +257,14 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return AlertDialog(
-      title: Text(
-        _isEditing ? '编辑策略组' : '新增策略组',
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: mc.inkPrimary,
-        ),
-      ),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 560,
-          maxHeight: MediaQuery.of(context).size.height * 0.72,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+    return MeridianDialog(
+      title: _isEditing ? '编辑策略组' : '新增策略组',
+      icon: Icons.call_split_rounded,
+      maxWidth: 560,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
               TextField(
                 key: const ValueKey('strategy-group-tag'),
                 controller: _tagCtrl,
@@ -343,9 +332,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
                   messages: [_actionError!],
                 ),
               ],
-            ],
-          ),
-        ),
+        ],
       ),
       actions: [
         if (_isEditing)

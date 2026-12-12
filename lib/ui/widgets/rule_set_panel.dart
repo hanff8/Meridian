@@ -8,6 +8,7 @@ import '../../core/models/dns_route_options.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_components.dart';
+import 'meridian_dialog.dart';
 
 /// 「路由与 DNS · 规则集」页签。
 ///
@@ -778,52 +779,42 @@ class _SourceDialogState extends State<_SourceDialog> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return AlertDialog(
-      title: Text(
-        widget.initial == null ? '新增规则集源' : '编辑规则集源',
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: mc.inkPrimary,
-        ),
-      ),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: '名称',
-                  hintText: 'jsDelivr CDN',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _urlCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'URL 模板',
-                  hintText: 'https://cdn.example.com/rules/{tag}.{ext}',
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '支持 {kind} / {tag} / {ext} 占位符；必须为 http:// 或 https:// 地址。',
-                style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  _error!,
-                  style: TextStyle(fontSize: 11.5, color: mc.danger),
-                ),
-              ],
-            ],
+    return MeridianDialog(
+      title: widget.initial == null ? '新增规则集源' : '编辑规则集源',
+      icon: Icons.dns_outlined,
+      maxWidth: 480,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: '名称',
+              hintText: 'jsDelivr CDN',
+            ),
           ),
-        ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _urlCtrl,
+            decoration: const InputDecoration(
+              labelText: 'URL 模板',
+              hintText: 'https://cdn.example.com/rules/{tag}.{ext}',
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '支持 {kind} / {tag} / {ext} 占位符；必须为 http:// 或 https:// 地址。',
+            style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              style: TextStyle(fontSize: 11.5, color: mc.danger),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
@@ -950,110 +941,100 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return AlertDialog(
-      title: Text(
-        widget.initial == null ? '新增规则集' : '编辑规则集',
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: mc.inkPrimary,
-        ),
-      ),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<_RuleSetLocation>(
-                isExpanded: true,
-                initialValue: _mode,
-                decoration: const InputDecoration(labelText: '来源方式'),
-                items: const [
-                  DropdownMenuItem(
-                    value: _RuleSetLocation.hub,
-                    child: Text('跟随规则集中心模板'),
-                  ),
-                  DropdownMenuItem(
-                    value: _RuleSetLocation.url,
-                    child: Text('指定固定下载地址'),
-                  ),
-                  DropdownMenuItem(
-                    value: _RuleSetLocation.local,
-                    child: Text('本地文件'),
-                  ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _mode = v);
-                },
+    return MeridianDialog(
+      title: widget.initial == null ? '新增规则集' : '编辑规则集',
+      icon: Icons.rule_folder_outlined,
+      maxWidth: 480,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<_RuleSetLocation>(
+            isExpanded: true,
+            initialValue: _mode,
+            decoration: const InputDecoration(labelText: '来源方式'),
+            items: const [
+              DropdownMenuItem(
+                value: _RuleSetLocation.hub,
+                child: Text('跟随规则集中心模板'),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _tagCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Tag（唯一标识）',
-                  hintText: 'geosite-cn / geoip-cn',
-                ),
+              DropdownMenuItem(
+                value: _RuleSetLocation.url,
+                child: Text('指定固定下载地址'),
               ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<RouteRuleSetFormat>(
-                isExpanded: true,
-                initialValue: _format,
-                decoration: const InputDecoration(labelText: '格式'),
-                items: RouteRuleSetFormat.values
-                    .map(
-                      (f) => DropdownMenuItem(
-                        value: f,
-                        child: Text(f.label),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _format = v);
-                },
+              DropdownMenuItem(
+                value: _RuleSetLocation.local,
+                child: Text('本地文件'),
               ),
-              const SizedBox(height: 10),
-              if (_mode == _RuleSetLocation.local) ...[
-                TextField(
-                  controller: _pathCtrl,
-                  decoration: const InputDecoration(
-                    labelText: '本地文件路径',
-                    hintText: '/path/to/rules.srs',
-                  ),
-                ),
-              ] else if (_mode == _RuleSetLocation.url) ...[
-                TextField(
-                  controller: _urlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: '下载地址',
-                    hintText: 'https://example.com/geosite-cn.srs',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _intervalCtrl,
-                  decoration: const InputDecoration(
-                    labelText: '更新间隔（可选）',
-                    hintText: '1d',
-                  ),
-                ),
-              ] else ...[
-                Text(
-                  '保存时按规则集中心模板展开真实下载地址，并先行下载缓存。',
-                  style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
-                ),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  _error!,
-                  style: TextStyle(fontSize: 11.5, color: mc.danger),
-                ),
-              ],
             ],
+            onChanged: (v) {
+              if (v != null) setState(() => _mode = v);
+            },
           ),
-        ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _tagCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Tag（唯一标识）',
+              hintText: 'geosite-cn / geoip-cn',
+            ),
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<RouteRuleSetFormat>(
+            isExpanded: true,
+            initialValue: _format,
+            decoration: const InputDecoration(labelText: '格式'),
+            items: RouteRuleSetFormat.values
+                .map(
+                  (f) => DropdownMenuItem(
+                    value: f,
+                    child: Text(f.label),
+                  ),
+                )
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setState(() => _format = v);
+            },
+          ),
+          const SizedBox(height: 10),
+          if (_mode == _RuleSetLocation.local) ...[
+            TextField(
+              controller: _pathCtrl,
+              decoration: const InputDecoration(
+                labelText: '本地文件路径',
+                hintText: '/path/to/rules.srs',
+              ),
+            ),
+          ] else if (_mode == _RuleSetLocation.url) ...[
+            TextField(
+              controller: _urlCtrl,
+              decoration: const InputDecoration(
+                labelText: '下载地址',
+                hintText: 'https://example.com/geosite-cn.srs',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _intervalCtrl,
+              decoration: const InputDecoration(
+                labelText: '更新间隔（可选）',
+                hintText: '1d',
+              ),
+            ),
+          ] else ...[
+            Text(
+              '保存时按规则集中心模板展开真实下载地址，并先行下载缓存。',
+              style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              style: TextStyle(fontSize: 11.5, color: mc.danger),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(

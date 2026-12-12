@@ -183,19 +183,31 @@ class _RoutingScreenState extends State<RoutingScreen>
   // 路由规则操作
   // ---------------------------------------------------------------------------
 
+  /// 统一新增路由规则入口：整合快速规则、Loon/Surge 语法与 sing-box 高级规则，
+  /// 混合模式下同样可用（新增规则将自动置顶优先于原配置规则）。
   Future<void> _addRouteRule() async {
-    final rule = await _showRouteRuleDialog(
-      title: '新增路由规则',
-      initial: RouteRule(
-        id: 'route-${DateTime.now().millisecondsSinceEpoch}',
-        action: RouteRuleAction.route,
-        outbound: 'proxy',
-        enabled: true,
-      ),
+    final result = await showAddRouteRuleDialog(
+      context,
+      controller: widget.controller,
+      hybridMode: _isRouteHybrid,
     );
-    if (rule == null) return;
-    final rules = List<RouteRule>.from(_settings.routeRules)..add(rule);
-    await _saveRule(_settings.copyWith(routeRules: rules), rule.ruleSets);
+    if (result == null || !mounted) return;
+    setState(() {});
+    final parts = <String>[
+      if (result.added > 0) '新增 ${result.added} 条',
+      if (result.updated > 0) '更新 ${result.updated} 条',
+      if (result.skipped > 0) '跳过 ${result.skipped} 条',
+    ];
+    final summary = parts.isEmpty ? '规则未变化' : parts.join('，');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$summary，核心已热重载生效'),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   Future<void> _editRouteRule(RouteRule rule) async {
@@ -241,35 +253,6 @@ class _RoutingScreenState extends State<RoutingScreen>
         const SnackBar(content: Text('已恢复默认路由规则')),
       );
     }
-  }
-
-  /// 动态规则入口：混合模式下也允许使用。
-  ///
-  /// 动态规则由 [AppController.addDynamicRouteRules] 直接写进设置并热重载，
-  /// 混合模式下 `_overlayRoute` 会把它排在配置文件规则之前，因此不需要
-  /// 打开「覆盖原配置」。
-  Future<void> _openDynamicRuleDialog() async {
-    final result = await showDynamicRuleDialog(
-      context,
-      controller: widget.controller,
-    );
-    if (result == null || !mounted) return;
-    setState(() {});
-    final parts = <String>[
-      if (result.added > 0) '新增 ${result.added} 条',
-      if (result.updated > 0) '更新 ${result.updated} 条',
-      if (result.skipped > 0) '跳过 ${result.skipped} 条',
-    ];
-    final summary = parts.isEmpty ? '规则未变化' : parts.join('，');
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('$summary，核心已热重载生效'),
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
   }
 
   @override
@@ -583,29 +566,31 @@ class _RoutingScreenState extends State<RoutingScreen>
       unsupportedCount: widget.controller.unsupportedRouteRules.length,
       toolbar: _RulesToolbar(
         count: rules.length,
-        onAdd: locked ? null : _addRouteRule,
+        onAdd: _addRouteRule,
         onRestore: locked ? null : _restoreDefaultRouteRules,
         addLabel: '新增路由规则',
-        onDynamic: _openDynamicRuleDialog,
       ),
       emptyText: '尚无路由规则，可新增或恢复默认规则。',
       itemCount: rules.length,
       itemKey: (i) => ValueKey<String>('route-rule-${rules[i].id}'),
-      itemBuilder: (i) => _RuleCard(
-        index: i,
-        summary: _routeRuleSummary(rules[i]),
-        enabled: rules[i].enabled,
-        locked: locked,
-        dragHandle: _dragHandle(i, locked),
-        onToggle: (v) => _toggleRouteRule(rules[i], v),
-        onEdit: () => _editRouteRule(rules[i]),
-        onDelete: () => _deleteRouteRule(rules[i]),
-        onMoveUp: i == 0 ? null : () => _moveRouteRule(i, i - 1),
-        onMoveDown: i == rules.length - 1
-            ? null
-            : () => _moveRouteRule(i, i + 1),
-        accentColor: mc.signalUp,
-      ),
+      itemBuilder: (i) {
+        final ruleLocked = locked && !rules[i].id.startsWith('dyn-');
+        return _RuleCard(
+          index: i,
+          summary: _routeRuleSummary(rules[i]),
+          enabled: rules[i].enabled,
+          locked: ruleLocked,
+          dragHandle: _dragHandle(i, locked),
+          onToggle: (v) => _toggleRouteRule(rules[i], v),
+          onEdit: () => _editRouteRule(rules[i]),
+          onDelete: () => _deleteRouteRule(rules[i]),
+          onMoveUp: i == 0 ? null : () => _moveRouteRule(i, i - 1),
+          onMoveDown: i == rules.length - 1
+              ? null
+              : () => _moveRouteRule(i, i + 1),
+          accentColor: mc.signalUp,
+        );
+      },
       onReorder: (oldIndex, newIndex) {
         unawaited(widget.controller.reorderRouteRules(oldIndex, newIndex));
       },
@@ -637,19 +622,8 @@ class _RoutingScreenState extends State<RoutingScreen>
     return tags.toList(growable: false);
   }
 
-  /// 规则集候选：已配置且启用的 tag + 官方 `.srs` 预设。
-  ///
-  /// 预设即使尚未添加到 `settings.routeRuleSets` 也展示出来；保存规则时由
-  /// [AppController.saveRuleWithRuleSets] 自动补上定义并预下载，避免写出
-  /// 悬空的 rule_set 引用。
-  List<String> get _availableRuleSets {
-    final tags = <String>{
-      for (final entry in _settings.routeRuleSets)
-        if (entry.enabled && entry.tag.trim().isNotEmpty) entry.tag.trim(),
-      for (final preset in kSingBoxRuleSetPresets) preset.tag,
-    };
-    return tags.toList(growable: false);
-  }
+  /// 规则集候选：仅基于当前已有的规则集（启用的自定义规则集 + 生效配置自带）。
+  List<String> get _availableRuleSets => widget.controller.availableRuleSetTags;
 
   /// 出站候选：逻辑出口 proxy / direct、当前配置里真实的出站 tag，以及
   /// displayGroups 暴露的策略组（含自定义策略组），让路由规则可以直接分流到组。
@@ -802,7 +776,6 @@ class _RulesToolbar extends StatelessWidget {
     required this.onAdd,
     required this.onRestore,
     required this.addLabel,
-    this.onDynamic,
   });
 
   final int count;
@@ -811,9 +784,6 @@ class _RulesToolbar extends StatelessWidget {
   final VoidCallback? onAdd;
   final VoidCallback? onRestore;
   final String addLabel;
-
-  /// 动态规则入口。混合模式下仍可点击（规则会置顶生效）。
-  final VoidCallback? onDynamic;
 
   @override
   Widget build(BuildContext context) {
@@ -835,19 +805,6 @@ class _RulesToolbar extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (onDynamic != null)
-              OutlinedButton.icon(
-                onPressed: onDynamic,
-                icon: const Icon(Icons.rule_folder_outlined, size: 15),
-                label: const Text(
-                  '动态规则 (Loon/Surge)',
-                  style: TextStyle(fontSize: 13),
-                ),
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  minimumSize: const Size(0, 32),
-                ),
-              ),
             OutlinedButton.icon(
               onPressed: onRestore,
               icon: const Icon(Icons.restore_rounded, size: 15),
@@ -876,12 +833,11 @@ class _RulesToolbar extends StatelessWidget {
 /// 混合只读提示的作用域：DNS 与路由分别指向各自的覆盖开关。
 enum _HybridScope {
   dns(
-    '当前以配置文件为准，打开「覆盖原配置的 DNS」后才能编辑；'
-    '动态规则仍可添加，并会优先于配置文件里已有的规则',
+    '当前以配置文件为准，打开「覆盖原配置的 DNS」后才能编辑',
   ),
   route(
-    '当前以配置文件为准，打开「覆盖原配置的路由」后才能编辑；'
-    '动态规则仍可添加，并会优先于配置文件里已有的规则',
+    '当前以配置文件为准，打开「覆盖原配置的路由」后才能编辑原有规则；'
+    '仍可直接点击「新增路由规则」（将置顶优先于原配置规则）',
   );
 
   const _HybridScope(this.message);

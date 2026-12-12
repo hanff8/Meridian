@@ -4,14 +4,20 @@ import '../../core/config/dns_route_builder.dart';
 import '../../core/config/dynamic_rule_parser.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
+import 'meridian_dialog.dart';
+import 'route_rule_editor_dialog.dart';
+import 'rule_set_picker.dart';
 
-/// 打开「动态添加分流规则」对话框。
-///
-/// [destination] / [processName] / [connectionId] 来自「实时连接」页：目标与
-/// 进程用于生成智能候选，connectionId 用于勾选「添加后断开该连接」。
-Future<DynamicRuleAddResult?> showDynamicRuleDialog(
+/// 统一「新增路由规则」弹窗的初始模式。
+enum RouteRuleDialogMode { quick, batch, advanced }
+
+/// 打开统一的「新增路由规则」对话框（整合快速规则、Loon/Surge 语法批量导入与
+/// sing-box 高级结构化编辑，消除「新增路由规则」与「动态规则」的功能重合）。
+Future<DynamicRuleAddResult?> showAddRouteRuleDialog(
   BuildContext context, {
   required AppController controller,
+  RouteRuleDialogMode initialMode = RouteRuleDialogMode.quick,
+  bool hybridMode = false,
   String destination = '',
   String processName = '',
   String? connectionId,
@@ -21,6 +27,8 @@ Future<DynamicRuleAddResult?> showDynamicRuleDialog(
     barrierDismissible: false,
     builder: (_) => DynamicRuleDialog(
       controller: controller,
+      initialMode: initialMode,
+      hybridMode: hybridMode,
       destination: destination,
       processName: processName,
       connectionId: connectionId,
@@ -28,24 +36,47 @@ Future<DynamicRuleAddResult?> showDynamicRuleDialog(
   );
 }
 
-/// Loon / Surge 风格的动态规则对话框。
+/// 兼容入口：从「实时连接」「DNS 查询」快速添加分流规则。
+Future<DynamicRuleAddResult?> showDynamicRuleDialog(
+  BuildContext context, {
+  required AppController controller,
+  String destination = '',
+  String processName = '',
+  String? connectionId,
+}) {
+  final settings = controller.settings;
+  final hasRaw = controller.activeProfile?.hasRawJson ?? false;
+  return showAddRouteRuleDialog(
+    context,
+    controller: controller,
+    initialMode: RouteRuleDialogMode.quick,
+    hybridMode: !settings.overrideProfileRoute && hasRaw,
+    destination: destination,
+    processName: processName,
+    connectionId: connectionId,
+  );
+}
+
+/// 统一的路由规则添加对话框。
 ///
-/// 两个模式：
-///   1. 快速规则：类型 + 匹配值 + 策略，带连接智能候选与实时语法预览；
-///   2. 语法粘贴：多行 `类型,匹配值,策略`，实时显示识别数量与逐行错误。
-///
-/// 提交直接调用 [AppController.addDynamicRouteRules]：持久化并热重载内核，
-/// 因此新增规则立刻生效，不需要用户再去重启隧道。
+/// 三种模式合一：
+///   1. 快速规则：单条 Loon / Surge 风格规则（支持连接智能建议与已有 `rule_set` 下拉）；
+///   2. Loon / Surge 语法：多行批量粘贴并实时校验；
+///   3. 高级规则：完整 sing-box v1.14 7 种 action 与多字段匹配条件编辑。
 class DynamicRuleDialog extends StatefulWidget {
   const DynamicRuleDialog({
     super.key,
     required this.controller,
+    this.initialMode = RouteRuleDialogMode.quick,
+    this.hybridMode = false,
     this.destination = '',
     this.processName = '',
     this.connectionId,
   });
 
   final AppController controller;
+  final RouteRuleDialogMode initialMode;
+  final bool hybridMode;
   final String destination;
   final String processName;
   final String? connectionId;
@@ -57,6 +88,8 @@ class DynamicRuleDialog extends StatefulWidget {
 class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
   final TextEditingController _valueController = TextEditingController();
   final TextEditingController _batchController = TextEditingController();
+  final GlobalKey<RouteRuleFormBodyState> _advancedFormKey =
+      GlobalKey<RouteRuleFormBodyState>();
 
   late final List<DynamicRuleSuggestion> _suggestions =
       suggestDynamicRuleCandidates(
@@ -64,7 +97,7 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
     processName: widget.processName,
   );
 
-  bool _batchMode = false;
+  late RouteRuleDialogMode _mode = widget.initialMode;
   String _typeLabel = DynamicRuleType.domainSuffix.label;
   String _policy = 'PROXY';
   bool _prepend = true;
@@ -72,13 +105,41 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
   bool _submitting = false;
   String? _error;
 
-  String get _proxyTag => widget.controller.settings.effectiveRouteProxyOutboundTag;
+  String get _proxyTag =>
+      widget.controller.settings.effectiveRouteProxyOutboundTag;
+
+  List<String> get _availableRuleSets => widget.controller.availableRuleSetTags;
+
+  List<String> get _availableDnsServers {
+    final s = widget.controller.settings;
+    final tags = <String>{
+      s.effectiveDnsRemoteServerTag,
+      s.effectiveDnsDirectServerTag,
+      s.effectiveDnsLocalServerTag,
+      for (final server in s.customDnsServers)
+        if (server.enabled && server.tag.trim().isNotEmpty) server.tag.trim(),
+      s.dnsFinal,
+    }..removeWhere((tag) => tag.trim().isEmpty);
+    return tags.toList(growable: false);
+  }
+
+  List<String> get _availableOutbounds {
+    final s = widget.controller.settings;
+    final tags = <String>{
+      'proxy',
+      'direct',
+      s.effectiveRouteProxyOutboundTag,
+      for (final group in widget.controller.displayGroups)
+        if (group.name.trim().isNotEmpty) group.name.trim(),
+      for (final node in widget.controller.activeProfile?.nodes ?? const [])
+        if (node.tag.trim().isNotEmpty) node.tag.trim(),
+    }..removeWhere((tag) => tag.trim().isEmpty);
+    return tags.toList(growable: false);
+  }
 
   @override
   void initState() {
     super.initState();
-    // 连接入口直接预填最贴近的候选：有父域名就用 DOMAIN-SUFFIX，否则用
-    // 精确域名 / IP-CIDR；这样用户点开就能直接提交。
     if (_suggestions.isNotEmpty) {
       _typeLabel = _suggestions.first.type.label;
       _valueController.text = _suggestions.first.value;
@@ -122,9 +183,81 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
     return options;
   }
 
+  void _onTypeChanged(String value) {
+    setState(() {
+      _typeLabel = value;
+      _error = null;
+      if (value == DynamicRuleType.ruleSet.label) {
+        final tags = _availableRuleSets;
+        if (!tags.contains(_valueController.text.trim())) {
+          _valueController.text = tags.isNotEmpty ? tags.first : '';
+        }
+      }
+    });
+  }
+
   Future<void> _submit() async {
+    final bool forceTop = widget.hybridMode || _prepend;
+    if (_mode == RouteRuleDialogMode.advanced) {
+      final built = _advancedFormKey.currentState?.buildRuleOrError();
+      if (built == null) return;
+      if (built.error != null || built.rule == null) {
+        setState(() => _error = built.error ?? '请检查规则配置');
+        return;
+      }
+      final rule = built.rule!;
+      setState(() {
+        _submitting = true;
+        _error = null;
+      });
+      try {
+        if (forceTop) {
+          final result = await widget.controller.addDynamicRouteRules(
+            [rule],
+            prepend: true,
+            closeConnectionId: _closeConnection ? widget.connectionId : null,
+          );
+          if (!mounted) return;
+          Navigator.of(context).pop(result);
+        } else {
+          final updatedRules = List<RouteRule>.from(
+            widget.controller.settings.routeRules,
+          )..add(rule);
+          final res = await widget.controller.saveRuleWithRuleSets(
+            updated: widget.controller.settings.copyWith(
+              routeRules: updatedRules,
+            ),
+            referencedRuleSetTags: rule.ruleSets,
+          );
+          if (!mounted) return;
+          if (!res.ok) {
+            setState(() {
+              _submitting = false;
+              _error = res.error ?? '保存规则失败';
+            });
+            return;
+          }
+          Navigator.of(context).pop(
+            DynamicRuleAddResult(
+              added: 1,
+              updated: 0,
+              skipped: 0,
+              total: updatedRules.length,
+            ),
+          );
+        }
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _submitting = false;
+          _error = '添加失败：${'$error'.replaceFirst('Exception: ', '')}';
+        });
+      }
+      return;
+    }
+
     final List<RouteRule> rules;
-    if (_batchMode) {
+    if (_mode == RouteRuleDialogMode.batch) {
       final parsed = _batchResult;
       if (parsed.rules.isEmpty) {
         setState(() => _error = parsed.errors.isEmpty
@@ -136,7 +269,9 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
     } else {
       final rule = _previewRule();
       if (rule == null) {
-        setState(() => _error = '请填写合法的规则类型与匹配值');
+        setState(() => _error = _typeLabel == DynamicRuleType.ruleSet.label
+            ? '请选择当前已有的规则集'
+            : '请填写合法的规则类型与匹配值');
         return;
       }
       rules = [rule];
@@ -149,7 +284,7 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
     try {
       final result = await widget.controller.addDynamicRouteRules(
         rules,
-        prepend: _prepend,
+        prepend: forceTop,
         closeConnectionId: _closeConnection ? widget.connectionId : null,
       );
       if (!mounted) return;
@@ -166,65 +301,43 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return AlertDialog(
-      backgroundColor: mc.surfaceElevated,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
-      titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-      contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      title: Row(
+    return MeridianDialog(
+      title: '新增路由规则',
+      subtitle: widget.destination.isNotEmpty ? widget.destination : null,
+      icon: Icons.alt_route_rounded,
+      iconColor: mc.accent,
+      maxWidth: 580,
+      showCloseButton: !_submitting,
+      onClose: _submitting ? null : () => Navigator.of(context).pop(),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.rule_folder_outlined, size: 18, color: mc.accent),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '动态添加分流规则',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: mc.inkPrimary,
-              ),
-            ),
+          _ModeToggle(
+            mode: _mode,
+            onChanged: (value) => setState(() {
+              _mode = value;
+              _error = null;
+            }),
           ),
+          const SizedBox(height: 14),
+          switch (_mode) {
+            RouteRuleDialogMode.quick => _buildQuickForm(mc),
+            RouteRuleDialogMode.batch => _buildBatchEditor(mc),
+            RouteRuleDialogMode.advanced => _buildAdvancedEditor(),
+          },
+          const SizedBox(height: 12),
+          _buildOptions(mc),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            _ErrorBanner(message: _error!),
+          ],
         ],
-      ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.destination.isNotEmpty) ...[
-                _ContextLine(destination: widget.destination),
-                const SizedBox(height: 10),
-              ],
-              _ModeToggle(
-                batchMode: _batchMode,
-                onChanged: (value) => setState(() {
-                  _batchMode = value;
-                  _error = null;
-                }),
-              ),
-              const SizedBox(height: 14),
-              if (_batchMode) _buildBatchEditor(mc) else _buildQuickForm(mc),
-              const SizedBox(height: 12),
-              _buildOptions(mc),
-              if (_error != null) ...[
-                const SizedBox(height: 10),
-                _ErrorBanner(message: _error!),
-              ],
-            ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
           onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: Text(
-            '取消',
-            style: TextStyle(color: mc.accent, fontWeight: FontWeight.w600),
-          ),
+          child: const Text('取消'),
         ),
         FilledButton.icon(
           onPressed: _submitting ? null : _submit,
@@ -234,16 +347,12 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
                   height: 14,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(Icons.bolt_rounded, size: 16),
+              : const Icon(Icons.check_rounded, size: 16),
           label: Text(
-            _batchMode
+            _mode == RouteRuleDialogMode.batch
                 ? '添加 ${_batchResult.rules.length} 条规则'
                 : '添加规则',
             style: const TextStyle(fontSize: 13),
-          ),
-          style: FilledButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            minimumSize: const Size(0, 34),
           ),
         ),
       ],
@@ -252,11 +361,12 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
 
   Widget _buildQuickForm(MeridianColors mc) {
     final preview = _previewRule();
+    final isRuleSet = _typeLabel == DynamicRuleType.ruleSet.label;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_suggestions.isNotEmpty) ...[
-          _SectionLabel('智能建议'),
+          const _SectionLabel('智能建议'),
           const SizedBox(height: 6),
           Wrap(
             spacing: 6,
@@ -277,11 +387,9 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
           ),
           const SizedBox(height: 12),
         ],
-        _SectionLabel('规则类型'),
+        const _SectionLabel('规则类型'),
         const SizedBox(height: 6),
         DropdownButtonFormField<String>(
-          // initialValue 只在首帧生效；点智能建议会改类型，必须换 key 重建，
-          // 否则下拉框仍显示旧类型。
           key: ValueKey('dyn-rule-type-$_typeLabel'),
           initialValue: _typeLabel,
           isExpanded: true,
@@ -297,30 +405,38 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
               ),
           ],
           onChanged: (value) {
-            if (value == null) return;
-            setState(() {
-              _typeLabel = value;
-              _error = null;
-            });
+            if (value != null) _onTypeChanged(value);
           },
         ),
         const SizedBox(height: 10),
-        _SectionLabel('匹配值'),
+        _SectionLabel(isRuleSet ? '选择规则集' : '匹配值'),
         const SizedBox(height: 6),
-        TextField(
-          controller: _valueController,
-          onChanged: (_) => setState(() => _error = null),
-          style: MeridianTheme.mono(size: 13, color: mc.inkPrimary),
-          decoration: InputDecoration(
-            isDense: true,
-            hintText: _hintForType(_typeLabel),
-            hintStyle: TextStyle(fontSize: 12, color: mc.inkMuted),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        if (isRuleSet)
+          SingleRuleSetDropdown(
+            availableTags: _availableRuleSets,
+            value: _valueController.text,
+            onChanged: (picked) => setState(() {
+              _valueController.text = picked ?? '';
+              _error = null;
+            }),
+          )
+        else
+          TextField(
+            controller: _valueController,
+            onChanged: (_) => setState(() => _error = null),
+            style: MeridianTheme.mono(size: 13, color: mc.inkPrimary),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: _hintForType(_typeLabel),
+              hintStyle: TextStyle(fontSize: 12, color: mc.inkMuted),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 11,
+              ),
+            ),
           ),
-        ),
         const SizedBox(height: 12),
-        _SectionLabel('策略 / 出站'),
+        const _SectionLabel('策略 / 出站'),
         const SizedBox(height: 6),
         Wrap(
           spacing: 6,
@@ -340,7 +456,9 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
         const SizedBox(height: 12),
         _PreviewPill(
           text: preview == null
-              ? '填写匹配值后显示 Loon / Surge 预览'
+              ? (isRuleSet
+                  ? '选择规则集后显示 Loon / Surge 预览'
+                  : '填写匹配值后显示 Loon / Surge 预览')
               : formatRouteRuleAsLoonSurge(preview, proxyTag: _proxyTag),
         ),
       ],
@@ -353,7 +471,7 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionLabel('Loon / Surge 语法（每行一条）'),
+        const _SectionLabel('Loon / Surge 语法（每行一条）'),
         const SizedBox(height: 6),
         TextField(
           controller: _batchController,
@@ -368,8 +486,10 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
                 'IP-CIDR,192.168.0.0/16,DIRECT,no-resolve\n'
                 'PROCESS-NAME,steam.exe,DIRECT',
             hintStyle: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 10,
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -417,12 +537,29 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
     );
   }
 
+  Widget _buildAdvancedEditor() {
+    return RouteRuleFormBody(
+      key: _advancedFormKey,
+      initial: RouteRule(
+        id: 'route-${DateTime.now().millisecondsSinceEpoch}',
+        action: RouteRuleAction.route,
+        outbound: _proxyTag,
+        enabled: true,
+      ),
+      availableOutbounds: _availableOutbounds,
+      availableDnsServers: _availableDnsServers,
+      availableInbounds: const ['mixed-in', 'tun-in'],
+      availableRuleSets: _availableRuleSets,
+    );
+  }
+
   Widget _buildOptions(MeridianColors mc) {
+    final lockedTop = widget.hybridMode;
     return Column(
       children: [
         SwitchListTile.adaptive(
-          value: _prepend,
-          onChanged: (value) => setState(() => _prepend = value),
+          value: lockedTop ? true : _prepend,
+          onChanged: lockedTop ? null : (v) => setState(() => _prepend = v),
           contentPadding: EdgeInsets.zero,
           dense: true,
           visualDensity: VisualDensity.compact,
@@ -436,7 +573,9 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
             ),
           ),
           subtitle: Text(
-            '动态规则优先于配置文件里已有的规则',
+            lockedTop
+                ? '当前以配置文件为准，新增规则自动置顶并优先于原配置规则'
+                : '置顶规则优先于配置文件里已有的规则，并立即热重载生效',
             style: TextStyle(fontSize: 11, color: mc.inkMuted),
           ),
         ),
@@ -476,49 +615,16 @@ String _hintForType(String label) {
     DynamicRuleType.packageName => 'com.example.app',
     DynamicRuleType.protocol => 'tls / http / quic',
     DynamicRuleType.network => 'tcp / udp',
-    DynamicRuleType.ruleSet => '已定义的 rule_set tag',
+    DynamicRuleType.ruleSet => '选择当前已有规则集',
     null => '',
   };
 }
 
-class _ContextLine extends StatelessWidget {
-  const _ContextLine({required this.destination});
-
-  final String destination;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: mc.border),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.link_rounded, size: 14, color: mc.inkMuted),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              destination,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: MeridianTheme.mono(size: 12, color: mc.inkSecondary),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ModeToggle extends StatelessWidget {
-  const _ModeToggle({required this.batchMode, required this.onChanged});
+  const _ModeToggle({required this.mode, required this.onChanged});
 
-  final bool batchMode;
-  final ValueChanged<bool> onChanged;
+  final RouteRuleDialogMode mode;
+  final ValueChanged<RouteRuleDialogMode> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -528,13 +634,18 @@ class _ModeToggle extends StatelessWidget {
       children: [
         _PickChip(
           label: '快速规则',
-          selected: !batchMode,
-          onTap: () => onChanged(false),
+          selected: mode == RouteRuleDialogMode.quick,
+          onTap: () => onChanged(RouteRuleDialogMode.quick),
         ),
         _PickChip(
           label: 'Loon / Surge 语法',
-          selected: batchMode,
-          onTap: () => onChanged(true),
+          selected: mode == RouteRuleDialogMode.batch,
+          onTap: () => onChanged(RouteRuleDialogMode.batch),
+        ),
+        _PickChip(
+          label: '高级规则 (sing-box)',
+          selected: mode == RouteRuleDialogMode.advanced,
+          onTap: () => onChanged(RouteRuleDialogMode.advanced),
         ),
       ],
     );

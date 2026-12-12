@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../../core/config/route_editor.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_components.dart';
+import 'meridian_dialog.dart';
+import 'rule_set_picker.dart';
 
 /// 路由编辑面板：编辑一份 sing-box 配置中的策略组与路由规则。
 ///
@@ -410,9 +412,14 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
     final config = _config;
     if (config == null) return;
     final tags = outboundTags(config);
+    final ruleSetTags = _draftRuleSetTags(config);
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => _RuleDialog(tags: tags, rule: rule),
+      builder: (_) => _RuleDialog(
+        tags: tags,
+        ruleSetTags: ruleSetTags,
+        rule: rule,
+      ),
     );
     if (result == null) return;
     if (index < 0) {
@@ -420,6 +427,20 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
     } else {
       _apply((c) => updateRule(c, index, result), message: '已更新规则');
     }
+  }
+
+  List<String> _draftRuleSetTags(Map<String, dynamic> config) {
+    final route = config['route'];
+    if (route is! Map) return const [];
+    final sets = route['rule_set'];
+    if (sets is! List) return const [];
+    final tags = <String>[];
+    final seen = <String>{};
+    for (final raw in sets.whereType<Map>()) {
+      final tag = (raw['tag'] as String?)?.trim() ?? '';
+      if (tag.isNotEmpty && seen.add(tag)) tags.add(tag);
+    }
+    return tags;
   }
 }
 
@@ -620,74 +641,68 @@ class _GroupDialogState extends State<_GroupDialog> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return AlertDialog(
-      title: Text(widget.group == null ? '新增策略组' : '编辑策略组'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _EditorField(
-              controller: _tagController,
-              label: '策略组 tag',
-              helperText: '例如 proxy / auto',
+    return MeridianDialog(
+      title: widget.group == null ? '新增策略组' : '编辑策略组',
+      icon: Icons.call_split_rounded,
+      maxWidth: 460,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _EditorField(
+            controller: _tagController,
+            label: '策略组 tag',
+            helperText: '例如 proxy / auto',
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '类型',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: mc.inkSecondary,
             ),
-            const SizedBox(height: 12),
-            Text(
-              '类型',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: mc.inkSecondary,
-              ),
+          ),
+          const SizedBox(height: 6),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'selector', label: Text('selector')),
+              ButtonSegment(value: 'urltest', label: Text('urltest')),
+            ],
+            selected: {_type},
+            onSelectionChanged: (s) => setState(() => _type = s.first),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            '成员（从现有 outbound tag 选择）',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: mc.inkSecondary,
             ),
-            const SizedBox(height: 6),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'selector', label: Text('selector')),
-                ButtonSegment(value: 'urltest', label: Text('urltest')),
-              ],
-              selected: {_type},
-              onSelectionChanged: (s) => setState(() => _type = s.first),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '成员（从现有 outbound tag 选择）',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: mc.inkSecondary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 200),
-              child: SingleChildScrollView(
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final tag in widget.tags)
-                      FilterChip(
-                        label: Text(tag),
-                        selected: _selectedMembers.contains(tag),
-                        onSelected: (sel) {
-                          setState(() {
-                            if (sel) {
-                              _selectedMembers.add(tag);
-                            } else {
-                              _selectedMembers.remove(tag);
-                            }
-                          });
-                        },
-                      ),
-                  ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final tag in widget.tags)
+                FilterChip(
+                  label: Text(tag),
+                  selected: _selectedMembers.contains(tag),
+                  onSelected: (sel) {
+                    setState(() {
+                      if (sel) {
+                        _selectedMembers.add(tag);
+                      } else {
+                        _selectedMembers.remove(tag);
+                      }
+                    });
+                  },
                 ),
-              ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -715,9 +730,14 @@ class _GroupDialogState extends State<_GroupDialog> {
 
 /// 路由规则新增/编辑对话框。
 class _RuleDialog extends StatefulWidget {
-  const _RuleDialog({required this.tags, this.rule});
+  const _RuleDialog({
+    required this.tags,
+    this.ruleSetTags = const [],
+    this.rule,
+  });
 
   final List<String> tags;
+  final List<String> ruleSetTags;
   final Map<String, dynamic>? rule;
 
   @override
@@ -727,6 +747,7 @@ class _RuleDialog extends StatefulWidget {
 class _RuleDialogState extends State<_RuleDialog> {
   late String _matchKey;
   late final TextEditingController _valueController;
+  List<String> _selectedRuleSets = [];
   String? _outbound;
 
   /// 官方英文动作；`route` 用 outbound 表达，其余写入 `action`。
@@ -757,6 +778,13 @@ class _RuleDialogState extends State<_RuleDialog> {
     final existingValue = conditions.isNotEmpty
         ? conditions[existingKey]
         : null;
+    if (_matchKey == 'rule_set') {
+      _selectedRuleSets = existingValue is List
+          ? existingValue.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+          : existingValue is String && existingValue.trim().isNotEmpty
+              ? [existingValue.trim()]
+              : [];
+    }
     _valueController = TextEditingController(
       text: existingValue == null
           ? ''
@@ -779,6 +807,7 @@ class _RuleDialogState extends State<_RuleDialog> {
   }
 
   List<String> _splitValues() {
+    if (_matchKey == 'rule_set') return List<String>.from(_selectedRuleSets);
     return _valueController.text
         .split(RegExp(r'[,\n]'))
         .map((s) => s.trim())
@@ -789,16 +818,57 @@ class _RuleDialogState extends State<_RuleDialog> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return AlertDialog(
-      title: Text(widget.rule == null ? '新增路由规则' : '编辑路由规则'),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return MeridianDialog(
+      title: widget.rule == null ? '新增路由规则' : '编辑路由规则',
+      icon: Icons.alt_route_rounded,
+      maxWidth: 460,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '动作 action',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: mc.inkSecondary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<String>(
+            initialValue: _action,
+            items: [
+              for (final action in _actions)
+                DropdownMenuItem(value: action, child: Text(action)),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _action = v);
+            },
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '匹配类型',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: mc.inkSecondary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<String>(
+            initialValue: _matchKey,
+            items: [
+              for (final key in addableMatchKeys)
+                DropdownMenuItem(value: key, child: Text(key)),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _matchKey = v);
+            },
+          ),
+          const SizedBox(height: 12),
+          if (_matchKey == 'rule_set') ...[
             Text(
-              '动作 action',
+              '规则集 (rule_set)',
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
@@ -806,62 +876,37 @@ class _RuleDialogState extends State<_RuleDialog> {
               ),
             ),
             const SizedBox(height: 6),
-            DropdownButtonFormField<String>(
-              initialValue: _action,
-              items: [
-                for (final action in _actions)
-                  DropdownMenuItem(value: action, child: Text(action)),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _action = v);
-              },
+            MultiRuleSetDropdown(
+              availableTags: widget.ruleSetTags,
+              selectedTags: _selectedRuleSets,
+              emptyHint: '当前配置草稿暂无 route.rule_set 定义',
+              onChanged: (next) => setState(() => _selectedRuleSets = next),
             ),
-            const SizedBox(height: 12),
-            Text(
-              '匹配类型',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: mc.inkSecondary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            DropdownButtonFormField<String>(
-              initialValue: _matchKey,
-              items: [
-                for (final key in addableMatchKeys)
-                  DropdownMenuItem(value: key, child: Text(key)),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _matchKey = v);
-              },
-            ),
-            const SizedBox(height: 12),
+          ] else
             _EditorField(
               controller: _valueController,
               label: '匹配值（多个用逗号分隔）',
               helperText: '可留空表示仅指定目标',
             ),
-            const SizedBox(height: 12),
-            Text(
-              '目标 outbound',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: mc.inkSecondary,
-              ),
+          const SizedBox(height: 12),
+          Text(
+            '目标 outbound',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: mc.inkSecondary,
             ),
-            const SizedBox(height: 6),
-            DropdownButtonFormField<String>(
-              initialValue: _outbound,
-              items: [
-                for (final tag in widget.tags)
-                  DropdownMenuItem(value: tag, child: Text(tag)),
-              ],
-              onChanged: (v) => setState(() => _outbound = v),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<String>(
+            initialValue: _outbound,
+            items: [
+              for (final tag in widget.tags)
+                DropdownMenuItem(value: tag, child: Text(tag)),
+            ],
+            onChanged: (v) => setState(() => _outbound = v),
+          ),
+        ],
       ),
       actions: [
         TextButton(

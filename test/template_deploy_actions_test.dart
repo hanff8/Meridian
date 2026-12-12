@@ -301,7 +301,7 @@ void main() {
     // 弹窗内不应出现当前订阅的真实节点实例。
     expect(
       find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(Dialog),
         matching: find.textContaining('香港 IEPL 01', findRichText: true),
       ),
       findsNothing,

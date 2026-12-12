@@ -9,6 +9,7 @@ import '../../core/models/dns_route_options.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_components.dart';
+import 'meridian_dialog.dart';
 
 /// 「路由与 DNS · DNS 设置」页签。
 ///
@@ -373,22 +374,14 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             final mc = ctx.mc;
-            return AlertDialog(
-              title: Text(
-                initial == null ? '新增 DNS 服务器' : '编辑 DNS 服务器',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: mc.inkPrimary,
-                ),
-              ),
-              content: SizedBox(
-                width: 460,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+            return MeridianDialog(
+              title: initial == null ? '新增 DNS 服务器' : '编辑 DNS 服务器',
+              icon: Icons.dns_outlined,
+              maxWidth: 480,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                       DropdownButtonFormField<CustomDnsServerType>(
                         isExpanded: true,
                         initialValue: type,
@@ -529,9 +522,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
                           style: TextStyle(fontSize: 11.5, color: mc.danger),
                         ),
                       ],
-                    ],
-                  ),
-                ),
+                ],
               ),
               actions: [
                 TextButton(
