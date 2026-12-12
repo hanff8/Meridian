@@ -624,7 +624,7 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       await _settle(tester);
 
       // 冗余的四步胶囊栏与页签栏已合并为一体化三步分段切换条。
-      expect(find.text('模板生成'), findsOneWidget);
+      expect(find.text('配置生成器'), findsOneWidget);
       expect(find.text('路由草稿编辑'), findsOneWidget);
       expect(find.text('OpenWrt 部署'), findsOneWidget);
 
@@ -683,16 +683,26 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       expect(find.text('保存后立即设为当前激活配置'), findsOneWidget);
 
       // 取消勾选「保存后立即设为当前激活配置」。
-      await tester.tap(find.byType(Checkbox).last);
+      await tester.tap(find.text('保存后立即设为当前激活配置'));
       await tester.pumpAndSettle();
 
       final before = controller.profiles.length;
       await tester.tap(find.widgetWithText(FilledButton, '保存'));
-      await _settle(tester, rounds: 20);
+      var foundSnack = false;
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+        });
+        await tester.pump(const Duration(milliseconds: 60));
+        if (find.textContaining('未切换当前配置').evaluate().isNotEmpty) {
+          foundSnack = true;
+          break;
+        }
+      }
 
       expect(controller.profiles.length, before + 1);
       expect(controller.activeProfileId, 'p1');
-      expect(find.textContaining('未切换当前配置'), findsOneWidget);
+      expect(foundSnack, isTrue);
       expect(tester.takeException(), isNull);
       try {
         Directory(dir).deleteSync(recursive: true);

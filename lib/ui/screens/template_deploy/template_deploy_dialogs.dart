@@ -1,14 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/config/builtin_template.dart';
-import '../../../core/config/subscribe_template.dart';
-import '../../../core/models/app_settings.dart';
-import '../../../core/models/profile_entry.dart';
-import '../../../core/models/template_variable.dart';
+import '../../../core/models/config_generator_recipe.dart';
 import '../../theme/meridian_theme.dart';
 import '../../widgets/json_code_viewer.dart';
 import '../../widgets/meridian_dialog.dart';
@@ -30,173 +25,48 @@ void _disposeLater(TextEditingController controller) {
   );
 }
 
-Future<String?> showImportTemplateDialog(BuildContext context) async {
-  final input = TextEditingController();
-  final payload = await showDialog<String>(
-    context: context,
-    builder: (dialogContext) => MeridianDialog(
-      title: '导入模板 JSON',
-      icon: Icons.code_rounded,
-      maxWidth: 560,
-      content: TextField(
-        controller: input,
-        minLines: 8,
-        maxLines: 12,
-        style: MeridianTheme.mono(size: 12),
-        decoration: const InputDecoration(
-          labelText: '模板 JSON',
-          hintText: '粘贴模板对象或 sing-box 配置 JSON',
-          alignLabelWithHint: true,
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(input.text),
-          child: const Text('保存'),
-        ),
-      ],
-    ),
-  );
-  _disposeLater(input);
-  return payload;
-}
-
-Future<String?> showImportTemplateUrlDialog(BuildContext context) async {
-  final input = TextEditingController();
-  final url = await showDialog<String>(
-    context: context,
-    builder: (dialogContext) => MeridianDialog(
-      title: '从 URL 导入模板',
-      icon: Icons.cloud_download_outlined,
-      maxWidth: 480,
-      content: TextField(
-        controller: input,
-        autofocus: true,
-        style: MeridianTheme.mono(size: 12),
-        decoration: const InputDecoration(
-          labelText: '模板 URL',
-          hintText: 'https://example.com/template.json',
-          alignLabelWithHint: true,
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final text = input.text.trim();
-            Navigator.of(dialogContext).pop(text.isEmpty ? null : text);
-          },
-          child: const Text('拉取'),
-        ),
-      ],
-    ),
-  );
-  _disposeLater(input);
-  return url;
-}
-
-Future<TemplateVariable?> showAddVariableDialog(
+/// 保存当前配置生成器参数为可复用的自定义方案。
+Future<({String name, String description})?> showSaveRecipeDialog(
   BuildContext context, {
-  required List<ProfileEntry> profiles,
-  required List<String> existingKeys,
+  required String initialName,
+  String initialDescription = '',
 }) async {
-  final keyController = TextEditingController();
-  final textController = TextEditingController();
-  var kind = TemplateVariableKind.nodeGroup;
-  var profileId = TemplateVariable.activeProfileToken;
+  final nameCtrl = TextEditingController(text: initialName);
+  final descCtrl = TextEditingController(text: initialDescription);
   String? error;
 
-  final created = await showDialog<TemplateVariable>(
+  final result = await showDialog<({String name, String description})>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setDialogState) {
         final mc = dialogContext.mc;
         return MeridianDialog(
-          title: '新增占位符变量',
-          icon: Icons.data_array_rounded,
-          maxWidth: 460,
+          title: '另存为配置方案',
+          icon: Icons.bookmark_add_outlined,
+          maxWidth: 440,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TextField(
-                controller: keyController,
+                controller: nameCtrl,
                 autofocus: true,
-                style: MeridianTheme.mono(size: 13),
                 decoration: const InputDecoration(
-                  labelText: '变量名',
-                  hintText: '例如 custom_dns（不含花括号）',
+                  labelText: '方案名称',
+                  hintText: '例如：家里软路由 · 仅港日美',
                 ),
               ),
               const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  TemplateDeployActionButton(
-                    label: '订阅节点',
-                    icon: Icons.hub_outlined,
-                    filled: kind == TemplateVariableKind.nodeGroup,
-                    onPressed: () => setDialogState(
-                      () => kind = TemplateVariableKind.nodeGroup,
-                    ),
-                  ),
-                  TemplateDeployActionButton(
-                    label: '文本值',
-                    icon: Icons.text_fields_outlined,
-                    filled: kind == TemplateVariableKind.text,
-                    onPressed: () => setDialogState(
-                      () => kind = TemplateVariableKind.text,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (kind == TemplateVariableKind.nodeGroup)
-                DropdownButtonFormField<String>(
-                  initialValue: profileId,
-                  decoration: const InputDecoration(labelText: '关联订阅'),
-                  items: [
-                    const DropdownMenuItem<String>(
-                      value: TemplateVariable.activeProfileToken,
-                      child: Text('当前活动订阅'),
-                    ),
-                    const DropdownMenuItem<String>(
-                      value: TemplateVariable.allProfilesToken,
-                      child: Text('合并全部订阅'),
-                    ),
-                    for (final profile in profiles)
-                      DropdownMenuItem<String>(
-                        value: profile.id,
-                        child: Text(
-                          profile.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (value) => setDialogState(
-                    () => profileId =
-                        value ?? TemplateVariable.activeProfileToken,
-                  ),
-                )
-              else
-                TextField(
-                  controller: textController,
-                  style: MeridianTheme.mono(size: 13),
-                  decoration: const InputDecoration(
-                    labelText: '替换文本',
-                    hintText: '例如 https://1.1.1.1/dns-query',
-                  ),
+              TextField(
+                controller: descCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: '备注说明（可选）',
+                  hintText: '记录该方案的适用环境或过滤规则',
                 ),
+              ),
               if (error != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Text(
                   error!,
                   style: TextStyle(fontSize: 11.5, color: mc.danger),
@@ -211,25 +81,17 @@ Future<TemplateVariable?> showAddVariableDialog(
             ),
             FilledButton(
               onPressed: () {
-                final key = TemplateVariable.normalizeKey(keyController.text);
-                final validation = TemplateVariable.validateKey(
-                  key,
-                  existing: existingKeys,
-                );
-                if (validation != null) {
-                  setDialogState(() => error = validation);
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) {
+                  setDialogState(() => error = '请输入方案名称');
                   return;
                 }
-                Navigator.of(dialogContext).pop(
-                  TemplateVariable(
-                    key: key,
-                    kind: kind,
-                    profileId: profileId,
-                    textValue: textController.text,
-                  ),
-                );
+                Navigator.of(dialogContext).pop((
+                  name: name,
+                  description: descCtrl.text.trim(),
+                ));
               },
-              child: const Text('添加'),
+              child: const Text('保存方案'),
             ),
           ],
         );
@@ -237,149 +99,185 @@ Future<TemplateVariable?> showAddVariableDialog(
     ),
   );
 
-  _disposeLater(keyController);
-  _disposeLater(textController);
-  return created;
+  _disposeLater(nameCtrl);
+  _disposeLater(descCtrl);
+  return result;
 }
 
-/// 模板本体预览：名称、来源、描述、字节数与**保留占位符的模板 JSON**。
-///
-/// 无论内置模板还是自定义模板，这里展示的都是模板本体：
-/// - 普通 / 自定义模板直接格式化 `configJson`，保留 `{all}`、`{机场1}`、
-///   `{机场2|❤️ }`、`filter`、`providers` 与自定义 `{变量}`；
-/// - 分组增强模板的 configJson 只是 `__builtin_grouped__` 标记，改用
-///   [BuiltinTemplate.buildTemplatePreviewJson] 的骨架（地区组用 `{all}`
-///   与 filter，不含当前订阅里的真实节点）。
-///
-/// 预览绝不展示展开后的运行配置，字节数与「复制模板 JSON」也以模板本体为准。
-Future<void> showTemplatePreviewDialog(
+/// 新增或编辑一条自定义关键词过滤策略组。
+Future<CustomGeneratorGroup?> showCustomGroupDialog(
   BuildContext context, {
-  required SubscribeTemplate template,
-  required AppSettings settings,
-}) {
-  return showDialog<void>(
-    context: context,
-    builder: (_) =>
-        _TemplatePreviewDialog(template: template, settings: settings),
+  required Set<String> existingTags,
+  CustomGeneratorGroup? initial,
+}) async {
+  final tagCtrl = TextEditingController(text: initial?.tag ?? '');
+  final includeCtrl = TextEditingController(
+    text: (initial?.includeKeywords ?? const <String>[]).join(', '),
   );
-}
+  final excludeCtrl = TextEditingController(
+    text: (initial?.excludeKeywords ?? const <String>[]).join(', '),
+  );
+  final domainsCtrl = TextEditingController(
+    text: (initial?.domainSuffixes ?? const <String>[]).join(', '),
+  );
+  var groupType = initial?.type ?? GeneratorGroupType.selector;
+  var includeDirect = initial?.includeDirect ?? false;
+  String? error;
 
-class _TemplatePreviewDialog extends StatelessWidget {
-  const _TemplatePreviewDialog({
-    required this.template,
-    required this.settings,
-  });
+  List<String> splitTokens(String raw) => raw
+      .split(RegExp(r'[,，\n|]+'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
 
-  final SubscribeTemplate template;
-  final AppSettings settings;
+  const reserved = {'direct', 'block', 'dns-out', 'proxy', 'connect', 'auto', 'final'};
 
-  static const String _groupedMarker = '__builtin_grouped__';
-
-  bool get _isDynamic => template.configJson.contains(_groupedMarker);
-
-  ({String text, bool isValidJson}) _formatTemplate() {
-    final raw = _isDynamic
-        ? BuiltinTemplate.buildTemplatePreviewJson(settings: settings)
-        : template.configJson.trim();
-    if (raw.isEmpty) return (text: '（模板内容为空）', isValidJson: false);
-    if (_isDynamic) return (text: raw, isValidJson: true);
-    try {
-      return (
-        text: const JsonEncoder.withIndent('  ').convert(jsonDecode(raw)),
-        isValidJson: true,
-      );
-    } catch (_) {
-      return (text: raw, isValidJson: false);
-    }
-  }
-
-  Future<void> _copy(BuildContext context, String text) async {
-    if (text.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('已复制到剪贴板')));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    final metaStyle = TextStyle(fontSize: 11.5, color: mc.inkSecondary);
-    final formatted = _formatTemplate();
-    final copyText = formatted.text;
-    final byteLength = utf8.encode(copyText).length;
-
-    return MeridianDialog(
-      title: '模板预览 · ${template.name}',
-      icon: Icons.description_outlined,
-      maxWidth: 720,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _PreviewMetaRow(
-            label: '名称',
-            value: template.name,
-            style: metaStyle,
-          ),
-          _PreviewMetaRow(
-            label: '来源',
-            value: template.isBuiltIn ? '内置模板' : '自定义模板',
-            style: metaStyle,
-          ),
-          _PreviewMetaRow(
-            label: '描述',
-            value: template.description.isEmpty
-                ? '（无描述）'
-                : template.description,
-            style: metaStyle,
-          ),
-          _PreviewMetaRow(
-            label: '字节数',
-            value: '$byteLength 字节',
-            style: metaStyle,
-          ),
-          const SizedBox(height: 12),
-          if (_isDynamic) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: mc.accentSoft,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: mc.border),
+  final result = await showDialog<CustomGeneratorGroup>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) {
+        final mc = dialogContext.mc;
+        return MeridianDialog(
+          title: initial == null ? '新增自定义策略组' : '编辑策略组 · ${initial.tag}',
+          icon: Icons.account_tree_outlined,
+          maxWidth: 480,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: tagCtrl,
+                autofocus: initial == null,
+                decoration: const InputDecoration(
+                  labelText: '策略组名称 (tag)',
+                  hintText: '例如：Emby 专线、低倍率节点',
+                ),
               ),
-              child: Text(
-                '分组增强模板按当前订阅动态生成地区组与应用组。'
-                '下方为模板骨架：地区组用 {all} 占位并按 filter 关键字过滤，'
-                '生成时才会展开为真实节点。',
-                style: TextStyle(fontSize: 11.5, color: mc.inkPrimary),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TemplateDeployActionButton(
+                    label: '手动选择 (selector)',
+                    icon: Icons.checklist_rounded,
+                    filled: groupType == GeneratorGroupType.selector,
+                    compact: true,
+                    onPressed: () => setDialogState(
+                      () => groupType = GeneratorGroupType.selector,
+                    ),
+                  ),
+                  TemplateDeployActionButton(
+                    label: '自动测速 (urltest)',
+                    icon: Icons.speed_rounded,
+                    filled: groupType == GeneratorGroupType.urltest,
+                    compact: true,
+                    onPressed: () => setDialogState(
+                      () => groupType = GeneratorGroupType.urltest,
+                    ),
+                  ),
+                ],
               ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: includeCtrl,
+                decoration: const InputDecoration(
+                  labelText: '节点包含关键词（逗号分隔，留空匹配全部）',
+                  hintText: '例如：香港, HK, 新加坡, SG',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: excludeCtrl,
+                decoration: const InputDecoration(
+                  labelText: '节点排除关键词（可选，逗号分隔）',
+                  hintText: '例如：x3, 高倍率, 公益',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: domainsCtrl,
+                style: MeridianTheme.mono(size: 12.5),
+                decoration: const InputDecoration(
+                  labelText: '自动分流域名后缀（可选，逗号分隔）',
+                  hintText: '例如：emby.example.com, internal.corp',
+                ),
+              ),
+              if (groupType == GeneratorGroupType.selector) ...[
+                const SizedBox(height: 6),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: includeDirect,
+                  title: const Text(
+                    '包含 direct 直连选项',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  onChanged: (v) =>
+                      setDialogState(() => includeDirect = v ?? false),
+                ),
+              ],
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  error!,
+                  style: TextStyle(fontSize: 11.5, color: mc.danger),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
             ),
-            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () {
+                final tag = tagCtrl.text.trim();
+                if (tag.isEmpty) {
+                  setDialogState(() => error = '请输入策略组名称');
+                  return;
+                }
+                if (reserved.contains(tag) ||
+                    tag.startsWith('app-') ||
+                    tag.startsWith('region-')) {
+                  setDialogState(() => error = '名称不能与内置保留名或 app-/region- 冲突');
+                  return;
+                }
+                if (tag != initial?.tag && existingTags.contains(tag)) {
+                  setDialogState(() => error = '已存在同名策略组「$tag」');
+                  return;
+                }
+                Navigator.of(dialogContext).pop(
+                  CustomGeneratorGroup(
+                    id:
+                        initial?.id ??
+                        'cg-${DateTime.now().millisecondsSinceEpoch}',
+                    tag: tag,
+                    type: groupType,
+                    includeKeywords: splitTokens(includeCtrl.text),
+                    excludeKeywords: splitTokens(excludeCtrl.text),
+                    includeDirect: groupType == GeneratorGroupType.selector
+                        ? includeDirect
+                        : false,
+                    domainSuffixes: splitTokens(domainsCtrl.text),
+                  ),
+                );
+              },
+              child: Text(initial == null ? '添加' : '保存'),
+            ),
           ],
-          JsonCodeViewer(
-            json: copyText,
-            maxHeight: 340,
-            showCopy: true,
-            isPreformatted: formatted.isValidJson,
-          ),
-        ],
-      ),
-      actions: [
-        OutlinedButton.icon(
-          onPressed: copyText.isEmpty ? null : () => _copy(context, copyText),
-          icon: const Icon(Icons.copy_all_outlined, size: 15),
-          label: const Text('复制模板 JSON'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-      ],
-    );
-  }
+        );
+      },
+    ),
+  );
+
+  _disposeLater(tagCtrl);
+  _disposeLater(includeCtrl);
+  _disposeLater(excludeCtrl);
+  _disposeLater(domainsCtrl);
+  return result;
 }
 
 /// 推送前预览：目标、远端路径、服务名、字节数与待推送配置。
@@ -523,7 +421,7 @@ Future<SaveProfileRequest?> showSaveLocalProfileDialog(
             onPressed: () => Navigator.of(dialogContext).pop(
               SaveProfileRequest(
                 name: nameCtrl.text.trim().isEmpty
-                    ? '模板配置'
+                    ? '生成配置'
                     : nameCtrl.text.trim(),
                 activate: activate,
               ),

@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meridian/core/config/config_synthesizer.dart';
 import 'package:meridian/core/config/dns_route_builder.dart';
 import 'package:meridian/core/config/outbound_graph.dart';
-import 'package:meridian/core/config/subscribe_template.dart';
 import 'package:meridian/core/models/app_settings.dart';
 import 'package:meridian/core/models/dns_route_options.dart';
 import 'package:meridian/core/models/profile_entry.dart';
@@ -252,51 +251,6 @@ void main() {
           .firstWhere((o) => o['tag'] == '我的节点');
       expect(node.containsKey('domain_resolver'), isFalse);
     });
-  });
-
-  group('订阅模板同样支持 4 种组合', () {
-    const template = SubscribeTemplate(
-      id: 't',
-      name: 't',
-      description: '',
-      configJson:
-          '{"outbounds":[{"type":"selector","tag":"proxy","outbounds":["{all}","direct"]},{"type":"direct","tag":"direct"}],'
-          '"dns":{"servers":[{"type":"udp","tag":"orig-dns","server":"9.9.9.9"}],'
-          '"rules":[{"domain_suffix":["orig.example"],"server":"orig-dns"}],"final":"orig-dns"},'
-          '"route":{"rules":[{"domain_suffix":["orig.example"],"outbound":"proxy"}],"final":"proxy"}}',
-    );
-
-    ProfileEntry profile() => ProfileEntry(
-          id: 'p',
-          name: 'p',
-          kind: ProfileKind.subscription,
-          updatedAt: DateTime(2026, 1, 1),
-        );
-
-    for (final dns in [false, true]) {
-      for (final route in [false, true]) {
-        test('DNS=${dns ? '覆盖' : '保留'} 路由=${route ? '覆盖' : '保留'}', () {
-          final cfg = jsonDecode(
-            ConfigSynthesizer.synthesizeTemplate(
-              template: template,
-              profile: profile(),
-              settings: AppSettings(
-                overrideProfileDns: dns,
-                overrideProfileRoute: route,
-              ),
-            ).configJson,
-          ) as Map<String, dynamic>;
-
-          final dnsTags = {
-            for (final server in ((cfg['dns'] as Map)['servers'] as List))
-              if (server is Map && server['tag'] is String)
-                server['tag'] as String,
-          };
-          expect(dnsTags.contains('orig-dns'), !dns);
-          expectNoDanglingReferences(cfg);
-        });
-      }
-    }
   });
 }
 

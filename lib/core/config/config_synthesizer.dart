@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import '../models/app_settings.dart';
+import '../models/config_generator_recipe.dart';
 import '../models/profile_entry.dart';
 import '../models/proxy_node.dart';
+import 'config_generator.dart';
 import 'config_policy.dart';
-import 'subscribe_template.dart';
-import 'subscribe_template_synthesizer.dart';
 
 /// 运行时配置的唯一合成入口。
 ///
@@ -17,20 +17,19 @@ class ConfigSynthesizer {
   static String synthesize({
     required ProfileEntry profile,
     required AppSettings settings,
-    SubscribeTemplate? template,
-    Map<String, List<ProxyNode>> groups = const {},
+    ConfigGeneratorRecipe? recipe,
+    List<ProfileEntry> profiles = const <ProfileEntry>[],
     Map<String, String> localRuleSetPaths = const <String, String>{},
     bool skipUncachedRemoteRuleSets = false,
   }) {
-    // 任务 1：模板生成的配置可以成为运行配置。传入模板时与模板页使用
-    // 同一个合成器，再叠加主机级设置，避免「预览 / 部署 / 运行」三份配置
-    // 各说各话。
-    if (template != null) {
-      return synthesizeTemplate(
-        template: template,
-        profile: profile,
+    // 传入配置生成器方案时与配置生成器页面使用同一个生成器，
+    // 避免「预览 / 部署 / 运行」三份配置各说各话。
+    if (recipe != null) {
+      return generateFromRecipe(
+        recipe: recipe,
+        profiles: profiles.isEmpty ? <ProfileEntry>[profile] : profiles,
+        activeProfile: profile,
         settings: settings,
-        groups: groups,
         localRuleSetPaths: localRuleSetPaths,
         skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
       ).configJson;
@@ -44,9 +43,6 @@ class ConfigSynthesizer {
         skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
       );
     }
-    // 分组增强模板不再由核心设置里的开关触发：它作为「模板与部署」页的
-    // 内置模板（`BuiltinTemplate`）存在，需要时通过 `template` 参数传入，
-    // 由上面的 `synthesizeTemplate` 分支处理。这里只保留精简合成。
     final map = buildConfigMap(
       profile: profile,
       settings: settings,
@@ -56,27 +52,23 @@ class ConfigSynthesizer {
     return _prettyEncoder.convert(map);
   }
 
-  /// 按订阅模板生成配置，并应用当前设置。
+  /// 按配置生成器方案合成 sing-box v1.14 配置。
   ///
-  /// 模板页预览、导入运行配置、OpenWrt 部署都使用该入口，确保生成的
+  /// 配置生成器预览、导入运行配置、OpenWrt 部署都使用该入口，确保生成的
   /// JSON 与运行时完全一致。
-  static TemplateSynthesizeResult synthesizeTemplate({
-    required SubscribeTemplate template,
-    required ProfileEntry profile,
+  static ConfigGenerateResult generateFromRecipe({
+    required ConfigGeneratorRecipe recipe,
+    required List<ProfileEntry> profiles,
+    ProfileEntry? activeProfile,
     required AppSettings settings,
-    Map<String, List<ProxyNode>> groups = const {},
-    Map<String, String> customTextVariables = const {},
     Map<String, String> localRuleSetPaths = const <String, String>{},
     bool skipUncachedRemoteRuleSets = false,
   }) {
-    // 模板合成器内部已应用设置覆盖（见 SubscribeTemplateSynthesizer），
-    // 这里只作为运行配置的统一入口转发，保证模板页与核心加载的是同一份。
-    return SubscribeTemplateSynthesizer().synthesize(
-      template: template,
-      profile: profile,
+    return const ConfigGenerator().generate(
+      recipe: recipe,
+      profiles: profiles,
+      activeProfile: activeProfile,
       settings: settings,
-      groups: groups,
-      customTextVariables: customTextVariables,
       localRuleSetPaths: localRuleSetPaths,
       skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );

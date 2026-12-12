@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meridian/core/config/builtin_template.dart';
+import 'package:meridian/core/config/config_generator.dart';
 import 'package:meridian/core/config/outbound_graph.dart';
-import 'package:meridian/core/config/subscribe_template.dart';
-import 'package:meridian/core/config/subscribe_template_synthesizer.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/config_generator_recipe.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/models/proxy_node.dart';
 
@@ -68,18 +68,12 @@ ProfileEntry _profile() => ProfileEntry(
   nodes: _nodes,
 );
 
-Map<String, dynamic> _synthesizeTemplate(
-  String id, {
-  Map<String, List<ProxyNode>> groups = const {},
-}) {
-  final template = SubscribeTemplateCatalog.builtIns.firstWhere(
-    (t) => t.id == id,
-  );
-  final result = const SubscribeTemplateSynthesizer().synthesize(
-    template: template,
-    profile: _profile(),
+Map<String, dynamic> _generateRecipe(ConfigGeneratorRecipe recipe) {
+  final result = const ConfigGenerator().generate(
+    recipe: recipe,
+    profiles: [_profile()],
+    activeProfile: _profile(),
     settings: const AppSettings(),
-    groups: groups,
   );
   return jsonDecode(result.configJson) as Map<String, dynamic>;
 }
@@ -154,63 +148,26 @@ void main() {
     });
   });
 
-  group('内置静态模板合成后引用图健康', () {
-    test('tun-full', () {
-      // netflix 组带 include 过滤（sg/tw 关键字）：分组里要有命中节点，
-      // 否则合成器会按「展开后为空」回退成原占位符文本。
-      final config = _synthesizeTemplate(
-        'tun-full',
-        groups: {
-          'all': _nodes,
-          '机场1': const [
-            ProxyNode(
-              tag: '新加坡 01',
-              protocol: 'trojan',
-              server: 'sg.example.net',
-              serverPort: 443,
-              outboundConfig: {
-                'type': 'trojan',
-                'tag': '新加坡 01',
-                'server': 'sg.example.net',
-                'server_port': 443,
-                'password': 'p',
-              },
-            ),
-          ],
-          '机场2': const [
-            ProxyNode(
-              tag: '台湾 02',
-              protocol: 'trojan',
-              server: 'tw.example.net',
-              serverPort: 443,
-              outboundConfig: {
-                'type': 'trojan',
-                'tag': '台湾 02',
-                'server': 'tw.example.net',
-                'server_port': 443,
-                'password': 'p',
-              },
-            ),
-          ],
-        },
-      );
-      expect(findOutboundGraphIssues(config), isEmpty);
-      expect(_members(config, 'netflix'), contains('新加坡 01'));
-    });
-
-    test('rule-lite', () {
-      final config = _synthesizeTemplate('rule-lite', groups: {'all': _nodes});
-      expect(findOutboundGraphIssues(config), isEmpty);
-    });
-
-    test('grouped（动态）', () {
-      final config = _synthesizeTemplate('grouped');
+  group('配置生成器内置方案产出后引用图健康', () {
+    test('tun-grouped', () {
+      final config = _generateRecipe(ConfigGeneratorCatalog.tunGrouped);
       expect(findOutboundGraphIssues(config), isEmpty);
       final tags = (config['outbounds'] as List)
           .map((outbound) => outbound['tag'] as String)
           .toList();
       expect(tags, isNot(contains('proxy')));
       expect(tags, containsAll(['app-streaming', 'connect', 'final']));
+    });
+
+    test('openwrt-gateway', () {
+      final config = _generateRecipe(ConfigGeneratorCatalog.openwrtGateway);
+      expect(findOutboundGraphIssues(config), isEmpty);
+    });
+
+    test('rule-lite', () {
+      final config = _generateRecipe(ConfigGeneratorCatalog.ruleLite);
+      expect(findOutboundGraphIssues(config), isEmpty);
+      expect(_members(config, 'proxy'), contains('auto'));
     });
   });
 

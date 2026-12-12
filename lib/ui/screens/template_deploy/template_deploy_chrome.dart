@@ -23,9 +23,9 @@ class TemplateDeploySegment {
 
 const List<TemplateDeploySegment> templateDeploySegments = [
   TemplateDeploySegment(
-    title: '模板生成',
-    caption: '选模板 · 绑变量 · 预览与保存',
-    icon: Icons.auto_awesome_outlined,
+    title: '配置生成器',
+    caption: '选方案 · 节点/分组/入站/DNS · 实时预览',
+    icon: Icons.tune_rounded,
   ),
   TemplateDeploySegment(
     title: '路由草稿编辑',

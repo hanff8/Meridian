@@ -3,11 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-import '../config/subscribe_template.dart';
 import '../models/app_settings.dart';
+import '../models/config_generator_recipe.dart';
 import '../models/deploy_settings.dart';
 import '../models/profile_entry.dart';
-import '../models/template_variable.dart';
 import '../parser/share_uri_parser.dart';
 import '../system_proxy/system_proxy_snapshot.dart';
 
@@ -368,124 +367,68 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
     return [starterEntry];
   }
 
-  /// 读取模板列表；首次使用时写入内置模板作为初始内容。
-  Future<List<SubscribeTemplate>> loadTemplates() async {
+  /// 读取配置生成器方案列表；首次使用时写入内置场景预设。
+  Future<List<ConfigGeneratorRecipe>> loadGeneratorRecipes() async {
     final base = await getBaseDir();
-    final file = File('$base/templates.json');
+    final file = File('$base/generator_recipes.json');
     if (!file.existsSync()) {
-      final builtIns = SubscribeTemplateCatalog.builtIns;
-      await saveTemplates(builtIns);
+      final builtIns = ConfigGeneratorCatalog.builtIns;
+      await saveGeneratorRecipes(builtIns);
       return builtIns;
     }
     try {
       final raw = await file.readAsString();
       final list = jsonDecode(raw) as List<dynamic>;
-      final templates = list
+      final recipes = list
           .whereType<Map>()
           .map(
-            (item) =>
-                SubscribeTemplate.fromJson(Map<String, dynamic>.from(item)),
+            (item) => ConfigGeneratorRecipe.fromJson(
+              Map<String, dynamic>.from(item),
+            ),
           )
           .toList();
-      if (templates.isEmpty) {
-        final builtIns = SubscribeTemplateCatalog.builtIns;
-        await saveTemplates(builtIns);
+      if (recipes.isEmpty) {
+        final builtIns = ConfigGeneratorCatalog.builtIns;
+        await saveGeneratorRecipes(builtIns);
         return builtIns;
       }
-      // 已落盘的模板可能来自旧版本。新增的内置模板不会自动出现，
-      // 这里按 id 补齐缺失项，用户自建的模板原样保留。
-      return _mergeBuiltIns(templates);
+      return _mergeBuiltInRecipes(recipes);
     } catch (_) {
-      final builtIns = SubscribeTemplateCatalog.builtIns;
-      await saveTemplates(builtIns);
+      final builtIns = ConfigGeneratorCatalog.builtIns;
+      await saveGeneratorRecipes(builtIns);
       return builtIns;
     }
   }
 
-  /// 同步内置模板，保留用户自建模板及其顺序。
-  ///
-  /// 旧版本曾把内置模板落盘，之后模板体可能已经升级；这里对 id 命中内置
-  /// 目录的项始终用代码里的最新定义替换，确保内置模板永远保留原始占位符
-  /// （`{all}`、`{机场1}`、`filter` 等），不会被旧副本覆盖。
-  Future<List<SubscribeTemplate>> _mergeBuiltIns(
-    List<SubscribeTemplate> stored,
+  /// 补齐新增的内置场景预设，同时保留用户对方案的修改与自建方案。
+  Future<List<ConfigGeneratorRecipe>> _mergeBuiltInRecipes(
+    List<ConfigGeneratorRecipe> stored,
   ) async {
-    final builtInsById = <String, SubscribeTemplate>{
-      for (final template in SubscribeTemplateCatalog.builtIns)
-        template.id: template,
-    };
-    final merged = <SubscribeTemplate>[];
+    final storedIds = stored.map((recipe) => recipe.id).toSet();
+    final merged = List<ConfigGeneratorRecipe>.from(stored);
     var changed = false;
 
-    for (final template in stored) {
-      final latest = builtInsById[template.id];
-      if (latest == null) {
-        merged.add(template);
-        continue;
-      }
-      merged.add(latest);
-      if (!_sameTemplate(template, latest)) changed = true;
-    }
-
-    final storedIds = stored.map((template) => template.id).toSet();
-    for (final latest in SubscribeTemplateCatalog.builtIns) {
-      if (storedIds.contains(latest.id)) continue;
-      merged.add(latest);
+    for (final builtIn in ConfigGeneratorCatalog.builtIns) {
+      if (storedIds.contains(builtIn.id)) continue;
+      merged.add(builtIn);
       changed = true;
     }
 
     if (!changed) return stored;
-    await saveTemplates(merged);
+    await saveGeneratorRecipes(merged);
     return merged;
   }
 
-  static bool _sameTemplate(SubscribeTemplate a, SubscribeTemplate b) {
-    return a.name == b.name &&
-        a.description == b.description &&
-        a.configJson == b.configJson &&
-        a.isBuiltIn == b.isBuiltIn;
-  }
-
-  /// 读取模板占位符变量；文件不存在或解析失败时返回空列表。
-  Future<List<TemplateVariable>> loadTemplateVariables() async {
+  /// 原子写入配置生成器方案列表。
+  Future<void> saveGeneratorRecipes(
+    List<ConfigGeneratorRecipe> recipes,
+  ) async {
     final base = await getBaseDir();
-    final file = File('$base/template_variables.json');
-    if (!file.existsSync()) return const [];
-    try {
-      final raw = await file.readAsString();
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .whereType<Map>()
-          .map(
-            (item) =>
-                TemplateVariable.fromJson(Map<String, dynamic>.from(item)),
-          )
-          .where((variable) => variable.key.isNotEmpty)
-          .toList();
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  /// 原子写入模板占位符变量。
-  Future<void> saveTemplateVariables(List<TemplateVariable> variables) async {
-    final base = await getBaseDir();
-    final file = File('$base/template_variables.json');
-    final tmp = File('$base/template_variables.json.tmp');
+    final file = File('$base/generator_recipes.json');
+    final tmp = File('$base/generator_recipes.json.tmp');
     final encoded = const JsonEncoder.withIndent(
       '  ',
-    ).convert(variables.map((variable) => variable.toJson()).toList());
-    await _writeJsonAtomically(tmp, file, encoded);
-  }
-
-  /// 原子写入模板列表，保留内置/自定义标记。
-  Future<void> saveTemplates(List<SubscribeTemplate> templates) async {
-    final base = await getBaseDir();
-    final file = File('$base/templates.json');
-    final tmp = File('$base/templates.json.tmp');
-    final encoded = const JsonEncoder.withIndent(
-      '  ',
-    ).convert(templates.map((template) => template.toJson()).toList());
+    ).convert(recipes.map((recipe) => recipe.toJson()).toList());
     await _writeJsonAtomically(tmp, file, encoded);
   }
 

@@ -8,9 +8,9 @@ import 'package:meridian/core/config/config_policy.dart';
 import 'package:meridian/core/config/config_synthesizer.dart';
 import 'package:meridian/core/config/dns_route_builder.dart';
 import 'package:meridian/core/config/outbound_graph.dart';
-import 'package:meridian/core/config/subscribe_template.dart';
 import 'package:meridian/core/engine/ffi_engine.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/config_generator_recipe.dart';
 import 'package:meridian/core/models/dns_route_options.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/models/proxy_node.dart';
@@ -314,13 +314,16 @@ void main() {
       );
     });
 
-    test('订阅模板生成结果与运行时使用同一套设置', () {
-      const template = SubscribeTemplate(
-        id: 't',
-        name: 't',
-        description: '',
-        configJson:
-            '{"outbounds":[{"type":"selector","tag":"proxy","outbounds":["{all}"]},{"type":"direct","tag":"direct"}],"route":{"rules":[],"final":"proxy"}}',
+    test('配置生成器产出与运行时共享日志级别与自定义规则', () {
+      const recipe = ConfigGeneratorRecipe(
+        id: 'test-recipe',
+        name: 'test',
+        enableRegionGroups: false,
+        enabledAppGroupIds: <String>[],
+        enableTunInbound: false,
+        mixedPort: 8899,
+        finalPolicy: GeneratorFinalPolicy.direct,
+        includeSettingsUserRules: true,
       );
       const settings = AppSettings(
         mixedPort: 8899,
@@ -330,15 +333,16 @@ void main() {
         routeRules: [
           RouteRule(
             id: 'custom-route',
-            domainSuffixes: ['template.example'],
+            domainSuffixes: ['generator.example'],
             action: RouteRuleAction.route,
             outbound: 'proxy',
           ),
         ],
       );
-      final result = ConfigSynthesizer.synthesizeTemplate(
-        template: template,
-        profile: _profile(),
+      final result = ConfigSynthesizer.generateFromRecipe(
+        recipe: recipe,
+        profiles: [_profile()],
+        activeProfile: _profile(),
         settings: settings,
       );
       final cfg = _config(result.configJson);
@@ -351,7 +355,7 @@ void main() {
       expect((cfg['route'] as Map)['final'], 'direct');
       expect(
         _rules(cfg).any((r) =>
-            (r['domain_suffix'] as List?)?.contains('template.example') ==
+            (r['domain_suffix'] as List?)?.contains('generator.example') ==
                 true),
         isTrue,
       );
@@ -878,36 +882,6 @@ void main() {
       final node = (cfg['outbounds'] as List).single as Map;
       expect(node.containsKey('domain_resolver'), isFalse);
       expect((cfg['route'] as Map)['default_domain_resolver'], 'dns-direct');
-    });
-
-    test('订阅模板同样受开关控制', () {
-      const template = SubscribeTemplate(
-        id: 't',
-        name: 't',
-        description: '',
-        configJson: '{"outbounds":[{"type":"selector","tag":"proxy","outbounds":["{all}"]},{"type":"direct","tag":"direct"}],"route":{"rules":[{"domain_suffix":["orig.example"],"outbound":"proxy"}],"final":"proxy"}}',
-      );
-      final cfg = _config(
-        ConfigSynthesizer.synthesizeTemplate(
-          template: template,
-          profile: _profile(),
-          settings: settings,
-        ).configJson,
-      );
-
-      expect(
-        _rules(cfg).any((r) =>
-            (r['domain_suffix'] as List?)?.contains('orig.example') == true),
-        isFalse,
-      );
-      expect(
-        _rules(cfg).any((r) =>
-            (r['domain_suffix'] as List?)?.contains('custom.example') == true &&
-            r['outbound'] == 'proxy'),
-        isTrue,
-      );
-      expect(serverTags(cfg), ['dns-direct', 'dns-remote', 'dns-local']);
-      expect(findOutboundGraphIssues(cfg), isEmpty);
     });
 
     test('检视运行配置与核心加载的是同一份配置', () {
