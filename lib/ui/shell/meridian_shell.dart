@@ -657,15 +657,30 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          padding: const EdgeInsets.fromLTRB(8, 7, 10, 7),
           decoration: BoxDecoration(
             color: selected
                 ? mc.accentSoft
                 : (_hovered ? mc.surfaceHover : Colors.transparent),
             borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected
+                  ? mc.accent.withValues(alpha: 0.24)
+                  : Colors.transparent,
+            ),
           ),
           child: Row(
             children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                width: 3,
+                height: selected ? 14 : 0,
+                decoration: BoxDecoration(
+                  color: selected ? mc.accent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(width: 6),
               Icon(
                 widget.icon,
                 size: 16,

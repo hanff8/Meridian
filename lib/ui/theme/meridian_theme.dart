@@ -56,19 +56,19 @@ class MeridianColors extends ThemeExtension<MeridianColors> {
   final Color dangerSoft;
 
   static const light = MeridianColors(
-    canvas: Color(0xFFF7F7F8),
+    canvas: Color(0xFFF5F6F8),
     surface: Color(0xFFFFFFFF),
     surfaceElevated: Color(0xFFFFFFFF),
-    surfaceRecessed: Color(0xFFF2F2F4),
-    surfaceHover: Color(0xFFECECEF),
-    sidebarBg: Color(0xFFF3F3F5),
-    border: Color(0xFFE4E4E7),
-    borderSubtle: Color(0xFFEFEFF1),
-    borderStrong: Color(0xFFD4D4D8),
-    cardShadow: Color(0x0A09090B),
-    inkPrimary: Color(0xFF111113),
-    inkSecondary: Color(0xFF52525B),
-    inkMuted: Color(0xFF71717A),
+    surfaceRecessed: Color(0xFFEFF1F5),
+    surfaceHover: Color(0xFFEAECEF),
+    sidebarBg: Color(0xFFF0F2F5),
+    border: Color(0xFFE3E6EC),
+    borderSubtle: Color(0xFFECEFF4),
+    borderStrong: Color(0xFFCDD3DE),
+    cardShadow: Color(0x0A0F172A),
+    inkPrimary: Color(0xFF111318),
+    inkSecondary: Color(0xFF4B5563),
+    inkMuted: Color(0xFF6B7280),
     accent: Color(0xFF0066CC),
     accentEnd: Color(0xFF0066CC),
     accentSoft: Color(0x140066CC),
@@ -82,22 +82,22 @@ class MeridianColors extends ThemeExtension<MeridianColors> {
   );
 
   static const dark = MeridianColors(
-    canvas: Color(0xFF0C0C0E),
-    surface: Color(0xFF141417),
-    surfaceElevated: Color(0xFF1C1C20),
-    surfaceRecessed: Color(0xFF101012),
-    surfaceHover: Color(0xFF1E1E22),
-    sidebarBg: Color(0xFF111113),
-    border: Color(0xFF26262B),
-    borderSubtle: Color(0xFF1D1D21),
-    borderStrong: Color(0xFF36363D),
-    cardShadow: Color(0x28000000),
-    inkPrimary: Color(0xFFFAFAFA),
-    inkSecondary: Color(0xFFA1A1AA),
-    inkMuted: Color(0xFF71717A),
+    canvas: Color(0xFF090B0E),
+    surface: Color(0xFF12151B),
+    surfaceElevated: Color(0xFF191D26),
+    surfaceRecessed: Color(0xFF0D1015),
+    surfaceHover: Color(0xFF1D222C),
+    sidebarBg: Color(0xFF0E1117),
+    border: Color(0xFF222733),
+    borderSubtle: Color(0xFF1A1E28),
+    borderStrong: Color(0xFF32394A),
+    cardShadow: Color(0x00000000),
+    inkPrimary: Color(0xFFF4F6FA),
+    inkSecondary: Color(0xFF9CA3AF),
+    inkMuted: Color(0xFF6E7687),
     accent: Color(0xFF3B82F6),
     accentEnd: Color(0xFF3B82F6),
-    accentSoft: Color(0x1F3B82F6),
+    accentSoft: Color(0x1E3B82F6),
     signalUp: Color(0xFF22C55E),
     signalUpEnd: Color(0xFF22C55E),
     signalUpSoft: Color(0x1C22C55E),
@@ -234,8 +234,17 @@ class MeridianTheme {
   static EdgeInsets pagePadding(BuildContext context) =>
       EdgeInsets.all(isCompact(context) ? 14 : 20);
 
-  /// 极简扁平卡片不再堆叠模糊阴影，依靠 1px 发丝边框与表层色阶区分层次。
-  static List<BoxShadow> cardShadowFor(MeridianColors mc) => const [];
+  /// 浅色模式补充极轻的 1px 质感阴影；暗色模式保持纯表层色阶 + 柔细描边。
+  static List<BoxShadow> cardShadowFor(MeridianColors mc) =>
+      mc.cardShadow.a == 0
+          ? const []
+          : <BoxShadow>[
+              BoxShadow(
+                color: mc.cardShadow,
+                blurRadius: 4,
+                offset: const Offset(0, 1),
+              ),
+            ];
 
   static TextStyle mono({
     double size = 12.5,
@@ -369,12 +378,22 @@ class MeridianTheme {
         ),
         side: WidgetStateBorderSide.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return BorderSide(color: palette.accent.withValues(alpha: 0.65));
+            return BorderSide(color: palette.accent.withValues(alpha: 0.38));
           }
           return BorderSide(color: palette.border);
         }),
       ),
+      checkboxTheme: CheckboxThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+        side: BorderSide(color: palette.borderStrong, width: 1.4),
+        fillColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return palette.accent;
+          return Colors.transparent;
+        }),
+        checkColor: WidgetStateProperty.all(Colors.white),
+      ),
       switchTheme: SwitchThemeData(
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         thumbColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.disabled)) {
             return palette.inkMuted.withValues(alpha: 0.45);
@@ -382,7 +401,7 @@ class MeridianTheme {
           if (states.contains(WidgetState.selected)) {
             return Colors.white;
           }
-          return palette.inkMuted;
+          return dark ? const Color(0xFFCBD5E1) : Colors.white;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.disabled)) {
@@ -391,14 +410,10 @@ class MeridianTheme {
           if (states.contains(WidgetState.selected)) {
             return palette.accent;
           }
-          return palette.surfaceRecessed;
-        }),
-        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return Colors.transparent;
-          }
           return palette.borderStrong;
         }),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+        trackOutlineWidth: WidgetStateProperty.all(0),
       ),
       scrollbarTheme: ScrollbarThemeData(
         thickness: WidgetStateProperty.all(6),
@@ -429,7 +444,7 @@ class MeridianTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: palette.surfaceRecessed,
+        fillColor: dark ? palette.surfaceRecessed : palette.surface,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 12,

@@ -85,7 +85,7 @@ class TrafficOscilloscope extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: mc.borderSubtle),
             ),
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -108,14 +108,14 @@ class TrafficOscilloscope extends StatelessWidget {
                 ),
                 Positioned(
                   right: 2,
-                  top: (chartHeight - 16) / 2 - 7,
+                  top: (chartHeight - 22) / 2 - 7,
                   child: _ScaleLabel(
                     text: formatBytes(ceilingBps ~/ 2, perSecond: true),
                   ),
                 ),
                 const Positioned(
                   right: 2,
-                  bottom: 0,
+                  bottom: 4,
                   child: _ScaleLabel(text: '0 B/s'),
                 ),
               ],
@@ -239,17 +239,21 @@ class _OscilloscopePainter extends CustomPainter {
   }) {
     final count = values.length;
     final dx = size.width / (count - 1);
+    const topPad = 4.0;
+    const bottomPad = 6.0;
+    final baselineY = size.height - bottomPad;
+    final usableHeight = math.max(1.0, baselineY - topPad);
     final points = <Offset>[];
     for (var i = 0; i < count; i++) {
       final x = i * dx;
       final normalized = math.min(1.0, math.max(0.0, values[i] / ceilingBps));
-      final y = size.height - (normalized * (size.height - 6)) - 2;
+      final y = baselineY - (normalized * usableHeight);
       points.add(Offset(x, y));
     }
 
     final linePath = Path()..moveTo(points.first.dx, points.first.dy);
     final fillPath = Path()
-      ..moveTo(points.first.dx, size.height)
+      ..moveTo(points.first.dx, baselineY)
       ..lineTo(points.first.dx, points.first.dy);
 
     for (var i = 0; i < points.length - 1; i++) {
@@ -261,7 +265,7 @@ class _OscilloscopePainter extends CustomPainter {
     }
 
     fillPath
-      ..lineTo(size.width, size.height)
+      ..lineTo(size.width, baselineY)
       ..close();
 
     final fillPaint = Paint()

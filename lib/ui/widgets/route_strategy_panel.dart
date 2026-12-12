@@ -493,16 +493,33 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MeridianCard(
-      radius: 12,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MeridianSectionHeader(title: title),
-          const SizedBox(height: 10),
-          ...children,
-        ],
+    final mc = context.mc;
+    return Align(
+      alignment: Alignment.topLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 940),
+        child: MeridianCard(
+          radius: 12,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.35,
+                  color: mc.inkMuted,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Divider(height: 1, color: mc.borderSubtle),
+              const SizedBox(height: 12),
+              ...children,
+            ],
+          ),
+        ),
       ),
     );
   }

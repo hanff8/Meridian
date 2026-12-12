@@ -311,10 +311,14 @@ class _NodesScreenState extends State<NodesScreen> {
                       )
                     : LayoutBuilder(
                         builder: (context, constraints) {
-                          // 卡片按窗口宽度分 3 / 2 / 1 列，宽度平均分配。
-                          final cols = constraints.maxWidth >= 1200
+                          // 卡片按窗口宽度分 3 / 2 / 1 列，组数少于最大列数时收紧列数，
+                          // 避免 2 个策略组在宽屏下右侧留出大片空列并提前截断主机名。
+                          final maxCols = constraints.maxWidth >= 1200
                               ? 3
                               : (constraints.maxWidth >= 760 ? 2 : 1);
+                          final cols = visibleGroups.length < maxCols
+                              ? visibleGroups.length
+                              : maxCols;
                           const gap = 12.0;
                           final cardWidth = cols == 1
                               ? constraints.maxWidth
@@ -1219,7 +1223,7 @@ class _MemberTileState extends State<_MemberTile> {
   bool _hovered = false;
   bool _badgeHovered = false;
 
-  String _subtitle() {
+  String _subtitle({required bool hasBadges}) {
     final tag = widget.tag;
     if (tag == 'direct') return '直连';
     if (widget.isGroupTag) return '策略组';
@@ -1227,7 +1231,8 @@ class _MemberTileState extends State<_MemberTile> {
     if (node == null) return '出站';
     final protocol = node.displayProtocol;
     if (node.server.isEmpty) return protocol;
-    return '$protocol · ${node.server}';
+    // 下方已有协议/传输徽章时直接展示服务器地址，避免重复打印协议名。
+    return hasBadges ? node.server : '$protocol · ${node.server}';
   }
 
   @override
@@ -1271,11 +1276,11 @@ class _MemberTileState extends State<_MemberTile> {
             borderRadius: BorderRadius.circular(9),
             border: Border.all(
               color: selected
-                  ? mc.accent
+                  ? mc.accent.withValues(alpha: 0.55)
                   : (_hovered && selectable
                         ? mc.borderStrong
                         : mc.borderSubtle),
-              width: selected ? 1.3 : 1.0,
+              width: selected ? 1.15 : 1.0,
             ),
           ),
           child: Row(
@@ -1299,7 +1304,7 @@ class _MemberTileState extends State<_MemberTile> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      _subtitle(),
+                      _subtitle(hasBadges: badges.isNotEmpty),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: MeridianTheme.mono(size: 10, color: mc.inkMuted),

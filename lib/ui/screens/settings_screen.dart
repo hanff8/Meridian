@@ -306,20 +306,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return SingleChildScrollView(
       padding: MeridianTheme.pagePadding(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MeridianPageHeader(
-            title: '核心设置',
-            actions: [
-              FilledButton.icon(
-                onPressed: _saveAll,
-                icon: const Icon(Icons.check_rounded, size: 17),
-                label: const Text('保存并应用'),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MeridianPageHeader(
+                title: '核心设置',
+                actions: [
+                  FilledButton.icon(
+                    onPressed: _saveAll,
+                    icon: const Icon(Icons.check_rounded, size: 17),
+                    label: const Text('保存并应用'),
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
+              const SizedBox(height: 12),
 
           // 1. 基础网络：DNS / 绕过大陆只保留跳转入口，避免两个可编辑位置。
           _SettingsSectionCard(
@@ -669,7 +673,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ],
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }

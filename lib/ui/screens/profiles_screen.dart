@@ -743,27 +743,33 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MeridianPageHeader(
-            title: '订阅与配置',
-            badge: MeridianPill(text: '${profiles.length} 个配置'),
-            actions: [
-              _HeaderActionButton(
-                icon: Icons.code_rounded,
-                label: '检视运行配置',
-                onTap: () => _showConfigInspector(),
+          Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 980),
+              child: MeridianPageHeader(
+                title: '订阅与配置',
+                badge: MeridianPill(text: '${profiles.length} 个配置'),
+                actions: [
+                  _HeaderActionButton(
+                    icon: Icons.code_rounded,
+                    label: '检视运行配置',
+                    onTap: () => _showConfigInspector(),
+                  ),
+                  _HeaderActionButton(
+                    icon: Icons.post_add_rounded,
+                    label: '导入链接 / JSON',
+                    onTap: _showImportContentDialog,
+                  ),
+                  _HeaderActionButton(
+                    icon: Icons.add_link_rounded,
+                    label: '添加远程订阅',
+                    primary: true,
+                    onTap: _showAddSubscriptionDialog,
+                  ),
+                ],
               ),
-              _HeaderActionButton(
-                icon: Icons.post_add_rounded,
-                label: '导入链接 / JSON',
-                onTap: _showImportContentDialog,
-              ),
-              _HeaderActionButton(
-                icon: Icons.add_link_rounded,
-                label: '添加远程订阅',
-                primary: true,
-                onTap: _showAddSubscriptionDialog,
-              ),
-            ],
+            ),
           ),
           const SizedBox(height: 14),
           Expanded(
@@ -772,18 +778,24 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
               separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
                 final entry = profiles[index];
-                return _ProfileCard(
-                  entry: entry,
-                  isActive: entry.id == ctrl.activeProfile?.id,
-                  isRefreshing: _refreshingIds.contains(entry.id),
-                  canDelete: profiles.length > 1,
-                  updatedLabel: dateFmt.format(entry.updatedAt),
-                  onActivate: () => ctrl.selectProfile(entry.id),
-                  onRefresh: () => _refreshOne(entry),
-                  onInspect: () =>
-                      _showConfigInspector(editableEntry: entry),
-                  onAutoUpdate: () => _showAutoUpdateDialog(entry),
-                  onDelete: () => ctrl.deleteProfile(entry.id),
+                return Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 980),
+                    child: _ProfileCard(
+                      entry: entry,
+                      isActive: entry.id == ctrl.activeProfile?.id,
+                      isRefreshing: _refreshingIds.contains(entry.id),
+                      canDelete: profiles.length > 1,
+                      updatedLabel: dateFmt.format(entry.updatedAt),
+                      onActivate: () => ctrl.selectProfile(entry.id),
+                      onRefresh: () => _refreshOne(entry),
+                      onInspect: () =>
+                          _showConfigInspector(editableEntry: entry),
+                      onAutoUpdate: () => _showAutoUpdateDialog(entry),
+                      onDelete: () => ctrl.deleteProfile(entry.id),
+                    ),
+                  ),
                 );
               },
             ),

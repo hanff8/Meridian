@@ -234,6 +234,7 @@ class MeridianCard extends StatelessWidget {
         color: backgroundGradient == null ? (backgroundColor ?? mc.surface) : null,
         gradient: backgroundGradient,
         borderRadius: BorderRadius.circular(radius),
+        boxShadow: MeridianTheme.cardShadowFor(mc),
         border: Border.all(
           color: highlighted ? activeBorderColor : mc.border,
           width: 1.0,
@@ -349,29 +350,38 @@ class MeridianSectionHeader extends StatelessWidget {
     final mc = context.mc;
     return Row(
       children: [
-        if (icon != null) ...[
-          Icon(icon, size: 15, color: iconColor ?? mc.inkSecondary),
-          const SizedBox(width: 7),
-        ],
-        // 窄屏（手机竖屏）下标题必须可收缩，否则 Row 会横向溢出。
-        Flexible(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: mc.inkPrimary,
-            ),
+        Expanded(
+          child: Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 15, color: iconColor ?? mc.inkSecondary),
+                const SizedBox(width: 7),
+              ],
+              // 窄屏（手机竖屏）下标题必须可收缩，且不与 Spacer 抢占 flex，
+              // 确保右侧 trailing 始终贴齐卡片右缘。
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: mc.inkPrimary,
+                  ),
+                ),
+              ),
+              if (badge != null) ...[
+                const SizedBox(width: 8),
+                Flexible(flex: 0, child: badge!),
+              ],
+            ],
           ),
         ),
-        if (badge != null) ...[
+        if (trailing != null) ...[
           const SizedBox(width: 8),
-          Flexible(flex: 0, child: badge!),
+          trailing!,
         ],
-        const Spacer(),
-        if (trailing != null) Flexible(flex: 0, child: trailing!),
       ],
     );
   }
