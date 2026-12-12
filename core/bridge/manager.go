@@ -12,6 +12,7 @@ import (
 	"time"
 
 	box "github.com/sagernet/sing-box"
+	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/log"
@@ -164,6 +165,22 @@ type Manager struct {
 	clashAPI  string
 	lastError string
 	logger    *ringLogger
+	platform  adapter.PlatformInterface
+}
+
+// SetPlatformInterface registers an OS-specific platform bridge (Android VpnService /
+// iOS NetworkExtension) used when initializing sing-box instances.
+func (m *Manager) SetPlatformInterface(platform adapter.PlatformInterface) {
+	m.mu.Lock()
+	m.platform = platform
+	m.mu.Unlock()
+}
+
+func (m *Manager) effectivePlatform() adapter.PlatformInterface {
+	if m.platform != nil {
+		return m.platform
+	}
+	return defaultPlatformInterface()
 }
 
 var defaultManager = &Manager{
@@ -260,6 +277,9 @@ func (m *Manager) startLocked(configJSON string, workDir string) error {
 	}
 
 	ctx, cancel := context.WithCancel(service.ExtendContext(baseCtx))
+	if platform := m.effectivePlatform(); platform != nil {
+		ctx = service.ContextWith[adapter.PlatformInterface](ctx, platform)
+	}
 	instance, err := box.New(box.Options{
 		Context:           ctx,
 		Options:           opts,
