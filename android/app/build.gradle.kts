@@ -37,6 +37,14 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    // 开启原生库压缩存储：AGP 8+ 默认把 .so 以未压缩 STORED 放进 APK，导致
+    // libgojni.so / libflutter.so 体积膨胀近 3 倍。压缩后 arm64 APK 可缩小 60%+。
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 flutter {

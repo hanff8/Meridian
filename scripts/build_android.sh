@@ -9,9 +9,11 @@ set -euo pipefail
 # android/gradle/wrapper 里的 distributionUrl 即可离线构建。
 #
 # 用法：
-#   bash scripts/build_android.sh                # debug APK
-#   bash scripts/build_android.sh --release      # release APK
-#   bash scripts/build_android.sh --aab          # release AAB（上架用）
+#   bash scripts/build_android.sh                  # 本机调试：仅编译 arm64-v8a debug APK
+#   bash scripts/build_android.sh --release        # 本机调试：仅编译 arm64-v8a release APK
+#   bash scripts/build_android.sh --release --all-abis  # 分架构出包（arm64-v8a / armeabi-v7a / x86_64）
+#   bash scripts/build_android.sh --release --universal # 通用单包（含全架构）
+#   bash scripts/build_android.sh --aab            # release AAB（上架用）
 #
 # 环境变量可覆盖：
 #   GRADLE_USER_HOME  Android SDK  JAVA_HOME  FLUTTER_BIN
@@ -21,12 +23,16 @@ DEV_ENV="${MERDIAN_DEV_ENV:-/e/MyDevEnv}"
 
 BUILD_MODE="debug"
 OUTPUT_AAB=0
+ABI_MODE="arm64" # 默认本机只编译 arm64-v8a，速度更快且包体最小
 
 for arg in "$@"; do
   case "$arg" in
     --release) BUILD_MODE="release" ;;
     --debug)   BUILD_MODE="debug" ;;
     --aab)     BUILD_MODE="release"; OUTPUT_AAB=1 ;;
+    --arm64)   ABI_MODE="arm64" ;;
+    --all-abis|--split-per-abi) ABI_MODE="split" ;;
+    --universal) ABI_MODE="universal" ;;
     -h|--help)
       sed -n '/^# 构建 Meridian Android 包/,/^#   GRADLE_USER_HOME/p' \
         "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -120,22 +126,39 @@ fi
 
 cd "${ROOT_DIR}"
 
+APK_DIR="${ROOT_DIR}/build/app/outputs/flutter-apk"
+ARTIFACTS=()
+
 if [[ "${OUTPUT_AAB}" == "1" ]]; then
   log "构建 release AAB"
   flutter build appbundle --release
-  ARTIFACT="${ROOT_DIR}/build/app/outputs/bundle/release/app-release.aab"
+  ARTIFACTS+=("${ROOT_DIR}/build/app/outputs/bundle/release/app-release.aab")
+elif [[ "${ABI_MODE}" == "split" ]]; then
+  log "分架构构建 ${BUILD_MODE} APK (arm64-v8a / armeabi-v7a / x86_64)"
+  flutter build apk --"${BUILD_MODE}" --split-per-abi
+  for abi in arm64-v8a armeabi-v7a x86_64; do
+    f="${APK_DIR}/app-${abi}-${BUILD_MODE}.apk"
+    [[ -f "${f}" ]] && ARTIFACTS+=("${f}")
+  done
+elif [[ "${ABI_MODE}" == "arm64" ]]; then
+  log "本机单架构构建 ${BUILD_MODE} APK (arm64-v8a)"
+  flutter build apk --"${BUILD_MODE}" --split-per-abi --target-platform android-arm64
+  ARTIFACTS+=("${APK_DIR}/app-arm64-v8a-${BUILD_MODE}.apk")
 else
-  log "构建 ${BUILD_MODE} APK"
+  log "通用单包构建 ${BUILD_MODE} APK"
   flutter build apk --"${BUILD_MODE}"
-  ARTIFACT="${ROOT_DIR}/build/app/outputs/flutter-apk/app-${BUILD_MODE}.apk"
+  ARTIFACTS+=("${APK_DIR}/app-${BUILD_MODE}.apk")
 fi
 
-if [[ -f "${ARTIFACT}" ]]; then
+if [[ "${#ARTIFACTS[@]}" -gt 0 ]]; then
   log "构建完成"
-  # 用 du 而非 ls 计算体积，避免 GB 级别换行
-  SIZE="$(du -h "${ARTIFACT}" | cut -f1)"
-  printf '  产物: %s\n  体积: %s\n' "${ARTIFACT}" "${SIZE}"
+  for artifact in "${ARTIFACTS[@]}"; do
+    if [[ -f "${artifact}" ]]; then
+      SIZE="$(du -h "${artifact}" | cut -f1)"
+      printf '  产物: %s\n  体积: %s\n' "${artifact}" "${SIZE}"
+    fi
+  done
 else
-  echo "构建结束但未找到产物: ${ARTIFACT}" >&2
+  echo "构建结束但未找到产物" >&2
   exit 1
 fi

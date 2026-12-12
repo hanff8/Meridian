@@ -331,7 +331,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      for (final entry in const ['内核日志', 'DNS 查询', '路由与 DNS', '核心设置']) {
+      for (final entry in const [
+        '内核日志',
+        'DNS 查询',
+        '路由与 DNS',
+        'Sub-Store',
+        '核心设置',
+      ]) {
         final tile = find.text(entry).first;
         await tester.ensureVisible(tile);
         await tester.tap(tile);
@@ -366,6 +372,23 @@ void main() {
       expect(AppSettings.isMobileHost, isFalse);
       expect(AppSettings.effectiveMobilePlatform, isNull);
       expect(const AppSettings().isMobilePlatform, isFalse);
+    });
+
+    test('resolvedSubStoreRemoteUrl 支持合服直连与官方前端拼接', () {
+      const merged = AppSettings(
+        substoreRemoteUrl: 'http://192.168.1.10:3001',
+        substoreRemoteUseOfficialUi: false,
+      );
+      expect(merged.resolvedSubStoreRemoteUrl, 'http://192.168.1.10:3001');
+
+      const apiOnly = AppSettings(
+        substoreRemoteUrl: 'https://api.example.com/secret',
+        substoreRemoteUseOfficialUi: true,
+      );
+      expect(
+        apiOnly.resolvedSubStoreRemoteUrl,
+        'https://sub-store.vercel.app/?api=https%3A%2F%2Fapi.example.com%2Fsecret',
+      );
     });
   });
 }

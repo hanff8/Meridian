@@ -1307,6 +1307,19 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 更新移动端远端 / 局域网 Sub-Store 地址，不重启本地核心或 Node 进程。
+  Future<void> updateSubstoreRemoteSettings({
+    required String remoteUrl,
+    required bool useOfficialUi,
+  }) async {
+    _settings = _settings.copyWith(
+      substoreRemoteUrl: remoteUrl.trim(),
+      substoreRemoteUseOfficialUi: useOfficialUi,
+    );
+    await _storage.saveSettings(_settings);
+    notifyListeners();
+  }
+
   Future<void> startSubstore() async {
     _syncSubstoreSettings();
     await _substore.start();

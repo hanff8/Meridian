@@ -130,6 +130,8 @@ class AppSettings {
     this.substoreAutoStart = false,
     this.substoreDataDir = '',
     this.substoreNodeBinary = '',
+    this.substoreRemoteUrl = '',
+    this.substoreRemoteUseOfficialUi = false,
     this.coreRepo = '',
     this.launchAtStartup = false,
     this.minimizeToTrayOnClose = false,
@@ -298,12 +300,25 @@ class AppSettings {
       ? defaultDnsLocalServerTag
       : dnsLocalServerTag.trim();
 
-  // Sub-Store 内嵌托管设置
+  // Sub-Store 内嵌托管设置（桌面端本地进程 + 移动端远端/局域网地址）
   final bool substoreEnabled; // 是否启用 Sub-Store 集成
   final int substorePort; // Sub-Store 后端端口
   final bool substoreAutoStart; // 启动应用时自动拉起
   final String substoreDataDir; // 数据目录（空则用默认）
   final String substoreNodeBinary; // 自定义 Node 路径（空则自动探测）
+  final String substoreRemoteUrl; // Android/移动端连接的远端或局域网 Sub-Store 地址
+  final bool substoreRemoteUseOfficialUi; // 仅填写后端 API 时通过官方前端打开
+
+  static const String officialSubStoreFrontendUrl =
+      'https://sub-store.vercel.app';
+
+  /// 移动端实际打开的 Sub-Store 页面地址；未配置时返回空串。
+  String get resolvedSubStoreRemoteUrl {
+    final raw = substoreRemoteUrl.trim();
+    if (raw.isEmpty) return '';
+    if (!substoreRemoteUseOfficialUi) return raw;
+    return '$officialSubStoreFrontendUrl/?api=${Uri.encodeQueryComponent(raw)}';
+  }
 
   /// sing-box 核心的下载来源仓库，格式 `owner/repo`。
   /// 留空时使用官方 SagerNet/sing-box。
@@ -403,6 +418,8 @@ class AppSettings {
     bool? substoreAutoStart,
     String? substoreDataDir,
     String? substoreNodeBinary,
+    String? substoreRemoteUrl,
+    bool? substoreRemoteUseOfficialUi,
     String? coreRepo,
     bool? launchAtStartup,
     bool? minimizeToTrayOnClose,
@@ -486,6 +503,9 @@ class AppSettings {
       substoreAutoStart: substoreAutoStart ?? this.substoreAutoStart,
       substoreDataDir: substoreDataDir ?? this.substoreDataDir,
       substoreNodeBinary: substoreNodeBinary ?? this.substoreNodeBinary,
+      substoreRemoteUrl: substoreRemoteUrl ?? this.substoreRemoteUrl,
+      substoreRemoteUseOfficialUi:
+          substoreRemoteUseOfficialUi ?? this.substoreRemoteUseOfficialUi,
       coreRepo: coreRepo ?? this.coreRepo,
       launchAtStartup: launchAtStartup ?? this.launchAtStartup,
       minimizeToTrayOnClose: minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
@@ -559,6 +579,8 @@ class AppSettings {
       'substoreAutoStart': substoreAutoStart,
       'substoreDataDir': substoreDataDir,
       'substoreNodeBinary': substoreNodeBinary,
+      'substoreRemoteUrl': substoreRemoteUrl,
+      'substoreRemoteUseOfficialUi': substoreRemoteUseOfficialUi,
       'coreRepo': coreRepo,
       'launchAtStartup': launchAtStartup,
       'minimizeToTrayOnClose': minimizeToTrayOnClose,
@@ -649,6 +671,9 @@ class AppSettings {
       substoreAutoStart: (json['substoreAutoStart'] as bool?) ?? false,
       substoreDataDir: (json['substoreDataDir'] as String?) ?? '',
       substoreNodeBinary: (json['substoreNodeBinary'] as String?) ?? '',
+      substoreRemoteUrl: (json['substoreRemoteUrl'] as String?) ?? '',
+      substoreRemoteUseOfficialUi:
+          (json['substoreRemoteUseOfficialUi'] as bool?) ?? false,
       coreRepo: (json['coreRepo'] as String?) ?? '',
       launchAtStartup: (json['launchAtStartup'] as bool?) ?? false,
       minimizeToTrayOnClose: (json['minimizeToTrayOnClose'] as bool?) ?? false,

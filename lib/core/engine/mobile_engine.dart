@@ -57,6 +57,17 @@ class MobileMethodChannelEngine implements SingBoxEngine {
     }
   }
 
+  /// 通过 Android 系统浏览器打开外部链接（供移动端 Sub-Store 等使用）。
+  Future<bool> openExternalUrl(String url) async {
+    if (!_isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openExternalUrl', {'url': url}) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Map<String, dynamic> _vpnArguments(String configJson, String workDir) => {
     'config': configJson,
     'workDir': workDir,

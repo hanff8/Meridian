@@ -104,18 +104,25 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Build sing-box AAR
-        run: bash scripts/build_core.sh android
+        run: bash scripts/build_core.sh android all
 
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Build split-per-ABI APKs
+        run: flutter build apk --release --split-per-abi
 
-      - name: Rename artifact
-        run: cp build/app/outputs/flutter-apk/app-release.apk Meridian-android.apk
+      - name: Rename artifacts
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            if [ -f "$src" ]; then
+              cp "$src" "Meridian-android-${abi}.apk"
+            fi
+          done
+          ls -lh Meridian-android-*.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: Meridian-android
-          path: Meridian-android.apk
+          path: Meridian-android-*.apk
           if-no-files-found: error
 
   dmg:

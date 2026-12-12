@@ -34,6 +34,11 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            SubStoreWebViewFactory.VIEW_TYPE,
+            SubStoreWebViewFactory(flutterEngine.dartExecutor.binaryMessenger)
+        )
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -73,6 +78,10 @@ class MainActivity : FlutterActivity() {
                     }
                     "requestIgnoreBatteryOptimizations" -> {
                         result.success(requestBatteryOptimizationExemption())
+                    }
+                    "openExternalUrl" -> {
+                        val url = call.argument<String>("url")?.trim().orEmpty()
+                        result.success(openExternalUrl(url))
                     }
                     "checkConfig" -> {
                         val cfg = call.argument<String>("config") ?: "{}"
@@ -189,6 +198,16 @@ class MainActivity : FlutterActivity() {
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 true
             } catch (_: Exception) { false }
+        }
+    }
+
+    private fun openExternalUrl(url: String): Boolean {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

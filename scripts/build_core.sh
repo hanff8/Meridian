@@ -6,6 +6,8 @@ CORE_DIR="${ROOT_DIR}/core"
 SING_BOX_VERSION="1.14.6"
 
 BUILD_TAGS="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,badlinkname,tfogo_checklinkname0"
+# Android 客户端不需要服务端 ACME 证书签发与 DHCP 服务，去掉可进一步缩小 libgojni.so。
+ANDROID_BUILD_TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0"
 LDFLAGS="-X github.com/sagernet/sing-box/constant.Version=${SING_BOX_VERSION} -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w"
 
 TARGET="${1:-host}"
@@ -89,9 +91,24 @@ case "${TARGET}" in
     # Let gomobile pick the newest compatible side-by-side NDK under ANDROID_HOME.
     # A stale ANDROID_NDK_HOME (e.g. a Homebrew placeholder) breaks detection.
     unset ANDROID_NDK_HOME
-    echo "==> Building gomobile AAR for Android VpnService..."
-    gomobile bind -v -target=android -androidapi 24 \
-      -tags "${BUILD_TAGS}" \
+    # 支持通过第二个参数（或 ANDROID_ABIS）限定编译架构：
+    #   bash scripts/build_core.sh android --arm64  -> 仅 arm64-v8a（本机调试推荐）
+    #   bash scripts/build_core.sh android          -> arm64-v8a + armeabi-v7a + x86_64（发版分架构用）
+    ABI_ARG="${2:-${ANDROID_ABIS:-all}}"
+    case "${ABI_ARG}" in
+      arm64|--arm64|arm64-v8a)
+        GOMOBILE_TARGET="android/arm64"
+        ;;
+      all|--all|"")
+        GOMOBILE_TARGET="android/arm64,android/arm,android/amd64"
+        ;;
+      *)
+        GOMOBILE_TARGET="${ABI_ARG}"
+        ;;
+    esac
+    echo "==> Building gomobile AAR (${GOMOBILE_TARGET}) for Android VpnService..."
+    gomobile bind -v -target="${GOMOBILE_TARGET}" -androidapi 24 \
+      -tags "${ANDROID_BUILD_TAGS}" \
       -ldflags "${LDFLAGS}" \
       -o "${OUT_DIR}/boxcore.aar" \
       ./mobile

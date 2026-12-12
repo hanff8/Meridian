@@ -10,6 +10,7 @@ import 'dns_query_screen.dart';
 import 'logs_screen.dart';
 import 'routing_screen.dart';
 import 'settings_screen.dart';
+import 'substore_screen.dart';
 import 'template_deploy_screen.dart';
 
 /// 移动端二级功能聚合页。
@@ -71,6 +72,7 @@ class ToolsScreen extends StatelessWidget {
         MeridianTab.routing => RoutingScreen(controller: controller),
         MeridianTab.templateDeploy =>
           TemplateDeployScreen(controller: controller),
+        MeridianTab.substore => SubStoreScreen(controller: controller),
         MeridianTab.settings => SettingsScreen(
             controller: controller,
             onOpenRouting: onOpenTab == null
@@ -121,6 +123,12 @@ class ToolsScreen extends StatelessWidget {
                 title: '模板与部署',
                 subtitle: '配置草稿生成与 OpenWrt 推送',
                 onTap: () => _open(context, MeridianTab.templateDeploy),
+              ),
+              _ToolTile(
+                icon: Icons.storefront_outlined,
+                title: 'Sub-Store',
+                subtitle: '连接远端 / 局域网 Sub-Store 并一键导入订阅',
+                onTap: () => _open(context, MeridianTab.substore),
               ),
             ],
           ),
