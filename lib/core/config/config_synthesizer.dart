@@ -155,12 +155,13 @@ class ConfigSynthesizer {
     // dns-remote 之类的服务器。没有节点时该服务器不生成，规则就成了悬空
     // 引用，内核 start 会以「initialize dns router: server not found」
     // 拒绝整份配置。所以这里同样要开 requireExistingTags 过滤。
+    final effectiveOutboundTags = <String>{
+      for (final o in effectiveOutbounds) o['tag'] as String,
+    };
     final ruleSetEntries = buildRuleSetEntries(
       settings,
       outbounds: effectiveOutbounds,
-      outboundTags: {
-        for (final o in effectiveOutbounds) o['tag'] as String,
-      },
+      outboundTags: effectiveOutboundTags,
       localRuleSetPaths: localRuleSetPaths,
       skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );
@@ -173,12 +174,15 @@ class ConfigSynthesizer {
       hasNodes: hasNodes,
       proxyTag: logicalProxyTag,
       requireExistingTags: true,
+      outbounds: effectiveOutbounds,
       knownRuleSetTags: ruleSetTags,
     );
     final routeBlock = buildGeneratedRouteBlock(
       settings,
       hasNodes: hasNodes,
       proxyTag: logicalProxyTag,
+      outbounds: effectiveOutbounds,
+      outboundTags: effectiveOutboundTags,
       localRuleSetPaths: localRuleSetPaths,
       skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
     );

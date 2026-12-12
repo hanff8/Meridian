@@ -303,9 +303,18 @@ class AppController extends ChangeNotifier {
   /// 把「真实 tag」恢复成精简合成的约定名，返回设置是否发生变化。
   ///
   /// 规则与最终出口的引用也一并改回逻辑名，见
-  /// [resetDnsRouteTagsToGenerated]。
-  bool _resetDnsRouteTagsToGenerated() {
-    final reset = resetDnsRouteTagsToGenerated(_settings);
+  /// [resetDnsRouteTagsToGenerated]；当前订阅里真实存在的节点 tag 与 `auto`
+  /// 组一并传入，避免重启时把用户指向节点或 `auto` 的分流规则误复位成 `proxy`。
+  bool _resetDnsRouteTagsToGenerated(ProfileEntry profile) {
+    final validOutboundTags = <String>{
+      if (profile.nodes.isNotEmpty) 'auto',
+      for (final node in profile.nodes)
+        if (node.tag.trim().isNotEmpty) node.tag.trim(),
+    };
+    final reset = resetDnsRouteTagsToGenerated(
+      _settings,
+      validOutboundTags: validOutboundTags,
+    );
     if (identical(reset, _settings)) return false;
     _settings = reset;
     return true;
@@ -317,9 +326,13 @@ class AppController extends ChangeNotifier {
   /// 展示它的真实内容而不是另一份设置。只有带 rawSingBoxJson 的配置需要
   /// 反向导入：精简合成的订阅本来就由设置生成，反向覆盖只会把用户设置改乱。
   ///
+  /// [preserveUserOverrides] 为 true 时用于启动恢复与订阅刷新：保留已持久化
+  /// 的覆盖开关、用户在覆盖模式下自定义的 DNS/路由设置，以及混合模式下的
+  /// 动态分流规则（`dyn-*`），防止重启或刷新后已配置的分流规则丢失。
+  ///
   /// 必须在 [reloadTunnelIfRunning] 之前调用，否则热重载用的还是旧设置。
   Future<void> _syncDnsRouteFromActiveProfile({
-    bool isStartupRestore = false,
+    bool preserveUserOverrides = false,
   }) async {
     final profile = activeProfile;
     if (profile == null) {
@@ -334,7 +347,7 @@ class AppController extends ChangeNotifier {
       _unsupportedDnsRules = const [];
       _unsupportedRouteRules = const [];
       _configImportNotes = const [];
-      if (_resetDnsRouteTagsToGenerated()) {
+      if (_resetDnsRouteTagsToGenerated(profile)) {
         await _storage.saveSettings(_settings);
       }
       await refreshRuleSetStatuses();
@@ -356,17 +369,10 @@ class AppController extends ChangeNotifier {
       return;
     }
 
-    final result = importDnsRouteFromConfig(config, _settings);
-    var imported = result.settings;
-    if (isStartupRestore) {
-      // 启动恢复不是用户点「应用配置」：已持久化的覆盖开关必须保留，
-      // 否则重启一次就把用户选择的「覆盖原配置」悄悄关掉了。
-      imported = imported.copyWith(
-        overrideProfileDns: _settings.overrideProfileDns,
-        overrideProfileRoute: _settings.overrideProfileRoute,
-      );
-    }
-    _settings = imported;
+    final result = preserveUserOverrides
+        ? syncDnsRouteFromConfigPreservingUserChanges(config, _settings)
+        : importDnsRouteFromConfig(config, _settings);
+    _settings = result.settings;
     _unsupportedDnsRules = result.unsupportedDnsRules;
     _unsupportedRouteRules = result.unsupportedRouteRules;
     _configImportNotes = result.notes;
@@ -1051,9 +1057,9 @@ class AppController extends ChangeNotifier {
     // 入站。这里在启动最早阶段兜底恢复。
     await _recoverDanglingSystemProxy();
 
-    // 恢复的当前配置如果是原生 JSON，它的 DNS / 路由就是运行时的真实内容，
-    // 先把界面设置对齐过去，后面所有合成与热重载才用的是同一份。
-    await _syncDnsRouteFromActiveProfile(isStartupRestore: true);
+    // 恢复的当前配置如果是原生 JSON，需要对齐未覆盖部分与不可编辑规则，
+    // 同时保留用户已持久化的覆盖开关、自定义 DNS/路由配置与动态规则。
+    await _syncDnsRouteFromActiveProfile(preserveUserOverrides: true);
 
     // Seed stored node latencies into lookup map
     for (final profile in _profiles) {
@@ -1897,6 +1903,8 @@ class AppController extends ChangeNotifier {
       _activeEngine = engine;
       _tunHelperActive = false;
       final workDir = await _storage.getRuntimeWorkDir();
+      final rulesetsDir = await _storage.getRuleSetsDir();
+      _localRuleSetPaths = _ruleSetService.scanLocalRuleSetPaths(rulesetsDir);
       final configJson = ConfigSynthesizer.synthesize(
         profile: profile,
         settings: effectiveSettings,
@@ -2485,7 +2493,7 @@ class AppController extends ChangeNotifier {
     var synced = false;
     for (final group in _runtimeGroups) {
       if (group.name == 'GLOBAL') continue;
-      if (group.type.toLowerCase() != 'selector') continue;
+      if (!group.isSelectable) continue;
       final saved = profile.selectedOutboundForGroup(group.name);
       if (saved == null || saved.isEmpty) continue;
       if (!group.all.contains(saved) || group.now == saved) continue;
@@ -2791,6 +2799,9 @@ class AppController extends ChangeNotifier {
         if (await api.ping()) break;
         await Future<void>.delayed(const Duration(milliseconds: 120));
       }
+      await api.setRoutingMode(_settings.routingMode);
+      await _refreshProxiesFromApi();
+      await _restorePersistedSelectionsToRuntime(api, activeProfile!);
       await _bindRealtimeStreams(api);
       _infoBanner = enabled ? 'TUN 虚拟网卡已挂载生效' : 'TUN 虚拟网卡已卸载';
       _pushAppLog('info', _infoBanner!);
@@ -2876,6 +2887,7 @@ class AppController extends ChangeNotifier {
       if (ready) {
         await api.setRoutingMode(_settings.routingMode);
         await _refreshProxiesFromApi();
+        await _restorePersistedSelectionsToRuntime(api, activeProfile!);
         await _bindRealtimeStreams(api);
       }
       _startTelemetryPolling(enabled ? null : engine);
@@ -3012,6 +3024,7 @@ class AppController extends ChangeNotifier {
       if (ready) {
         await api.setRoutingMode(_settings.routingMode);
         await _refreshProxiesFromApi();
+        await _restorePersistedSelectionsToRuntime(api, activeProfile!);
         await _bindRealtimeStreams(api);
       }
       _startTelemetryPolling(enabled ? null : engine);
@@ -3237,9 +3250,9 @@ class AppController extends ChangeNotifier {
     );
     await _replaceProfile(updated);
     // 订阅内容变了，raw JSON 里的 DNS / 路由也可能跟着变；只有它是当前
-    // 生效配置时才需要重新导入。
+    // 生效配置时才需要重新对齐，但必须保留用户已开启的覆盖与动态规则。
     if (_activeProfileId == updated.id) {
-      await _syncDnsRouteFromActiveProfile();
+      await _syncDnsRouteFromActiveProfile(preserveUserOverrides: true);
     }
     _infoBanner = '订阅「${updated.name}」已更新 (${updated.nodes.length} 个节点)';
     _pushAppLog('info', _infoBanner!);
@@ -3325,9 +3338,9 @@ class AppController extends ChangeNotifier {
     }
     if (refreshed > 0) {
       // 活动配置的 raw JSON 可能带新的 DNS / 路由，必须重新对齐设置，
-      // 否则界面里的规则 tag 会指向旧订阅里的出站。
+      // 但不能把用户已配置的覆盖设置与动态分流规则洗掉。
       if (activeRefreshed) {
-        await _syncDnsRouteFromActiveProfile();
+        await _syncDnsRouteFromActiveProfile(preserveUserOverrides: true);
       }
       _pushAppLog('info', '已静默刷新 $refreshed 个到期订阅');
       notifyListeners();

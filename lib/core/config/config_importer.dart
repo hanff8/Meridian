@@ -24,6 +24,7 @@ import '../models/app_settings.dart';
 import '../models/dns_route_options.dart';
 import 'config_policy.dart';
 import 'dns_route_builder.dart';
+import 'dynamic_rule_parser.dart';
 
 /// 反向导入的结果。
 class ConfigImportResult {
@@ -357,6 +358,221 @@ ConfigImportResult importDnsRouteFromConfig(
   );
 }
 
+final Set<String> _defaultDnsRuleIds = <String>{
+  for (final rule in DnsRouteDefaults.defaultDnsRules) rule.id,
+};
+
+final Set<String> _defaultRouteRuleIds = <String>{
+  for (final rule in DnsRouteDefaults.defaultRouteRules) rule.id,
+};
+
+/// 启动恢复 / 订阅刷新时把当前配置与已持久化的用户设置对齐，**不丢弃用户改动**。
+///
+/// 与 [importDnsRouteFromConfig]（用户显式切换 / 新导入配置时以新配置为准）不同：
+///   * 保留 [AppSettings.overrideProfileDns] / [AppSettings.overrideProfileRoute]；
+///   * 对应覆盖开关开启时，完整保留用户持久化的 DNS / 路由配置（规则、自定义
+///     服务器、最终出口、扩展选项、规则集），仅在刷新后旧代理出站已消失时同步
+///     真实代理 tag，避免重启或刷新把已设置的规则重置回原始配置；
+///   * 混合模式（覆盖开关关闭）下，保留用户添加的动态路由规则（`dyn-*`）、
+///     自定义规则与手动关闭的 DNS 开关，避免重启后动态分流失效。
+ConfigImportResult syncDnsRouteFromConfigPreservingUserChanges(
+  Map<String, dynamic> config,
+  AppSettings current,
+) {
+  final importedResult = importDnsRouteFromConfig(config, current);
+  final imported = importedResult.settings;
+
+  final outbounds = _mapList(config['outbounds']);
+  final outboundTags = <String>{
+    for (final outbound in outbounds)
+      if (outbound['tag'] is String && (outbound['tag'] as String).isNotEmpty)
+        outbound['tag'] as String,
+    for (final group in current.customStrategyGroups)
+      if (group.enabled && group.tag.trim().isNotEmpty) group.tag.trim(),
+  };
+
+  var merged = imported.copyWith(
+    overrideProfileDns: current.overrideProfileDns,
+    overrideProfileRoute: current.overrideProfileRoute,
+  );
+
+  // ---------------------------------------------------------------------
+  // DNS：开启覆盖时以用户持久化设置为准；混合模式保留用户手动项
+  // ---------------------------------------------------------------------
+  if (current.overrideProfileDns) {
+    merged = merged.copyWith(
+      dnsEnabled: current.dnsEnabled,
+      dnsDirectServerTag: current.dnsDirectServerTag,
+      dnsRemoteServerTag: current.dnsRemoteServerTag,
+      dnsLocalServerTag: current.dnsLocalServerTag,
+      dnsIndependentCache: current.dnsIndependentCache,
+      dnsFinal: current.dnsFinal,
+      customDnsServers: current.customDnsServers,
+      dnsRules: current.dnsRules,
+    );
+  } else {
+    final dnsEnabled =
+        config['dns'] is Map ? (current.dnsEnabled && imported.dnsEnabled) : false;
+    final dnsIndependentCache =
+        current.dnsIndependentCache && imported.dnsIndependentCache;
+
+    // 混合模式下合并用户自建的自定义 DNS 服务器（不覆盖配置自带同名 tag）。
+    final customServerTags = <String>{
+      for (final server in imported.customDnsServers)
+        if (server.tag.trim().isNotEmpty) server.tag.trim(),
+    };
+    final mergedCustomServers = <CustomDnsServer>[
+      ...imported.customDnsServers,
+      for (final server in current.customDnsServers)
+        if (!server.id.startsWith('import-dns-server-') &&
+            server.tag.trim().isNotEmpty &&
+            customServerTags.add(server.tag.trim()))
+          server,
+    ];
+
+    final allRuleSetTags = <String>{
+      for (final rs in imported.routeRuleSets)
+        if (rs.tag.trim().isNotEmpty) rs.tag.trim(),
+      for (final rs in current.routeRuleSets)
+        if (rs.tag.trim().isNotEmpty) rs.tag.trim(),
+    };
+    final seenDnsRules = <String>{
+      for (final rule in imported.dnsRules)
+        ...buildDnsRules([rule], knownRuleSetTags: allRuleSetTags)
+            .map(canonicalJson),
+    };
+    final mergedDnsRules = <DnsRule>[...imported.dnsRules];
+    for (final rule in current.dnsRules) {
+      if (rule.id.startsWith('import-dns-') ||
+          _defaultDnsRuleIds.contains(rule.id)) {
+        continue;
+      }
+      final built = buildDnsRules([rule], knownRuleSetTags: allRuleSetTags);
+      if (built.isEmpty || seenDnsRules.add(canonicalJson(built.first))) {
+        mergedDnsRules.add(rule);
+      }
+    }
+
+    merged = merged.copyWith(
+      dnsEnabled: dnsEnabled,
+      dnsIndependentCache: dnsIndependentCache,
+      customDnsServers: mergedCustomServers,
+      dnsRules: mergedDnsRules,
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Route：开启覆盖时以用户持久化设置为准；混合模式保留动态与自定义规则
+  // ---------------------------------------------------------------------
+  if (current.overrideProfileRoute) {
+    final oldProxy = current.effectiveRouteProxyOutboundTag;
+    final newProxy = imported.routeProxyOutboundTag;
+    final proxyRenamed = oldProxy != newProxy && !outboundTags.contains(oldProxy);
+    final routeProxyTag = proxyRenamed ? newProxy : current.routeProxyOutboundTag;
+    final routeFinal = proxyRenamed && current.routeFinal == oldProxy
+        ? newProxy
+        : current.routeFinal;
+    final routeRules = proxyRenamed
+        ? <RouteRule>[
+            for (final rule in current.routeRules)
+              rule.outbound == oldProxy
+                  ? rule.copyWith(outbound: newProxy)
+                  : rule,
+          ]
+        : current.routeRules;
+
+    // 覆盖模式下以用户的规则集定义为先，只补充配置新增的 tag，不冲掉用户修改。
+    final seenRuleSetTags = <String>{
+      for (final entry in current.routeRuleSets)
+        if (entry.tag.trim().isNotEmpty) entry.tag.trim(),
+    };
+    final mergedRuleSets = <RouteRuleSetEntry>[
+      ...current.routeRuleSets,
+      for (final entry in imported.routeRuleSets)
+        if (entry.tag.trim().isNotEmpty &&
+            seenRuleSetTags.add(entry.tag.trim()))
+          entry,
+    ];
+
+    merged = merged.copyWith(
+      routeProxyOutboundTag: routeProxyTag,
+      routeFinal: routeFinal,
+      routeAutoDetectInterface: current.routeAutoDetectInterface,
+      routeFindProcess: current.routeFindProcess,
+      routeOverrideAndroidVpn: current.routeOverrideAndroidVpn,
+      routeDefaultInterface: current.routeDefaultInterface,
+      routeDefaultMark: current.routeDefaultMark,
+      routeDefaultDomainResolver: current.routeDefaultDomainResolver,
+      routeDefaultNetworkStrategy: current.routeDefaultNetworkStrategy,
+      routeDefaultNetworkType: current.routeDefaultNetworkType,
+      routeDefaultFallbackNetworkType: current.routeDefaultFallbackNetworkType,
+      routeDefaultFallbackDelay: current.routeDefaultFallbackDelay,
+      routeRuleSets: mergedRuleSets,
+      routeRules: routeRules,
+    );
+  } else {
+    final dynamicRules = <RouteRule>[
+      for (final rule in current.routeRules)
+        if (rule.id.startsWith('dyn-')) rule,
+    ];
+    final customRules = <RouteRule>[
+      for (final rule in current.routeRules)
+        if (!rule.id.startsWith('dyn-') &&
+            !rule.id.startsWith('import-route-') &&
+            !_defaultRouteRuleIds.contains(rule.id))
+          rule,
+    ];
+    if (dynamicRules.isNotEmpty || customRules.isNotEmpty) {
+      final dynamicKeys = <String>{
+        for (final rule in dynamicRules) dynamicRuleMatchKey(rule),
+      };
+      final baseRules = <RouteRule>[
+        for (final rule in imported.routeRules)
+          if (!dynamicKeys.contains(dynamicRuleMatchKey(rule))) rule,
+      ];
+      final allRuleSetTags = <String>{
+        for (final rs in imported.routeRuleSets)
+          if (rs.tag.trim().isNotEmpty) rs.tag.trim(),
+        for (final rs in current.routeRuleSets)
+          if (rs.tag.trim().isNotEmpty) rs.tag.trim(),
+      };
+      final seenCanonicals = <String>{
+        for (final rule in [...dynamicRules, ...baseRules])
+          ...buildRouteRules(
+            [rule],
+            proxyTag: imported.effectiveRouteProxyOutboundTag,
+            knownRuleSetTags: allRuleSetTags,
+          ).map(canonicalJson),
+      };
+      final appendedCustom = <RouteRule>[];
+      for (final rule in customRules) {
+        final built = buildRouteRules(
+          [rule],
+          proxyTag: imported.effectiveRouteProxyOutboundTag,
+          knownRuleSetTags: allRuleSetTags,
+        );
+        if (built.isEmpty || seenCanonicals.add(canonicalJson(built.first))) {
+          appendedCustom.add(rule);
+        }
+      }
+      merged = merged.copyWith(
+        routeRules: <RouteRule>[
+          ...dynamicRules,
+          ...baseRules,
+          ...appendedCustom,
+        ],
+      );
+    }
+  }
+
+  return ConfigImportResult(
+    settings: merged,
+    unsupportedDnsRules: importedResult.unsupportedDnsRules,
+    unsupportedRouteRules: importedResult.unsupportedRouteRules,
+    notes: importedResult.notes,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // 反向：从「导入配置的真实 tag」回到精简合成的约定名
 // ---------------------------------------------------------------------------
@@ -369,7 +585,10 @@ ConfigImportResult importDnsRouteFromConfig(
 ///
 /// 除了 4 个 tag 字段，还会把指向它们的规则、`dnsFinal`、`routeFinal`
 /// 一起改回逻辑名。用户规则的内容（域名、动作、顺序）保持不变。
-AppSettings resetDnsRouteTagsToGenerated(AppSettings settings) {
+AppSettings resetDnsRouteTagsToGenerated(
+  AppSettings settings, {
+  Set<String> validOutboundTags = const <String>{},
+}) {
   final oldProxy = settings.effectiveRouteProxyOutboundTag;
   final oldRemote = settings.effectiveDnsRemoteServerTag;
   final oldDirect = settings.effectiveDnsDirectServerTag;
@@ -391,6 +610,15 @@ AppSettings resetDnsRouteTagsToGenerated(AppSettings settings) {
   final customGroupTags = <String>{
     for (final group in settings.customStrategyGroups)
       if (group.enabled && group.tag.trim().isNotEmpty) group.tag.trim(),
+  };
+  // 生成配置里真实存在的额外出站（如 `auto` urltest 组与当前订阅节点 tag）：
+  // 规则直接指向它们时在重启后仍有效，不能被误重置回 `proxy`。
+  final safeOutbounds = <String>{
+    logicalProxyTag,
+    logicalDirectTag,
+    ...customGroupTags,
+    for (final tag in validOutboundTags)
+      if (tag.trim().isNotEmpty) tag.trim(),
   };
   final safeDnsTags = <String>{
     AppSettings.defaultDnsDirectServerTag,
@@ -438,15 +666,14 @@ AppSettings resetDnsRouteTagsToGenerated(AppSettings settings) {
         : tag == oldDirect
             ? logicalDirectTag
             : tag;
-    if (mapped == AppSettings.defaultRouteProxyOutboundTag) return mapped;
-    if (mapped == logicalDirectTag) return mapped;
-    if (customGroupTags.contains(mapped)) return mapped;
+    if (safeOutbounds.contains(mapped)) return mapped;
     return '';
   }
 
   String mapRouteOutbound(String tag) {
     if (tag == oldDirect || tag == logicalDirectTag) return logicalDirectTag;
-    if (customGroupTags.contains(tag)) return tag;
+    if (tag == oldProxy && oldProxy != logicalProxyTag) return logicalProxyTag;
+    if (safeOutbounds.contains(tag)) return tag;
     return logicalProxyTag;
   }
 
@@ -481,9 +708,11 @@ AppSettings resetDnsRouteTagsToGenerated(AppSettings settings) {
   final routeFinal = settings.routeFinal == oldDirect ||
           settings.routeFinal == logicalDirectTag
       ? logicalDirectTag
-      : customGroupTags.contains(settings.routeFinal)
-          ? settings.routeFinal
-          : logicalProxyTag;
+      : (settings.routeFinal == oldProxy && oldProxy != logicalProxyTag)
+          ? logicalProxyTag
+          : safeOutbounds.contains(settings.routeFinal)
+              ? settings.routeFinal
+              : logicalProxyTag;
   final defaultDomainResolver =
       safeResolver(settings.routeDefaultDomainResolver);
 

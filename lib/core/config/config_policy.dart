@@ -696,12 +696,13 @@ Map<String, dynamic> buildGeneratedRouteBlock(
   // default_domain_resolver 只能指向真实存在的服务器：设置里指定的解析器
   // 不存在时退回直连服务器，否则内核 start 报 server not found。
   final wantedResolver = settings.routeDefaultDomainResolver.trim();
+  final dnsDirectTag = settings.effectiveDnsDirectServerTag;
   String? defaultResolver;
   if (resolverTags.isNotEmpty) {
     if (wantedResolver.isNotEmpty && resolverTags.contains(wantedResolver)) {
       defaultResolver = wantedResolver;
-    } else if (resolverTags.contains(directTag ?? logicalDirectTag)) {
-      defaultResolver = directTag ?? logicalDirectTag;
+    } else if (resolverTags.contains(dnsDirectTag)) {
+      defaultResolver = dnsDirectTag;
     } else {
       defaultResolver = resolverTags.first;
     }
@@ -1188,7 +1189,10 @@ void _replaceProfileRoute(
   final route = root['route'] is Map
       ? Map<String, dynamic>.from(root['route'] as Map)
       : <String, dynamic>{};
-  final preservedRuleSets = _asMapList(route['rule_set']);
+  final preservedRuleSets = _localizePreservedRuleSets(
+    _asMapList(route['rule_set']),
+    localRuleSetPaths,
+  );
   final preservedTags = <String>{
     for (final entry in preservedRuleSets)
       if (entry['tag'] is String) entry['tag'] as String,
@@ -1234,6 +1238,30 @@ void _ensureCacheFile(Map<String, dynamic> root) {
     };
   }
   root['experimental'] = experimental;
+}
+
+/// 把保留下来的原配置 `remote` 规则集在本地已有缓存时改写为 `type: local`，
+/// 避免混合模式或只覆盖路由时内核在 start 阶段重复联网拉取 `.srs`。
+List<Map<String, dynamic>> _localizePreservedRuleSets(
+  List<Map<String, dynamic>> preserved,
+  Map<String, String> localRuleSetPaths,
+) {
+  if (preserved.isEmpty || localRuleSetPaths.isEmpty) return preserved;
+  return <Map<String, dynamic>>[
+    for (final entry in preserved)
+      if (entry['type'] == RouteRuleSetType.remote.id &&
+          entry['tag'] is String &&
+          (localRuleSetPaths[entry['tag'] as String]?.trim().isNotEmpty ??
+              false))
+        <String, dynamic>{
+          'type': RouteRuleSetType.local.id,
+          'tag': entry['tag'],
+          'format': entry['format'] ?? RouteRuleSetFormat.binary.id,
+          'path': localRuleSetPaths[entry['tag'] as String]!.trim(),
+        }
+      else
+        entry,
+  ];
 }
 
 /// 按 tag 合并规则集。
@@ -1466,7 +1494,10 @@ void _overlayRoute(
     skipUncachedRemoteRuleSets: skipUncachedRemoteRuleSets,
   );
   final mergedRuleSets = _mergeRuleSets(
-    _asMapList(route['rule_set']),
+    _localizePreservedRuleSets(
+      _asMapList(route['rule_set']),
+      localRuleSetPaths,
+    ),
     customRuleSets,
     preferGenerated: false,
   );
