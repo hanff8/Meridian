@@ -2,7 +2,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Meridian"
            Manufacturer="Meridian"
-           Version="1.0.0"
+           Version="1.1.0"
            UpgradeCode="B5F6C0DE-9E6F-4B2A-8F77-6A0E4C7D2B11"
            Scope="perMachine"
            Compressed="yes">
