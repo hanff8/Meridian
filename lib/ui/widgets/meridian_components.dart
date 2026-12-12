@@ -17,7 +17,10 @@ class MeridianPushedRouteScope extends InheritedWidget {
   bool updateShouldNotify(MeridianPushedRouteScope oldWidget) => false;
 }
 
-/// Meridian 品牌标识：纯色圆角方块配合路由图标。
+/// Meridian × sing-box 品牌标识：极简 M-Box 矢量绘制。
+///
+/// 融合 sing-box 等距立方体双盖+斜向封带与 Meridian 立体 M 字标及子午轴，
+/// 24px~64px 下均保持像素级清晰度，零位图资源依赖。
 class MeridianBrandMark extends StatelessWidget {
   const MeridianBrandMark({super.key, this.size = 24});
 
@@ -25,22 +28,179 @@ class MeridianBrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
-    return Container(
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: mc.accent,
-        borderRadius: BorderRadius.circular(size * 0.26),
-      ),
-      alignment: Alignment.center,
-      child: Icon(
-        Icons.alt_route_rounded,
-        size: size * 0.62,
-        color: Colors.white,
+      child: CustomPaint(
+        painter: _MeridianBrandMarkPainter(),
       ),
     );
   }
+}
+
+class _MeridianBrandMarkPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 512.0;
+    canvas.save();
+    canvas.scale(s, size.height / 512.0);
+
+    final bgRect = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(0, 0, 512, 512),
+      const Radius.circular(114),
+    );
+    final bgPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: <Color>[Color(0xFF181A20), Color(0xFF0B0C0F)],
+      ).createShader(const Rect.fromLTWH(0, 0, 512, 512));
+    canvas.drawRRect(bgRect, bgPaint);
+
+    final borderPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..color = const Color(0x26FFFFFF);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(6, 6, 500, 500),
+        const Radius.circular(108),
+      ),
+      borderPaint,
+    );
+
+    void fillPoly(List<Offset> pts, Paint paint) {
+      final path = Path()..addPolygon(pts, true);
+      canvas.drawPath(path, paint);
+    }
+
+    // 外圈六边形骨架（sing-box 轮廓）
+    final hexPath = Path()
+      ..addPolygon(const <Offset>[
+        Offset(256, 82),
+        Offset(406, 169),
+        Offset(406, 343),
+        Offset(256, 430),
+        Offset(106, 343),
+        Offset(106, 169),
+      ], true);
+    canvas.drawPath(
+      hexPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0x423B82F6),
+    );
+
+    // 顶面双半盒盖
+    fillPoly(
+      const <Offset>[
+        Offset(256, 112),
+        Offset(378, 182),
+        Offset(342, 203),
+        Offset(220, 133),
+      ],
+      Paint()..color = const Color(0xFFF8FAFC),
+    );
+    fillPoly(
+      const <Offset>[
+        Offset(168, 163),
+        Offset(290, 233),
+        Offset(256, 253),
+        Offset(134, 182),
+      ],
+      Paint()..color = const Color(0xFFCBD5E1),
+    );
+
+    // sing-box 标志性斜向封带与右侧折角
+    fillPoly(
+      const <Offset>[
+        Offset(184, 154),
+        Offset(206, 141),
+        Offset(328, 211),
+        Offset(306, 224),
+      ],
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xFF60A5FA), Color(0xFF2563EB)],
+        ).createShader(const Rect.fromLTRB(170, 130, 345, 275)),
+    );
+    fillPoly(
+      const <Offset>[
+        Offset(306, 224),
+        Offset(328, 211),
+        Offset(328, 274),
+        Offset(306, 287),
+      ],
+      Paint()..color = const Color(0xFF1D4ED8),
+    );
+
+    // 负空间等距立体 M 前两面
+    fillPoly(
+      const <Offset>[
+        Offset(134, 196),
+        Offset(174, 219),
+        Offset(174, 352),
+        Offset(134, 329),
+      ],
+      Paint()..color = const Color(0xFF94A3B8),
+    );
+    fillPoly(
+      const <Offset>[
+        Offset(174, 219),
+        Offset(256, 267),
+        Offset(256, 315),
+        Offset(174, 267),
+      ],
+      Paint()..color = const Color(0xFFE2E8F0),
+    );
+    fillPoly(
+      const <Offset>[
+        Offset(378, 196),
+        Offset(378, 329),
+        Offset(338, 352),
+        Offset(338, 219),
+      ],
+      Paint()..color = const Color(0xFFF1F5F9),
+    );
+    fillPoly(
+      const <Offset>[
+        Offset(338, 219),
+        Offset(338, 267),
+        Offset(256, 315),
+        Offset(256, 267),
+      ],
+      Paint()..color = const Color(0xFFFFFFFF),
+    );
+
+    // 中央子午轴与南北极点
+    canvas.drawLine(
+      const Offset(256, 315),
+      const Offset(256, 396),
+      Paint()
+        ..color = const Color(0xFF3B82F6)
+        ..strokeWidth = 12
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(
+      const Offset(256, 396),
+      12,
+      Paint()..color = const Color(0xFF60A5FA),
+    );
+    canvas.drawCircle(
+      const Offset(256, 82),
+      10,
+      Paint()..color = const Color(0xFF38BDF8),
+    );
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// 统一卡片容器：扁平表层、1px 发丝描边与克制圆角。

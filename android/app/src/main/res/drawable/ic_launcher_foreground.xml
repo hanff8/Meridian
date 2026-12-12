@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="9.2"
+        android:translateY="9.2"
+        android:scaleX="0.175"
+        android:scaleY="0.175">
+        <!-- Outer architectural hexagon frame -->
+        <path
+            android:pathData="M256,82 L406,169 L406,343 L256,430 L106,343 L106,169 Z"
+            android:strokeColor="#3D3B82F6"
+            android:strokeWidth="4.5"
+            android:strokeLineJoin="round" />
+        <!-- Top lid halves -->
+        <path
+            android:fillColor="#FFF8FAFC"
+            android:pathData="M256,112 L378,182 L342,203 L220,133 Z" />
+        <path
+            android:fillColor="#FFCBD5E1"
+            android:pathData="M168,163 L290,233 L256,253 L134,182 Z" />
+        <!-- Signature sing-box sealing tape (top + right fold) -->
+        <path android:pathData="M184,154 L206,141 L328,211 L306,224 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="170"
+                    android:startY="130"
+                    android:endX="345"
+                    android:endY="275"
+                    android:type="linear">
+                    <item android:color="#FF60A5FA" android:offset="0" />
+                    <item android:color="#FF2563EB" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#FF1D4ED8"
+            android:pathData="M306,224 L328,211 L328,274 L306,287 Z" />
+        <!-- Sculpted isometric 3D M -->
+        <path
+            android:fillColor="#FF94A3B8"
+            android:pathData="M134,196 L174,219 L174,352 L134,329 Z" />
+        <path
+            android:fillColor="#FFE2E8F0"
+            android:pathData="M174,219 L256,267 L256,315 L174,267 Z" />
+        <path
+            android:fillColor="#FFF1F5F9"
+            android:pathData="M378,196 L378,329 L338,352 L338,219 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M338,219 L338,267 L256,315 L256,267 Z" />
+        <!-- Prime Meridian axis & pole nodes -->
+        <path
+            android:pathData="M256,315 L256,396"
+            android:strokeColor="#FF3B82F6"
+            android:strokeWidth="10"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#FF60A5FA"
+            android:pathData="M256,385 A11,11 0 1,1 255.99,385 Z" />
+        <path
+            android:fillColor="#FF38BDF8"
+            android:pathData="M256,73 A9,9 0 1,1 255.99,73 Z" />
+    </group>
+</vector>
