@@ -65,6 +65,8 @@ class SubStoreService {
 
   Process? _process;
   Timer? _androidLogTimer;
+  int _androidPollTick = 0;
+  bool _checkingAndroidAlive = false;
   SubStoreStatus _status = SubStoreStatus.unavailable;
   String _lastError = '';
   final List<String> _logBuffer = <String>[];
@@ -297,10 +299,43 @@ class SubStoreService {
 
   void _startAndroidLogPolling() {
     _androidLogTimer?.cancel();
+    _androidPollTick = 0;
     _androidLogTimer = Timer.periodic(
       const Duration(seconds: 1),
-      (_) => unawaited(refreshAndroidLogs()),
+      (_) {
+        unawaited(refreshAndroidLogs());
+        _androidPollTick++;
+        if (_status == SubStoreStatus.running &&
+            _androidPollTick % 4 == 0 &&
+            !_checkingAndroidAlive) {
+          unawaited(_verifyAndroidProcessAlive());
+        }
+      },
     );
+  }
+
+  Future<void> _verifyAndroidProcessAlive() async {
+    if (_checkingAndroidAlive || _status != SubStoreStatus.running) return;
+    _checkingAndroidAlive = true;
+    try {
+      bool? procAlive;
+      try {
+        procAlive = await _androidChannel.invokeMethod<bool>(
+          'substoreIsRunning',
+        );
+      } catch (_) {}
+      if (procAlive == true) return;
+      // 进程名未命中时再以 HTTP ping 兜底确认，避免误报。
+      if (await ping()) return;
+      if (_status != SubStoreStatus.running) return;
+      _stopAndroidLogPolling();
+      _startedAt = null;
+      _lastError = 'Sub-Store 后端进程已被系统回收，请重新启动';
+      _log('[err] $_lastError');
+      _setStatus(SubStoreStatus.stopped);
+    } finally {
+      _checkingAndroidAlive = false;
+    }
   }
 
   void _stopAndroidLogPolling() {

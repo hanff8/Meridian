@@ -138,7 +138,7 @@ fi
 # 3. 同步 Sub-Store 后端脚本、前端静态资源（排除 .gz 重复包）与兼容引导脚本
 BACKEND_VER="$(tr -d '\r\n' < "${SUBSTORE_SRC}/VERSION")"
 FRONTEND_VER="$(tr -d '\r\n' < "${SUBSTORE_SRC}/FRONTEND_VERSION")"
-BUNDLE_STAMP="${BACKEND_VER}+${FRONTEND_VER}+entry-v2"
+BUNDLE_STAMP="${BACKEND_VER}+${FRONTEND_VER}+entry-v3"
 CUR_STAMP="$(cat "${ASSETS_DIR}/bundle_stamp.txt" 2>/dev/null || true)"
 
 if [[ "${CUR_STAMP}" != "${BUNDLE_STAMP}" ]] || [[ ! -f "${ASSETS_DIR}/substore.js" ]] || [[ ! -f "${ASSETS_DIR}/android_entry.js" ]] || [[ ! -f "${ASSETS_DIR}/frontend/index.html" ]]; then
@@ -200,8 +200,43 @@ if (typeof globalThis.File === 'undefined') {
   } catch (_) {}
 }
 
+// nodejs-mobile 基于 Node 18.20.4，缺少 Node 22.15+ 新增的 zlib.createZstdDecompress。
+// Sub-Store v2.44+ 内置的 undici 在初始化 decompress 拦截器时会直接调用
+// createZstdDecompress.bind(...)，缺失会导致首次发出的所有 HTTP/HTTPS 请求
+// （如保存 GitHub Gist 配置、拉取远程订阅）抛出 Cannot read properties of undefined (reading 'bind')，
+// 并使后续请求全部报错 reading 'redirect'。
+const zlib = require('node:zlib');
+const needsZstdShim = typeof zlib.createZstdDecompress !== 'function';
+if (needsZstdShim) {
+  zlib.createZstdDecompress = function createZstdDecompressUnsupported() {
+    throw new Error(`zstd decompression is not supported on Node ${process.version}`);
+  };
+}
+
+// 兼容可能缺少 events.addAbortListener 的精简构建。
+const events = require('node:events');
+if (typeof events.addAbortListener !== 'function') {
+  events.addAbortListener = function addAbortListenerPolyfill(signal, listener) {
+    if (!signal || typeof signal.addEventListener !== 'function') {
+      return { [Symbol.dispose]() {} };
+    }
+    if (signal.aborted) {
+      queueMicrotask(() => listener());
+      return { [Symbol.dispose]() {} };
+    }
+    signal.addEventListener('abort', listener, { once: true });
+    return {
+      [Symbol.dispose]() {
+        signal.removeEventListener('abort', listener);
+      },
+    };
+  };
+}
+
 // nodejs-mobile 默认 --with-intl=none（无 ICU），V8 不支持 \p{Cc} 属性转义；
-// 在加载 substore.js 时于内存中替换为完全等价的控制字符区间，不修改磁盘上的上游文件。
+// 同时在缺少 zstd 解压的 Node 18 上，把 undici 默认 Accept-Encoding 去掉 zstd，
+// 让 GitHub / Cloudflare 等服务端协商 br / gzip / deflate。
+// 所有改写仅在加载 substore.js 的内存阶段完成，不修改磁盘上的上游文件。
 let supportsUnicodeProp = true;
 try {
   // eslint-disable-next-line no-new
@@ -210,15 +245,19 @@ try {
   supportsUnicodeProp = false;
 }
 
-if (!supportsUnicodeProp) {
+if (!supportsUnicodeProp || needsZstdShim) {
   const fs = require('node:fs');
   const Module = require('node:module');
   const origJs = Module._extensions['.js'];
   Module._extensions['.js'] = function patchedJsLoader(module, filename) {
     if (filename && filename.endsWith('substore.js')) {
-      const content = fs
-        .readFileSync(filename, 'utf8')
-        .replace(/\\p\{Cc\}/g, '\\u0000-\\u001F\\u007F-\\u009F');
+      let content = fs.readFileSync(filename, 'utf8');
+      if (!supportsUnicodeProp) {
+        content = content.replace(/\\p\{Cc\}/g, '\\u0000-\\u001F\\u007F-\\u009F');
+      }
+      if (needsZstdShim) {
+        content = content.replace(/"br, gzip, deflate, zstd"/g, '"br, gzip, deflate"');
+      }
       module._compile(content, filename);
       return;
     }

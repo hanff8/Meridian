@@ -2,13 +2,17 @@ package dev.meridian.singbox.merdian
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
+import android.os.IBinder
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
@@ -33,6 +37,11 @@ class MainActivity : FlutterActivity() {
     private var pendingPerAppMode = "all"
     private var pendingPerAppPackages = arrayListOf<String>()
     private val appExecutor = Executors.newSingleThreadExecutor()
+    private var substoreBound = false
+    private val substoreServiceConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {}
+        override fun onServiceDisconnected(name: ComponentName?) {}
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -101,6 +110,9 @@ class MainActivity : FlutterActivity() {
                     }
                     "substoreReadLogs" -> {
                         result.success(readAndroidSubStoreLogs())
+                    }
+                    "substoreIsRunning" -> {
+                        result.success(isSubStoreProcessRunning())
                     }
                     "checkConfig" -> {
                         val cfg = call.argument<String>("config") ?: "{}"
@@ -263,6 +275,7 @@ class MainActivity : FlutterActivity() {
             )
         }
         return try {
+            unbindSubStoreService()
             killStaleSubStoreProcess()
             val logFile = substoreLogFile()
             logFile.parentFile?.mkdirs()
@@ -278,18 +291,52 @@ class MainActivity : FlutterActivity() {
             } else {
                 startService(intent)
             }
+            // 绑定到主 Activity，把 :substore 进程优先级与前台界面绑定，
+            // 防止 ColorOS Nirvana 等系统清理器把独立进程误判为后台空转进程回收。
+            bindSubStoreService()
             mapOf("ok" to true, "logFile" to logFile.absolutePath)
         } catch (t: Throwable) {
             mapOf("ok" to false, "error" to (t.message ?: t.toString()))
         }
     }
 
-    private fun stopAndroidSubStore() {
+    private fun bindSubStoreService() {
+        if (substoreBound) return
         runCatching {
-            val intent = Intent(this, SubStoreBackendService::class.java).apply {
-                action = SubStoreBackendService.ACTION_STOP
+            val bindIntent = Intent(this, SubStoreBackendService::class.java)
+            substoreBound = bindService(
+                bindIntent,
+                substoreServiceConn,
+                Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT,
+            )
+        }
+    }
+
+    private fun unbindSubStoreService() {
+        if (!substoreBound) return
+        substoreBound = false
+        runCatching { unbindService(substoreServiceConn) }
+    }
+
+    private fun isSubStoreProcessRunning(): Boolean {
+        return runCatching {
+            val am = getSystemService(ActivityManager::class.java) ?: return false
+            val targetName = "$packageName:substore"
+            am.runningAppProcesses.orEmpty().any {
+                it.processName == targetName && it.pid != Process.myPid()
             }
-            startService(intent)
+        }.getOrDefault(false)
+    }
+
+    private fun stopAndroidSubStore() {
+        unbindSubStoreService()
+        if (isSubStoreProcessRunning()) {
+            runCatching {
+                val intent = Intent(this, SubStoreBackendService::class.java).apply {
+                    action = SubStoreBackendService.ACTION_STOP
+                }
+                startService(intent)
+            }
         }
         runCatching {
             stopService(Intent(this, SubStoreBackendService::class.java))
@@ -321,6 +368,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        unbindSubStoreService()
         appExecutor.shutdown()
         pendingResult?.success(mapOf("ok" to false, "error" to "Android VPN 授权页面已关闭"))
         pendingResult = null
