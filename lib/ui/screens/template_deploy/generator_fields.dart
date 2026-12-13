@@ -216,146 +216,159 @@ class _InboundControlCardState extends State<_InboundControlCard> {
   }
 }
 
-class _DnsRoutingCard extends StatefulWidget {
+class _DnsRoutingCard extends StatelessWidget {
   const _DnsRoutingCard({required this.recipe, required this.onChanged});
 
   final ConfigGeneratorRecipe recipe;
   final ValueChanged<ConfigGeneratorRecipe> onChanged;
 
   @override
-  State<_DnsRoutingCard> createState() => _DnsRoutingCardState();
-}
-
-class _DnsRoutingCardState extends State<_DnsRoutingCard> {
-  bool _expanded = true;
-
-  String _summary(ConfigGeneratorRecipe r) {
-    final parts = <String>[
-      if (!r.enableDns)
-        'DNS 关闭'
-      else
-        r.enableFakeIp ? 'DNS + FakeIP' : '国内外分离 DNS',
-      r.ruleSource == GeneratorRuleSource.srsRuleSets ? '.srs 规则集' : '离线规则',
-      if (r.bypassLanAndChina) '大陆直连',
-      if (r.blockAds) '去广告',
-    ];
-    return parts.join(' · ');
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final r = widget.recipe;
-    return _CollapsibleSectionCard(
-      title: 'DNS 与分流规则',
-      subtitle: _summary(r),
-      icon: Icons.dns_outlined,
-      expanded: _expanded,
-      onToggle: () => setState(() => _expanded = !_expanded),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 6,
+    final mc = context.mc;
+    final r = recipe;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MeridianCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _CompactToggle(
-                label: '启用 DNS 分流',
-                value: r.enableDns,
-                onChanged: (v) => widget.onChanged(r.copyWith(enableDns: v)),
+              const MeridianSectionHeader(
+                title: '分流规则配置',
+                icon: Icons.alt_route_rounded,
               ),
-              if (r.enableDns)
-                _CompactToggle(
-                  label: '启用 FakeIP',
-                  value: r.enableFakeIp,
-                  onChanged: (v) =>
-                      widget.onChanged(r.copyWith(enableFakeIp: v)),
-                ),
+              const SizedBox(height: 12),
+              _LabeledMiniSelect<GeneratorRuleSource>(
+                label: '分流规则源',
+                width: double.infinity,
+                value: r.ruleSource,
+                items: [
+                  for (final src in GeneratorRuleSource.values)
+                    DropdownMenuItem(value: src, child: Text(src.label)),
+                ],
+                onChanged: (v) {
+                  if (v != null) onChanged(r.copyWith(ruleSource: v));
+                },
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                children: [
+                  _CompactToggle(
+                    label: '绕过局域网与大陆',
+                    value: r.bypassLanAndChina,
+                    onChanged: (v) =>
+                        onChanged(r.copyWith(bypassLanAndChina: v)),
+                  ),
+                  _CompactToggle(
+                    label: '拦截广告域名',
+                    value: r.blockAds,
+                    onChanged: (v) => onChanged(r.copyWith(blockAds: v)),
+                  ),
+                  _CompactToggle(
+                    label: '合并「路由与 DNS」自定义规则',
+                    value: r.includeSettingsUserRules,
+                    onChanged: (v) =>
+                        onChanged(r.copyWith(includeSettingsUserRules: v)),
+                  ),
+                ],
+              ),
             ],
           ),
-          if (r.enableDns) ...[
-            const SizedBox(height: 10),
-            _InlineTextField(
-              label: '直连 DNS（国内域名）',
-              value: r.directDns,
-              hint: '223.5.5.5',
-              onCommitted: (text) {
-                if (text.trim().isNotEmpty) {
-                  widget.onChanged(r.copyWith(directDns: text.trim()));
-                }
-              },
-            ),
-            const SizedBox(height: 8),
-            _InlineTextField(
-              label: '远程 DNS（代理域名）',
-              value: r.remoteDns,
-              hint: 'https://1.1.1.1/dns-query',
-              onCommitted: (text) {
-                if (text.trim().isNotEmpty) {
-                  widget.onChanged(r.copyWith(remoteDns: text.trim()));
-                }
-              },
-            ),
-            const SizedBox(height: 8),
-            _LabeledMiniSelect<String>(
-              label: '解析策略',
-              width: 150,
-              value: r.dnsStrategy,
-              items: const [
-                DropdownMenuItem(
-                  value: 'prefer_ipv4',
-                  child: Text('prefer_ipv4'),
+        ),
+        const SizedBox(height: 12),
+        MeridianCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MeridianSectionHeader(
+                title: 'DNS 服务器与解析',
+                icon: Icons.dns_outlined,
+                badge: r.enableDns && r.enableFakeIp
+                    ? MeridianPill(
+                        text: 'FakeIP',
+                        fg: mc.warning,
+                        bg: mc.warningSoft,
+                        mono: true,
+                      )
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                children: [
+                  _CompactToggle(
+                    label: '启用 DNS 分流',
+                    value: r.enableDns,
+                    onChanged: (v) => onChanged(r.copyWith(enableDns: v)),
+                  ),
+                  if (r.enableDns)
+                    _CompactToggle(
+                      label: '启用 FakeIP',
+                      value: r.enableFakeIp,
+                      onChanged: (v) => onChanged(r.copyWith(enableFakeIp: v)),
+                    ),
+                ],
+              ),
+              if (r.enableDns) ...[
+                const SizedBox(height: 10),
+                _InlineTextField(
+                  label: '直连 DNS（国内域名）',
+                  value: r.directDns,
+                  hint: '223.5.5.5',
+                  onCommitted: (text) {
+                    if (text.trim().isNotEmpty) {
+                      onChanged(r.copyWith(directDns: text.trim()));
+                    }
+                  },
                 ),
-                DropdownMenuItem(value: 'ipv4_only', child: Text('ipv4_only')),
-                DropdownMenuItem(
-                  value: 'prefer_ipv6',
-                  child: Text('prefer_ipv6'),
+                const SizedBox(height: 8),
+                _InlineTextField(
+                  label: '远程 DNS（国际 / 代理域名）',
+                  value: r.remoteDns,
+                  hint: 'https://1.1.1.1/dns-query',
+                  onCommitted: (text) {
+                    if (text.trim().isNotEmpty) {
+                      onChanged(r.copyWith(remoteDns: text.trim()));
+                    }
+                  },
                 ),
-                DropdownMenuItem(value: 'ipv6_only', child: Text('ipv6_only')),
+                const SizedBox(height: 8),
+                _LabeledMiniSelect<String>(
+                  label: '解析策略',
+                  width: 156,
+                  value: r.dnsStrategy,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'prefer_ipv4',
+                      child: Text('prefer_ipv4'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'ipv4_only',
+                      child: Text('ipv4_only'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'prefer_ipv6',
+                      child: Text('prefer_ipv6'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'ipv6_only',
+                      child: Text('ipv6_only'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) onChanged(r.copyWith(dnsStrategy: v));
+                  },
+                ),
               ],
-              onChanged: (v) {
-                if (v != null) widget.onChanged(r.copyWith(dnsStrategy: v));
-              },
-            ),
-          ],
-          const SizedBox(height: 10),
-          _LabeledMiniSelect<GeneratorRuleSource>(
-            label: '分流规则源',
-            width: 240,
-            value: r.ruleSource,
-            items: [
-              for (final src in GeneratorRuleSource.values)
-                DropdownMenuItem(value: src, child: Text(src.label)),
-            ],
-            onChanged: (v) {
-              if (v != null) widget.onChanged(r.copyWith(ruleSource: v));
-            },
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              _CompactToggle(
-                label: '绕过局域网与大陆',
-                value: r.bypassLanAndChina,
-                onChanged: (v) =>
-                    widget.onChanged(r.copyWith(bypassLanAndChina: v)),
-              ),
-              _CompactToggle(
-                label: '拦截广告域名',
-                value: r.blockAds,
-                onChanged: (v) => widget.onChanged(r.copyWith(blockAds: v)),
-              ),
-              _CompactToggle(
-                label: '合并「路由与 DNS」自定义规则',
-                value: r.includeSettingsUserRules,
-                onChanged: (v) =>
-                    widget.onChanged(r.copyWith(includeSettingsUserRules: v)),
-              ),
             ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

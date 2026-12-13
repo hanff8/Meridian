@@ -157,7 +157,7 @@ void main() {
     } catch (_) {}
   });
 
-  testWidgets('手机选择默认代理和默认直连，同时刷新两张规则表与兜底', (tester) async {
+  testWidgets('手机选择白名单与黑名单模式，同时刷新规则顺序可视化、两张规则表与兜底', (tester) async {
     final draft = controller.templateConfig;
     final original = draft.activeRecipe;
     draft.reset();
@@ -171,15 +171,36 @@ void main() {
       GeneratorFinalPolicy.direct,
       GeneratorFinalPolicy.proxy,
     ]) {
-      final current = draft.activeRecipe!.finalPolicy;
-      await tester.tap(find.text(current.label));
+      final direct = policy == GeneratorFinalPolicy.direct;
+      final modeFinder = find.text(direct ? '黑名单模式' : '白名单模式');
+      await Scrollable.ensureVisible(
+        tester.element(modeFinder),
+        alignment: 0.5,
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.text(policy.label).last);
+      await tester.tap(modeFinder);
       await tester.pumpAndSettle();
+      if (!direct) {
+        final proxyChip = find.text(GeneratorFinalPolicy.proxy.label);
+        await Scrollable.ensureVisible(
+          tester.element(proxyChip),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(proxyChip);
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.text('配置预览'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('规则顺序'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(direct ? '黑名单排序' : '白名单排序'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
       final preview = jsonDecode(_previewText(tester));
-      final direct = policy == GeneratorFinalPolicy.direct;
       expect(preview['dns']['final'], direct ? 'dns-direct' : 'dns-remote');
       expect(preview['route']['final'], direct ? 'direct' : 'connect');
       for (final key in ['route', 'dns']) {
@@ -200,6 +221,71 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('桌面切换白名单与黑名单模式，实时翻转 DNS 与路由规则自上而下顺序', (tester) async {
+    final draft = controller.templateConfig;
+    final original = draft.activeRecipe;
+    draft.reset();
+    draft.activeRecipe = ConfigGeneratorCatalog.tunGrouped;
+    addTearDown(() {
+      draft.reset();
+      draft.activeRecipe = original;
+    });
+    await _pumpPageAtSize(tester, controller, const Size(1400, 1000));
+
+    // 初始为白名单模式：DNS 与路由两栏中「国内域名」均位于「应用分流」上方。
+    final pipeline = find.byKey(const ValueKey('rule-pipeline-view'));
+    expect(find.text('dns.rules → dns.final'), findsOneWidget);
+    expect(find.text('route.rules → route.final'), findsOneWidget);
+    final cnWhiteTops = tester
+        .widgetList(
+          find.descendant(of: pipeline, matching: find.text('国内域名')),
+        )
+        .map((w) => tester.getTopLeft(find.byWidget(w)).dy)
+        .toList();
+    final appWhiteTops = tester
+        .widgetList(
+          find.descendant(of: pipeline, matching: find.textContaining('应用分流（')),
+        )
+        .map((w) => tester.getTopLeft(find.byWidget(w)).dy)
+        .toList();
+    expect(cnWhiteTops.length, 2);
+    expect(appWhiteTops.length, 2);
+    for (var i = 0; i < 2; i++) {
+      expect(cnWhiteTops[i], lessThan(appWhiteTops[i]));
+    }
+
+    // 点击应用分流阶段可展开查看单条应用规则。
+    await tester.tap(
+      find.descendant(of: pipeline, matching: find.textContaining('应用分流（')).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('流媒体'), findsWidgets);
+
+    // 切换黑名单模式：DNS 与路由两栏中「应用分流」跃升到「国内域名」上方。
+    await tester.tap(find.text('黑名单模式'));
+    await tester.pumpAndSettle();
+    final cnBlackTops = tester
+        .widgetList(
+          find.descendant(of: pipeline, matching: find.text('国内域名')),
+        )
+        .map((w) => tester.getTopLeft(find.byWidget(w)).dy)
+        .toList();
+    final appBlackTops = tester
+        .widgetList(
+          find.descendant(of: pipeline, matching: find.textContaining('应用分流（')),
+        )
+        .map((w) => tester.getTopLeft(find.byWidget(w)).dy)
+        .toList();
+    expect(cnBlackTops.length, 2);
+    expect(appBlackTops.length, 2);
+    for (var i = 0; i < 2; i++) {
+      expect(appBlackTops[i], lessThan(cnBlackTops[i]));
+    }
+    expect(find.text('→ dns-direct'), findsWidgets);
+    expect(find.text('→ direct'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('高级覆盖预览后合并，切换参数和重新生成保留覆盖', (tester) async {
     final draft = controller.templateConfig;
     final original = draft.activeRecipe;
@@ -214,10 +300,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap('自动测速');
-    expect(find.text('切换容差（ms）'), findsOneWidget);
-    await tap('入站与 DNS');
+    await tap('入站与测速');
     expect(find.text('Mixed 端口'), findsOneWidget);
+    expect(find.text('切换容差（ms）'), findsOneWidget);
+    await tap('分流与 DNS');
+    expect(find.text('直连 DNS（国内域名）'), findsOneWidget);
     await tap('高级覆盖');
     await tap('高级 JSON');
     await tester.enterText(
@@ -295,9 +382,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('进入页面自动按默认方案生成 sing-box 配置，支持折叠视图与合并多订阅', (tester) async {
+  testWidgets('进入页面自动按默认方案生成 sing-box 配置，支持规则顺序、编辑与折叠视图与合并多订阅', (
+    tester,
+  ) async {
     controller.templateConfig.reset();
     await _pumpPage(tester, controller);
+
+    expect(find.text('规则顺序'), findsOneWidget);
+    expect(find.text('dns.rules → dns.final'), findsOneWidget);
+    expect(find.text('route.rules → route.final'), findsOneWidget);
+
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
 
     final initialJson = _previewText(tester);
     expect(initialJson, contains('"region-hk"'));
@@ -323,7 +419,9 @@ void main() {
     controller.templateConfig.reset();
     await _pumpPage(tester, controller);
 
-    await tester.tap(find.text('新增自定义组'));
+    final addBtn = find.text('新增自定义组');
+    await tester.ensureVisible(addBtn);
+    await tester.tap(addBtn);
     await tester.pumpAndSettle();
 
     expect(find.text('新增自定义策略组'), findsOneWidget);
@@ -342,7 +440,8 @@ void main() {
     await tester.tap(find.text('添加'));
     await _settle(tester, rounds: 6);
 
-    final jsonText = _previewText(tester);
+    expect(find.text('自定义组 · 香港专线'), findsNWidgets(2));
+    final jsonText = controller.templateConfig.text;
     final decoded = jsonDecode(jsonText) as Map<String, dynamic>;
     final outbounds = (decoded['outbounds'] as List).cast<Map>();
     expect(outbounds.any((o) => o['tag'] == '香港专线'), isTrue);

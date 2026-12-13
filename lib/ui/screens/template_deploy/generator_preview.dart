@@ -1,11 +1,11 @@
 part of 'config_generator_tab.dart';
 
-class _ConfigPreviewCard extends StatelessWidget {
+class _ConfigPreviewCard extends StatefulWidget {
   const _ConfigPreviewCard({
     required this.draft,
-    required this.foldPreview,
+    required this.previewMode,
     required this.copied,
-    required this.onFoldPreviewChanged,
+    required this.onPreviewModeChanged,
     required this.onImportConfig,
     required this.onSaveAsProfile,
     required this.onCopyJson,
@@ -14,10 +14,9 @@ class _ConfigPreviewCard extends StatelessWidget {
   });
 
   final TemplateConfigStore draft;
-  TextEditingController get jsonController => draft.controller;
-  final bool foldPreview;
+  final GeneratorPreviewMode previewMode;
   final bool copied;
-  final ValueChanged<bool> onFoldPreviewChanged;
+  final ValueChanged<GeneratorPreviewMode> onPreviewModeChanged;
   final VoidCallback onImportConfig;
   final VoidCallback onSaveAsProfile;
   final VoidCallback onCopyJson;
@@ -25,34 +24,61 @@ class _ConfigPreviewCard extends StatelessWidget {
   final VoidCallback onClearJson;
 
   @override
+  State<_ConfigPreviewCard> createState() => _ConfigPreviewCardState();
+}
+
+class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
+  int _cachedRevision = -1;
+  String _cachedText = '';
+  RulePipelineReport? _cachedReport;
+
+  RulePipelineReport _reportFor(TemplateConfigStore draft) {
+    final text = draft.text;
+    if (_cachedReport != null &&
+        _cachedRevision == draft.revision &&
+        identical(_cachedText, text)) {
+      return _cachedReport!;
+    }
+    _cachedRevision = draft.revision;
+    _cachedText = text;
+    return _cachedReport = RulePipelineInspector.inspect(text);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final draft = widget.draft;
+    final hasJson = draft.hasConfig;
+    final report = hasJson ? _reportFor(draft) : null;
     final messages = [
       if (draft.error != null) draft.error!,
-      if (draft.manual && draft.hasConfig)
+      if (draft.manual && hasJson)
         '手动草稿已暂停自动更新。用「编辑字段」继续修改，或重新生成以恢复方案。',
       ...draft.warnings,
     ];
-    final hasJson = draft.hasConfig;
     final panel = MeridianCard(
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
             child: Row(
               children: [
-                Icon(Icons.data_object_rounded, size: 20, color: mc.accent),
+                Icon(Icons.data_object_rounded, size: 19, color: mc.accent),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'config.json',
-                    style: MeridianTheme.mono(size: 14, color: mc.inkPrimary),
+                    style: MeridianTheme.mono(
+                      size: 14,
+                      weight: FontWeight.w600,
+                      color: mc.inkPrimary,
+                    ),
                   ),
                 ),
-                Text(
-                  draft.generating
+                MeridianPill(
+                  text: draft.generating
                       ? '生成中…'
                       : draft.error != null
                       ? '生成失败'
@@ -61,40 +87,67 @@ class _ConfigPreviewCard extends StatelessWidget {
                       : hasJson
                       ? '已生成'
                       : '空草稿',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: draft.error != null
-                        ? mc.danger
-                        : draft.canUse
-                        ? mc.signalUp
-                        : mc.inkSecondary,
-                  ),
+                  dotColor: draft.error != null
+                      ? mc.danger
+                      : draft.canUse
+                      ? mc.signalUp
+                      : mc.inkMuted,
+                  fg: draft.error != null
+                      ? mc.danger
+                      : draft.canUse
+                      ? mc.signalUp
+                      : mc.inkSecondary,
+                  bg: draft.error != null
+                      ? mc.dangerSoft
+                      : draft.canUse
+                      ? mc.signalUpSoft
+                      : mc.surfaceRecessed,
                 ),
               ],
             ),
           ),
           if (draft.generating) const LinearProgressIndicator(minHeight: 2),
-          if (!draft.manual && draft.error == null && hasJson)
+          if (draft.error == null && hasJson)
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 16),
-              padding: const EdgeInsets.symmetric(vertical: 10),
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
               decoration: BoxDecoration(
                 color: mc.surfaceRecessed,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(9),
               ),
               child: Row(
                 children: [
-                  _stat(context, '有效节点', draft.nodeCount),
-                  _stat(context, '策略组', draft.groupTags.length),
-                  _stat(context, '已滤除', draft.filteredOutCount),
-                  _stat(context, '其中重复', draft.duplicateCount),
+                  if (!draft.manual) ...[
+                    _stat(context, '有效节点', draft.nodeCount),
+                    _stat(context, '策略组', draft.groupTags.length),
+                  ],
+                  _stat(
+                    context,
+                    'DNS 规则',
+                    report?.valid == true ? report!.dns.totalRules : 0,
+                  ),
+                  _stat(
+                    context,
+                    '路由规则',
+                    report?.valid == true ? report!.route.totalRules : 0,
+                  ),
                 ],
+              ),
+            ),
+          if (!draft.manual &&
+              draft.error == null &&
+              hasJson &&
+              (draft.filteredOutCount > 0 || draft.duplicateCount > 0))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+              child: Text(
+                '节点清洗：已滤除 ${draft.filteredOutCount} 个（其中重复 ${draft.duplicateCount} 个）',
+                style: TextStyle(fontSize: 11, color: mc.inkMuted),
               ),
             ),
           if (messages.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 84),
                 child: SingleChildScrollView(
@@ -112,30 +165,30 @@ class _ConfigPreviewCard extends StatelessWidget {
               alignment: WrapAlignment.spaceBetween,
               children: [
                 _PreviewModeToggle(
-                  foldPreview: foldPreview,
+                  mode: widget.previewMode,
                   enabled: hasJson,
-                  onChanged: onFoldPreviewChanged,
+                  onChanged: widget.onPreviewModeChanged,
                 ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     TemplateDeployIconButton(
-                      icon: copied
+                      icon: widget.copied
                           ? Icons.check_rounded
                           : Icons.copy_all_outlined,
-                      tooltip: copied ? '已复制' : '复制',
-                      active: copied,
-                      onPressed: onCopyJson,
+                      tooltip: widget.copied ? '已复制' : '复制',
+                      active: widget.copied,
+                      onPressed: widget.onCopyJson,
                     ),
                     TemplateDeployIconButton(
                       icon: Icons.format_align_left_outlined,
                       tooltip: '格式化 JSON',
-                      onPressed: onFormatJson,
+                      onPressed: widget.onFormatJson,
                     ),
                     TemplateDeployIconButton(
                       icon: Icons.delete_outline,
                       tooltip: '清空草稿',
-                      onPressed: onClearJson,
+                      onPressed: widget.onClearJson,
                     ),
                   ],
                 ),
@@ -145,13 +198,13 @@ class _ConfigPreviewCard extends StatelessWidget {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-              child: _buildBody(context, hasJson),
+              child: _buildBody(context, hasJson, report),
             ),
           ),
           _PreviewFooter(
             hasJson: draft.canUse,
-            onImportConfig: onImportConfig,
-            onSaveAsProfile: onSaveAsProfile,
+            onImportConfig: widget.onImportConfig,
+            onSaveAsProfile: widget.onSaveAsProfile,
           ),
         ],
       ),
@@ -169,31 +222,49 @@ class _ConfigPreviewCard extends StatelessWidget {
   }
 
   Widget _stat(BuildContext context, String label, int count) => Expanded(
-    child: FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 12, color: context.mc.inkSecondary),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '$count',
-            style: MeridianTheme.tabular(
-              size: 15,
-              weight: FontWeight.w700,
-              color: context.mc.inkPrimary,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(fontSize: 11.5, color: context.mc.inkSecondary),
             ),
-          ),
-        ],
+            const SizedBox(width: 4),
+            Text(
+              '$count',
+              style: MeridianTheme.tabular(
+                size: 14.5,
+                weight: FontWeight.w700,
+                color: context.mc.inkPrimary,
+              ),
+            ),
+          ],
+        ),
       ),
     ),
   );
 
-  Widget _buildBody(BuildContext context, bool hasJson) {
-    if (foldPreview && hasJson) {
+  Widget _buildBody(
+    BuildContext context,
+    bool hasJson,
+    RulePipelineReport? report,
+  ) {
+    final draft = widget.draft;
+    if (widget.previewMode == GeneratorPreviewMode.pipeline &&
+        hasJson &&
+        report != null) {
+      return _RulePipelineView(
+        key: const ValueKey('rule-pipeline-view'),
+        report: report,
+        onSwitchToEdit: () =>
+            widget.onPreviewModeChanged(GeneratorPreviewMode.edit),
+      );
+    }
+    if (widget.previewMode == GeneratorPreviewMode.fold && hasJson) {
       return LayoutBuilder(
         builder: (_, constraints) {
           // JsonCodeViewer 顶部工具条约占 38px，扣除后避免在宽屏 Expanded 内溢出。
@@ -202,7 +273,7 @@ class _ConfigPreviewCard extends StatelessWidget {
               ? constraints.maxHeight - 40.0
               : 360.0;
           return JsonCodeViewer(
-            json: jsonController.text,
+            json: draft.controller.text,
             isPreformatted: true,
             maxHeight: bounded,
             showCopy: false,
@@ -212,7 +283,7 @@ class _ConfigPreviewCard extends StatelessWidget {
     }
     final mc = context.mc;
     return TextField(
-      controller: jsonController,
+      controller: draft.controller,
       expands: true,
       minLines: null,
       maxLines: null,
@@ -246,14 +317,14 @@ class _ConfigPreviewCard extends StatelessWidget {
 
 class _PreviewModeToggle extends StatelessWidget {
   const _PreviewModeToggle({
-    required this.foldPreview,
+    required this.mode,
     required this.enabled,
     required this.onChanged,
   });
 
-  final bool foldPreview;
+  final GeneratorPreviewMode mode;
   final bool enabled;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<GeneratorPreviewMode> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -269,16 +340,24 @@ class _PreviewModeToggle extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           _ModeChip(
+            label: '规则顺序',
+            selected: mode == GeneratorPreviewMode.pipeline,
+            enabled: enabled,
+            onTap: enabled
+                ? () => onChanged(GeneratorPreviewMode.pipeline)
+                : null,
+          ),
+          _ModeChip(
             label: '编辑',
-            selected: !foldPreview,
+            selected: mode == GeneratorPreviewMode.edit,
             enabled: true,
-            onTap: () => onChanged(false),
+            onTap: () => onChanged(GeneratorPreviewMode.edit),
           ),
           _ModeChip(
             label: '折叠视图',
-            selected: foldPreview,
+            selected: mode == GeneratorPreviewMode.fold,
             enabled: enabled,
-            onTap: enabled ? () => onChanged(true) : null,
+            onTap: enabled ? () => onChanged(GeneratorPreviewMode.fold) : null,
           ),
         ],
       ),

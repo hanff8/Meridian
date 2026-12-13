@@ -75,7 +75,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
 
   bool _loadingRecipes = true;
   bool _deploying = false;
-  bool _foldPreview = false;
+  GeneratorPreviewMode _previewMode = GeneratorPreviewMode.pipeline;
   bool _deployTabMounted = false;
   bool _copied = false;
   Timer? _copyResetTimer;
@@ -359,7 +359,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     );
     if (!mounted || confirmed != true || revision != _draft.revision) return;
     _draft.undoReplacement();
-    setState(() => _foldPreview = false);
+    setState(() => _previewMode = GeneratorPreviewMode.edit);
   }
 
   Future<void> _generateConfig() async {
@@ -816,7 +816,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                   request: _request(_activeRecipe),
                   onPatch: (patch) =>
                       _updateRecipe(_activeRecipe.copyWith(overrides: patch)),
-                  onLoaded: () => setState(() => _foldPreview = false),
+                  onLoaded: () =>
+                      setState(() => _previewMode = GeneratorPreviewMode.edit),
                   onUndo: _undoReplacement,
                 ),
             ],
@@ -847,9 +848,9 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                 copied: _copied,
                 profiles: widget.controller.profiles,
                 activeProfile: widget.controller.activeProfile,
-                foldPreview: _foldPreview,
-                onFoldPreviewChanged: (value) =>
-                    setState(() => _foldPreview = value),
+                previewMode: _previewMode,
+                onPreviewModeChanged: (value) =>
+                    setState(() => _previewMode = value),
                 onSelectRecipe: _selectRecipe,
                 onRecipeChanged: _updateRecipe,
                 onSaveRecipe: _saveCurrentRecipe,
