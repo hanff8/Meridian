@@ -7,11 +7,18 @@ import 'package:flutter/foundation.dart';
 class NodeLatencyNotifier extends ChangeNotifier {
   final Map<String, int> _delaysMs = {};
   final Set<String> _testingTags = {};
+  final Set<String> _testingGroups = {};
+  final Set<String> _testingSubscriptions = {};
   bool _isBatchTesting = false;
 
   int? latencyForTag(String tag) => _delaysMs[tag];
 
   bool isTestingTag(String tag) => _testingTags.contains(tag);
+
+  bool isTestingGroup(String groupName) => _testingGroups.contains(groupName);
+
+  bool isTestingSubscription(String subscriptionId) =>
+      _testingSubscriptions.contains(subscriptionId);
 
   bool get isBatchTesting => _isBatchTesting;
 
@@ -51,5 +58,21 @@ class NodeLatencyNotifier extends ChangeNotifier {
     if (_isBatchTesting == testing) return;
     _isBatchTesting = testing;
     notifyListeners();
+  }
+
+  void beginGroupTest(String groupName) {
+    if (_testingGroups.add(groupName)) notifyListeners();
+  }
+
+  void endGroupTest(String groupName) {
+    if (_testingGroups.remove(groupName)) notifyListeners();
+  }
+
+  void beginSubscriptionTest(String subscriptionId) {
+    if (_testingSubscriptions.add(subscriptionId)) notifyListeners();
+  }
+
+  void endSubscriptionTest(String subscriptionId) {
+    if (_testingSubscriptions.remove(subscriptionId)) notifyListeners();
   }
 }

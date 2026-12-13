@@ -188,8 +188,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
 
   GeneratorRequest _request(ConfigGeneratorRecipe recipe) => GeneratorRequest(
     recipe: recipe,
-    profiles: widget.controller.profiles,
-    activeProfile: widget.controller.activeProfile,
+    profiles: widget.controller.subscriptionProfiles,
+    activeProfile: widget.controller.activeSubscriptionProfile,
     settings: widget.controller.settings,
   );
 
@@ -473,14 +473,19 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     if (raw == null) return;
     final name = '生成配置 · ${_activeRecipe.name}';
     try {
-      await widget.controller.importLocalContent(name: name, content: raw);
-      _showInfo('已导入「$name」并设为当前配置');
+      await widget.controller.upsertGeneratedKernelConfig(
+        name: name,
+        rawJson: raw,
+        activate: true,
+        saveAsNew: false,
+      );
+      _showInfo('已更新生成配置「$name」并设为当前配置');
     } catch (e) {
       _showError('导入为当前配置失败：$e');
     }
   }
 
-  /// 「保存为本地配置文件」：名称可改，并可选择是否立即设为当前配置。
+  /// 「保存为本地配置文件」：默认覆盖生成器唯一配置槽，勾选「另存为新内核配置」才新建。
   Future<void> _saveAsLocalProfile() async {
     final raw = _readOutput();
     if (raw == null) return;
@@ -490,12 +495,14 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     );
     if (result == null) return;
 
-    final activate = result.activate || widget.controller.activeProfile == null;
+    final activate =
+        result.activate || widget.controller.activeKernelConfig == null;
     try {
-      await widget.controller.importLocalContent(
+      await widget.controller.upsertGeneratedKernelConfig(
         name: result.name,
-        content: raw,
+        rawJson: raw,
         activate: activate,
+        saveAsNew: result.saveAsNew,
       );
       _showInfo(
         activate ? '已保存「${result.name}」并设为当前配置' : '已保存「${result.name}」，未切换当前配置',
@@ -846,8 +853,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                 loading: _loadingRecipes,
                 draft: _draft,
                 copied: _copied,
-                profiles: widget.controller.profiles,
-                activeProfile: widget.controller.activeProfile,
+                profiles: widget.controller.subscriptionProfiles,
+                activeProfile: widget.controller.activeSubscriptionProfile,
                 previewMode: _previewMode,
                 onPreviewModeChanged: (value) =>
                     setState(() => _previewMode = value),

@@ -139,4 +139,123 @@ void main() {
 
     controller.dispose();
   });
+
+  test(
+    'supports strategy group icons, pure subscription list, generator single-slot upsert, and per-subscription latency test',
+    () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final localSubJson = jsonEncode({
+        'outbounds': [
+          {
+            'type': 'trojan',
+            'tag': 'Loopback-Node-1',
+            'server': '127.0.0.1',
+            'server_port': server.port,
+            'password': 'pw',
+          },
+          {'type': 'direct', 'tag': 'direct'},
+        ],
+      });
+
+      final controller = AppController(
+        storage: StorageService(overrideBaseDir: tempDir.path),
+        subscriptionFetcher: _StubSubscriptionFetcher({
+          'https://sub.example/loopback.json': localSubJson,
+        }),
+      );
+      await controller.initialize();
+      addTearDown(controller.dispose);
+
+      // 1. Add a subscription and a raw kernel config; verify subscriptionProfiles excludes raw kernel configs
+      final sub = await controller.addSubscriptionUrl(
+        url: 'https://sub.example/loopback.json',
+        customName: '回环测速订阅',
+      );
+      final rawConfig = await controller.importRawKernelConfig(
+        name: '独立内核配置',
+        rawJson: localSubJson,
+        activate: false,
+      );
+      expect(
+        controller.subscriptionProfiles.any((p) => p.id == sub.id),
+        isTrue,
+      );
+      expect(
+        controller.subscriptionProfiles.any((p) => p.id == rawConfig.id),
+        isFalse,
+      );
+
+      // 2. Generator upsert reuses single slot by default; only saveAsNew creates an extra kernel config
+      final beforeCount = controller.kernelConfigs.length;
+      final firstGen = await controller.upsertGeneratedKernelConfig(
+        name: '生成器配置 A',
+        rawJson: localSubJson,
+        activate: false,
+        saveAsNew: false,
+      );
+      expect(firstGen.id, AppController.generatorSlotConfigId);
+      expect(controller.kernelConfigs.length, beforeCount + 1);
+
+      final secondGen = await controller.upsertGeneratedKernelConfig(
+        name: '生成器配置 B',
+        rawJson: localSubJson,
+        activate: false,
+        saveAsNew: false,
+      );
+      expect(secondGen.id, AppController.generatorSlotConfigId);
+      expect(controller.kernelConfigs.length, beforeCount + 1);
+      expect(
+        controller.kernelConfigs
+            .firstWhere((c) => c.id == AppController.generatorSlotConfigId)
+            .name,
+        '生成器配置 B',
+      );
+
+      final savedAsNew = await controller.upsertGeneratedKernelConfig(
+        name: '手动另存配置',
+        rawJson: localSubJson,
+        activate: false,
+        saveAsNew: true,
+      );
+      expect(savedAsNew.id, isNot(AppController.generatorSlotConfigId));
+      expect(controller.kernelConfigs.length, beforeCount + 2);
+
+      // 3. Strategy group icon persistence & preservation across updateSettings
+      await controller.setStrategyGroupIcon('connect', 'flight');
+      expect(controller.strategyGroupIconKey('connect'), 'flight');
+      await controller.updateSettings(
+        controller.settings.copyWith(mixedPort: 17999),
+      );
+      expect(controller.strategyGroupIconKey('connect'), 'flight');
+
+      final reloaded = AppController(
+        storage: StorageService(overrideBaseDir: tempDir.path),
+      );
+      await reloaded.initialize();
+      addTearDown(reloaded.dispose);
+      expect(reloaded.strategyGroupIconKey('connect'), 'flight');
+
+      // 4. Per-node & batch subscription latency testing against loopback ServerSocket
+      final measured = await controller.testSubscriptionNodeLatency(
+        sub.id,
+        sub.nodes.first,
+      );
+      expect(measured, isNotNull);
+      expect(measured!, greaterThan(0));
+      expect(controller.latencyForTag('Loopback-Node-1'), measured);
+      final updatedSub = controller.subscriptions.firstWhere(
+        (s) => s.id == sub.id,
+      );
+      expect(updatedSub.nodes.first.latencyMs, measured);
+
+      await controller.testSubscriptionLatency(sub.id);
+      expect(controller.isTestingSubscription(sub.id), isFalse);
+      final afterBatch = controller.subscriptions.firstWhere(
+        (s) => s.id == sub.id,
+      );
+      expect(afterBatch.nodes.first.latencyMs, greaterThan(0));
+    },
+  );
 }

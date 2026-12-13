@@ -423,6 +423,82 @@ void main() {
           .cast<Map<String, dynamic>>();
       expect(keptInbounds.any((i) => i['tag'] == 'old-mixed'), isTrue);
     });
+
+    test(
+      'whitelist DNS omits redundant proxy-bound domain rules while preserving node-domain bootstrap and blacklist DNS keeps them',
+      () {
+        final basePreset = KernelConfigCatalog.builtIns().first;
+        final whitelist = SingBoxCompilerRegistry.instance.compile(
+          SingBoxCompileInput(
+            config: basePreset,
+            subscriptions: [_subA(), _subB()],
+            runtime: const DeviceRuntimeSettings(),
+            preferences: const AppPreferences(),
+          ),
+        );
+        final wlDns = whitelist.configMap['dns'] as Map<String, dynamic>;
+        expect(wlDns['final'], 'dns-remote');
+        final wlRules = (wlDns['rules'] as List).cast<Map<String, dynamic>>();
+        // 必须保留代理节点服务器域名直连 bootstrap 规则，避免解析循环
+        expect(
+          wlRules.any(
+            (r) =>
+                r['server'] == 'dns-direct' &&
+                (r['domain'] as List?)?.contains('hk1.example.net') == true,
+          ),
+          isTrue,
+        );
+        // 必须保留国内直连规则
+        expect(
+          wlRules.any(
+            (r) =>
+                r['server'] == 'dns-direct' &&
+                ((r['rule_set'] as List?)?.contains('geosite-cn') == true ||
+                    (r['domain_suffix'] as List?)?.contains('.cn') == true),
+          ),
+          isTrue,
+        );
+        // 白名单模式下不应生成指向 dns-remote 的冗余代理/应用/!cn DNS 规则
+        expect(
+          wlRules.any(
+            (r) =>
+                (r['rule_set'] as List?)?.contains('geosite-geolocation-!cn') ==
+                    true ||
+                (r['domain_suffix'] as List?)?.contains('openai.com') == true,
+          ),
+          isFalse,
+        );
+
+        // 黑名单模式（默认直连，dns.final == dns-direct）必须保留代理域名 DNS 规则
+        final blacklistConfig = basePreset.copyWith(
+          managed: basePreset.managed.copyWith(
+            strategyGroups: basePreset.managed.strategyGroups.copyWith(
+              finalPolicy: KernelFinalPolicy.direct,
+            ),
+          ),
+        );
+        final blacklist = SingBoxCompilerRegistry.instance.compile(
+          SingBoxCompileInput(
+            config: blacklistConfig,
+            subscriptions: [_subA(), _subB()],
+            runtime: const DeviceRuntimeSettings(),
+            preferences: const AppPreferences(),
+          ),
+        );
+        final blDns = blacklist.configMap['dns'] as Map<String, dynamic>;
+        expect(blDns['final'], 'dns-direct');
+        final blRules = (blDns['rules'] as List).cast<Map<String, dynamic>>();
+        expect(
+          blRules.any(
+            (r) =>
+                (r['rule_set'] as List?)?.contains('geosite-geolocation-!cn') ==
+                    true ||
+                (r['domain_suffix'] as List?)?.contains('openai.com') == true,
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 
   group('Real sing-box v1.14 core validation', () {

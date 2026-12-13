@@ -120,7 +120,17 @@ class V114DnsEmitter {
       rules.add(copy);
     }
 
-    // 分流顺序与路由保持严格一致。
+    final requestedFinal = dnsSpec.finalServer.trim();
+    final effectiveFinal =
+        requestedFinal.isNotEmpty && serverTags.contains(requestedFinal)
+        ? requestedFinal
+        : (serverTags.contains(routingPlan.dnsFinal)
+              ? routingPlan.dnsFinal
+              : 'dns-direct');
+
+    // 分流顺序与路由保持一致；白名单模式（dns.final == dns-remote）下代理域名由兜底接管，
+    // 无需重复输出应用/自定义组/国际代理域名 DNS 规则。
+    final proxyFallback = effectiveFinal == 'dns-remote';
     final fakeIpRule = <String, dynamic>{
       'query_type': <String>['A', if (enableIpv6) 'AAAA'],
       'server': 'dns-fakeip',
@@ -128,7 +138,7 @@ class V114DnsEmitter {
     for (final domainRoute in routingPlan.domains) {
       if (domainRoute.outbound == 'direct') {
         rules.add({...domainRoute.match, 'server': 'dns-direct'});
-      } else {
+      } else if (!proxyFallback) {
         if (dnsSpec.enableFakeIp) {
           rules.add({...domainRoute.match, ...fakeIpRule});
         }
@@ -138,15 +148,7 @@ class V114DnsEmitter {
       }
     }
 
-    final requestedFinal = dnsSpec.finalServer.trim();
-    final effectiveFinal =
-        requestedFinal.isNotEmpty && serverTags.contains(requestedFinal)
-        ? requestedFinal
-        : (serverTags.contains(routingPlan.dnsFinal)
-              ? routingPlan.dnsFinal
-              : 'dns-direct');
-
-    if (dnsSpec.enableFakeIp && effectiveFinal == 'dns-remote') {
+    if (dnsSpec.enableFakeIp && proxyFallback) {
       rules.add(fakeIpRule);
     }
 

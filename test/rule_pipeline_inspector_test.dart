@@ -56,37 +56,48 @@ void main() {
       expect(report.fakeIpEnabled, isTrue);
       expect(report.hasSrsRuleSets, isTrue);
 
-      for (final pipeline in [report.dns, report.route]) {
-        expect(pipeline.enabled, isTrue);
-        expect(pipeline.domainOrder, PipelineDomainOrder.chinaFirst);
-
-        final chinaIdx = pipeline.stages.indexWhere(
-          (s) => s.kind == RuleStageKind.chinaDomain,
-        );
-        final customIdx = pipeline.stages.indexWhere(
-          (s) => s.kind == RuleStageKind.customGroup,
-        );
-        final appIdx = pipeline.stages.indexWhere(
-          (s) => s.kind == RuleStageKind.appGroup,
-        );
-        final intlIdx = pipeline.stages.indexWhere(
-          (s) => s.kind == RuleStageKind.intlDomain,
-        );
-        expect(chinaIdx, greaterThanOrEqualTo(0));
-        expect(customIdx, greaterThan(chinaIdx));
-        expect(appIdx, greaterThan(customIdx));
-        expect(intlIdx, greaterThan(appIdx));
-        expect(pipeline.stages[chinaIdx].priorityTag, '优先 · 直连例外');
-        expect(pipeline.stages[intlIdx].priorityTag, '其次 · 代理分流');
-      }
-
-      // FakeIP 下国际域名配对合并为单阶段，并保留完整 2 条底层规则
-      final intlDns = report.dns.stages.firstWhere(
+      // 路由链保持白名单顺序：国内直连 → 自定义组 → 应用分流 → 国际代理 → 兜底代理
+      expect(report.route.enabled, isTrue);
+      expect(report.route.domainOrder, PipelineDomainOrder.chinaFirst);
+      final routeChinaIdx = report.route.stages.indexWhere(
+        (s) => s.kind == RuleStageKind.chinaDomain,
+      );
+      final routeCustomIdx = report.route.stages.indexWhere(
+        (s) => s.kind == RuleStageKind.customGroup,
+      );
+      final routeAppIdx = report.route.stages.indexWhere(
+        (s) => s.kind == RuleStageKind.appGroup,
+      );
+      final routeIntlIdx = report.route.stages.indexWhere(
         (s) => s.kind == RuleStageKind.intlDomain,
       );
-      expect(intlDns.ruleCount, 2);
-      expect(intlDns.targets.first, contains('dns-fakeip'));
-      expect(intlDns.targets.last, 'dns-remote');
+      expect(routeChinaIdx, greaterThanOrEqualTo(0));
+      expect(routeCustomIdx, greaterThan(routeChinaIdx));
+      expect(routeAppIdx, greaterThan(routeCustomIdx));
+      expect(routeIntlIdx, greaterThan(routeAppIdx));
+      expect(report.route.stages[routeChinaIdx].priorityTag, '优先 · 直连例外');
+      expect(report.route.stages[routeIntlIdx].priorityTag, '其次 · 代理分流');
+
+      // DNS 链在白名单模式（dns.final == dns-remote）下省略冗余的代理域名规则，
+      // 仅保留直连例外 + 尾部 FakeIP 兜底，由 dns-remote 统一兜底解析。
+      expect(report.dns.enabled, isTrue);
+      expect(report.dns.domainOrder, PipelineDomainOrder.chinaOnly);
+      expect(
+        report.dns.stages.any((s) => s.kind == RuleStageKind.chinaDomain),
+        isTrue,
+      );
+      expect(
+        report.dns.stages.any((s) => s.kind == RuleStageKind.customGroup),
+        isFalse,
+      );
+      expect(
+        report.dns.stages.any((s) => s.kind == RuleStageKind.appGroup),
+        isFalse,
+      );
+      expect(
+        report.dns.stages.any((s) => s.kind == RuleStageKind.intlDomain),
+        isFalse,
+      );
       expect(
         report.dns.stages.last.kind,
         RuleStageKind.fakeIpFallback,

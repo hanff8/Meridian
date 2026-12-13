@@ -260,4 +260,23 @@ void main() {
     expect(urlTestController.activeProfile?.selectedOutboundTag, '');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('每个策略组卡片头部都展示延迟测试按钮且递归解析嵌套子组目标', (tester) async {
+    await _pumpScreen(tester, connectController);
+
+    // 折叠态与展开态卡片头部均有延迟测试按钮
+    expect(find.byKey(const ValueKey('test-group-connect')), findsOneWidget);
+    expect(find.byKey(const ValueKey('test-group-final')), findsOneWidget);
+    expect(find.byKey(const ValueKey('test-group-auto')), findsOneWidget);
+
+    // final 仅包含子组 connect / direct，递归展开后仍能拿到真实节点 a / b
+    final finalGroup = connectController.displayGroups.firstWhere(
+      (g) => g.name == 'final',
+    );
+    expect(
+      connectController.resolveTestableTagsForGroup(finalGroup),
+      containsAll(['a', 'b']),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

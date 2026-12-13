@@ -4,6 +4,7 @@ import '../../core/models/strategy_group_config.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_dialog.dart';
+import 'strategy_group_icons.dart';
 
 /// 新增 / 编辑自定义策略组的对话框。
 ///
@@ -43,6 +44,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
   late Set<String> _selectedMembers;
   late String _defaultMember;
   late bool _interrupt;
+  late String _iconKey;
 
   bool _saving = false;
   List<String> _errors = const [];
@@ -65,6 +67,11 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
     _selectedMembers = <String>{...?initial?.members};
     _defaultMember = initial?.defaultMember ?? '';
     _interrupt = initial?.interruptExistConnections ?? false;
+    _iconKey =
+        initial?.icon ??
+        (initial != null
+            ? (widget.controller.strategyGroupIconKey(initial.tag) ?? '')
+            : '');
   }
 
   @override
@@ -117,6 +124,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
           : _intervalCtrl.text.trim(),
       tolerance: int.tryParse(_toleranceCtrl.text.trim()) ?? 50,
       enabled: widget.initial?.enabled ?? true,
+      icon: _iconKey,
     );
   }
 
@@ -276,6 +284,54 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
                   labelText: '策略组 tag',
                   hintText: '例如 hk-auto / 流媒体',
                 ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: mc.accentSoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: mc.accent.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      resolveStrategyGroupIcon(
+                        groupName: _tag.isEmpty ? 'custom' : _tag,
+                        isSelectable: _type == StrategyGroupType.selector,
+                        customIconKey: _iconKey,
+                      ),
+                      size: 18,
+                      color: mc.accent,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _iconKey.isEmpty ? '策略组图标：默认自动识别' : '策略组图标：已自定义',
+                      style: TextStyle(fontSize: 12.5, color: mc.inkSecondary),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('strategy-group-icon-picker'),
+                    onPressed: () async {
+                      final picked = await showStrategyGroupIconPickerDialog(
+                        context,
+                        groupName: _tag.isEmpty ? '新策略组' : _tag,
+                        currentKey: _iconKey,
+                      );
+                      if (picked != null && mounted) {
+                        setState(() => _iconKey = picked);
+                      }
+                    },
+                    icon: const Icon(Icons.palette_outlined, size: 15),
+                    label: const Text('选择图标'),
+                  ),
+                ],
               ),
               const SizedBox(height: 14),
               _sectionTitle(mc, '类型'),

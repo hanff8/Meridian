@@ -132,4 +132,29 @@ void main() {
     expect(find.text('软件偏好（App Preferences）'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('SubscriptionsScreen shows batch test and per-node test controls in node preview dialog', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(wrap(SubscriptionsScreen(controller: controller)));
+    await tester.pumpAndSettle();
+
+    final sub = controller.subscriptions.first;
+    expect(find.byKey(ValueKey('sub-test-${sub.id}')), findsOneWidget);
+    expect(find.byKey(ValueKey('sub-preview-${sub.id}')), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('sub-preview-${sub.id}')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(ValueKey('sub-dialog-test-all-${sub.id}')), findsOneWidget);
+    expect(find.byKey(ValueKey('sub-node-test-${sub.id}-0')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

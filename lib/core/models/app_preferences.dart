@@ -27,6 +27,7 @@ class AppPreferences {
     this.ruleSetHubTemplate = AppSettings.defaultRuleSetHubTemplate,
     this.ruleSetSources = const <RuleSetSource>[],
     this.ruleSetDownloadViaProxy = false,
+    this.strategyGroupIcons = const <String, String>{},
   });
 
   final bool darkMode;
@@ -53,6 +54,9 @@ class AppPreferences {
   final List<RuleSetSource> ruleSetSources;
   final bool ruleSetDownloadViaProxy;
 
+  /// 用户为任意策略组设置的自定义图标 key（groupTag -> iconKey）。
+  final Map<String, String> strategyGroupIcons;
+
   AppPreferences copyWith({
     bool? darkMode,
     bool? launchAtStartup,
@@ -77,6 +81,7 @@ class AppPreferences {
     String? ruleSetHubTemplate,
     List<RuleSetSource>? ruleSetSources,
     bool? ruleSetDownloadViaProxy,
+    Map<String, String>? strategyGroupIcons,
   }) {
     return AppPreferences(
       darkMode: darkMode ?? this.darkMode,
@@ -107,6 +112,7 @@ class AppPreferences {
       ruleSetSources: ruleSetSources ?? this.ruleSetSources,
       ruleSetDownloadViaProxy:
           ruleSetDownloadViaProxy ?? this.ruleSetDownloadViaProxy,
+      strategyGroupIcons: strategyGroupIcons ?? this.strategyGroupIcons,
     );
   }
 
@@ -134,6 +140,7 @@ class AppPreferences {
     'ruleSetHubTemplate': ruleSetHubTemplate,
     'ruleSetSources': ruleSetSources.map((e) => e.toJson()).toList(),
     'ruleSetDownloadViaProxy': ruleSetDownloadViaProxy,
+    if (strategyGroupIcons.isNotEmpty) 'strategyGroupIcons': strategyGroupIcons,
   };
 
   factory AppPreferences.fromJson(Map<String, dynamic> json) {
@@ -147,6 +154,15 @@ class AppPreferences {
               )
               .toList()
         : const <RuleSetSource>[];
+    final rawIcons = json['strategyGroupIcons'];
+    final groupIcons = <String, String>{};
+    if (rawIcons is Map) {
+      for (final entry in rawIcons.entries) {
+        final k = '${entry.key}'.trim();
+        final v = '${entry.value}'.trim();
+        if (k.isNotEmpty && v.isNotEmpty) groupIcons[k] = v;
+      }
+    }
     return AppPreferences(
       darkMode: (json['darkMode'] as bool?) ?? false,
       launchAtStartup: (json['launchAtStartup'] as bool?) ?? false,
@@ -182,6 +198,7 @@ class AppPreferences {
       ruleSetSources: sources,
       ruleSetDownloadViaProxy:
           (json['ruleSetDownloadViaProxy'] as bool?) ?? false,
+      strategyGroupIcons: groupIcons,
     );
   }
 

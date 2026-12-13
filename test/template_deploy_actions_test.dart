@@ -203,17 +203,32 @@ void main() {
       final preview = jsonDecode(_previewText(tester));
       expect(preview['dns']['final'], direct ? 'dns-direct' : 'dns-remote');
       expect(preview['route']['final'], direct ? 'direct' : 'connect');
-      for (final key in ['route', 'dns']) {
-        final rules = preview[key]['rules'] as List;
-        final cn = rules.indexWhere(
-          (r) => r['domain_suffix']?.contains('.cn') == true,
-        );
-        final app = rules.indexWhere(
-          (r) => r['domain_suffix']?.contains('google.com') == true,
-        );
-        expect(cn, greaterThanOrEqualTo(0));
-        expect(app, greaterThanOrEqualTo(0));
-        expect(app < cn, direct);
+      final routeRules = preview['route']['rules'] as List;
+      final routeCn = routeRules.indexWhere(
+        (r) => r['domain_suffix']?.contains('.cn') == true,
+      );
+      final routeApp = routeRules.indexWhere(
+        (r) => r['domain_suffix']?.contains('google.com') == true,
+      );
+      expect(routeCn, greaterThanOrEqualTo(0));
+      expect(routeApp, greaterThanOrEqualTo(0));
+      expect(routeApp < routeCn, direct);
+
+      final dnsRules = preview['dns']['rules'] as List;
+      final dnsCn = dnsRules.indexWhere(
+        (r) => r['domain_suffix']?.contains('.cn') == true,
+      );
+      final dnsApp = dnsRules.indexWhere(
+        (r) => r['domain_suffix']?.contains('google.com') == true,
+      );
+      expect(dnsCn, greaterThanOrEqualTo(0));
+      if (direct) {
+        // 黑名单模式下，代理域名必须显式排在国内直连 DNS 规则之前
+        expect(dnsApp, greaterThanOrEqualTo(0));
+        expect(dnsApp < dnsCn, isTrue);
+      } else {
+        // 白名单模式下 dns.final == dns-remote 已兜底，不再冗余输出代理域名 DNS 规则
+        expect(dnsApp, -1);
       }
       await tester.tap(find.text('方案参数'));
       await tester.pumpAndSettle();
@@ -232,7 +247,8 @@ void main() {
     });
     await _pumpPageAtSize(tester, controller, const Size(1400, 1000));
 
-    // 初始为白名单模式：DNS 与路由两栏中「国内域名」均位于「应用分流」上方。
+    // 初始为白名单模式：DNS 仅保留国内直连例外（代理域名由 dns-remote 兜底），
+    // 路由栏中「国内域名」位于「应用分流」上方。
     final pipeline = find.byKey(const ValueKey('rule-pipeline-view'));
     expect(find.text('dns.rules → dns.final'), findsOneWidget);
     expect(find.text('route.rules → route.final'), findsOneWidget);
@@ -249,10 +265,8 @@ void main() {
         .map((w) => tester.getTopLeft(find.byWidget(w)).dy)
         .toList();
     expect(cnWhiteTops.length, 2);
-    expect(appWhiteTops.length, 2);
-    for (var i = 0; i < 2; i++) {
-      expect(cnWhiteTops[i], lessThan(appWhiteTops[i]));
-    }
+    expect(appWhiteTops.length, 1);
+    expect(cnWhiteTops.last, lessThan(appWhiteTops.first));
 
     // 点击应用分流阶段可展开查看单条应用规则。
     await tester.tap(
@@ -440,7 +454,8 @@ void main() {
     await tester.tap(find.text('添加'));
     await _settle(tester, rounds: 6);
 
-    expect(find.text('自定义组 · 香港专线'), findsNWidgets(2));
+    // 白名单模式下仅在路由链路出现自定义分流阶段（DNS 由 dns-remote 兜底省略）
+    expect(find.text('自定义组 · 香港专线'), findsOneWidget);
     final jsonText = controller.templateConfig.text;
     final decoded = jsonDecode(jsonText) as Map<String, dynamic>;
     final outbounds = (decoded['outbounds'] as List).cast<Map>();

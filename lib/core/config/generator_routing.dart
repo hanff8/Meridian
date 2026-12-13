@@ -99,16 +99,19 @@ class _GeneratorRouting {
       'query_type': ['A', if (recipe.enableIpv6) 'AAAA'],
       'server': 'dns-fakeip',
     };
+    final proxyFallback = dnsFinal == 'dns-remote';
     for (final rule in domains) {
       if (rule.outbound == 'direct') {
         yield {...rule.match, 'server': 'dns-direct'};
-      } else {
-        // FakeIP 只能接管已配置地址族的请求。其他类型仍走对应的真实 DNS。
+      } else if (!proxyFallback) {
+        // 白名单模式（dns.final == dns-remote）下，代理域名均由末尾兜底
+        // （含 FakeIP 兜底规则）统一接管，无需在 dns.rules 中重复列出。
+        // 黑名单模式（dns.final == dns-direct）才需显式把代理域名指向 dns-remote。
         if (recipe.enableFakeIp) yield {...rule.match, ...fakeIp};
         yield {...rule.match, 'server': 'dns-remote'};
       }
     }
-    if (recipe.enableFakeIp && dnsFinal == 'dns-remote') yield fakeIp;
+    if (recipe.enableFakeIp && proxyFallback) yield fakeIp;
   }
 }
 

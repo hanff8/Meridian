@@ -407,7 +407,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('custom-badge-移动自定义')), findsOneWidget);
+    final badgeFinder = find.byKey(const ValueKey('custom-badge-移动自定义'));
+    final listScrollable = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      badgeFinder,
+      200,
+      scrollable: listScrollable,
+    );
+    await tester.pumpAndSettle();
+    expect(badgeFinder, findsOneWidget);
     // 窄卡片把编辑 / 删除收进菜单，避免挤占标题列。
     final menuButton = find.byKey(const ValueKey('custom-group-menu-移动自定义'));
     await tester.ensureVisible(menuButton);
@@ -416,6 +427,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('edit-group-移动自定义')), findsOneWidget);
     expect(find.byKey(const ValueKey('delete-group-移动自定义')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('点击策略组卡片图标可弹出图标选择器并保存图标', (tester) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => NodesScreen(controller: controller),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final firstGroup = controller.displayGroups.first.name;
+    final iconButton = find.byKey(ValueKey('group-icon-$firstGroup'));
+    expect(iconButton, findsOneWidget);
+
+    await tester.tap(iconButton);
+    await tester.pumpAndSettle();
+    expect(find.text('设置策略组图标 · $firstGroup'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('icon-option-movie')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+    });
+    expect(controller.strategyGroupIconKey(firstGroup), 'movie');
     expect(tester.takeException(), isNull);
   });
 }

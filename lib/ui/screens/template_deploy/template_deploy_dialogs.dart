@@ -11,10 +11,15 @@ import 'template_deploy_chrome.dart';
 
 /// 「保存为本地配置文件」弹窗的返回值。
 class SaveProfileRequest {
-  const SaveProfileRequest({required this.name, required this.activate});
+  const SaveProfileRequest({
+    required this.name,
+    required this.activate,
+    this.saveAsNew = false,
+  });
 
   final String name;
   final bool activate;
+  final bool saveAsNew;
 }
 
 /// 弹窗关闭动画期间 TextField 仍会重建一帧；立刻 dispose 控制器会触发
@@ -381,6 +386,7 @@ Future<SaveProfileRequest?> showSaveLocalProfileDialog(
 }) async {
   final nameCtrl = TextEditingController(text: initialName);
   var activate = true;
+  var saveAsNew = false;
   final result = await showDialog<SaveProfileRequest>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
@@ -410,6 +416,18 @@ Future<SaveProfileRequest?> showSaveLocalProfileDialog(
               onChanged: (value) =>
                   setDialogState(() => activate = value ?? true),
             ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: saveAsNew,
+              title: const Text(
+                '另存为新内核配置（默认更新生成器配置）',
+                style: TextStyle(fontSize: 12.5),
+              ),
+              onChanged: (value) =>
+                  setDialogState(() => saveAsNew = value ?? false),
+            ),
           ],
         ),
         actions: [
@@ -424,6 +442,7 @@ Future<SaveProfileRequest?> showSaveLocalProfileDialog(
                     ? '生成配置'
                     : nameCtrl.text.trim(),
                 activate: activate,
+                saveAsNew: saveAsNew,
               ),
             ),
             child: const Text('保存'),

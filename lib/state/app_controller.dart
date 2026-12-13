@@ -244,6 +244,7 @@ class AppController extends ChangeNotifier {
                   interval: g.interval,
                   tolerance: g.tolerance,
                   enabled: g.enabled,
+                  icon: g.icon,
                 ),
             ]
           : const <CustomStrategyGroup>[],
@@ -407,25 +408,48 @@ class AppController extends ChangeNotifier {
     return _kernelConfigs.first;
   }
 
+  static const String generatorSlotConfigId = 'generator-active-config';
+
+  /// 仅包含纯订阅源的投影列表，供配置生成器选择节点来源（不包含原生直通内核配置）。
+  List<ProfileEntry> get subscriptionProfiles =>
+      List.unmodifiable(<ProfileEntry>[
+        for (final sub in _subscriptions)
+          ProfileEntry(
+            id: sub.id,
+            name: sub.name,
+            kind: switch (sub.kind) {
+              SubscriptionKind.remoteUrl => ProfileKind.subscription,
+              SubscriptionKind.builtIn => ProfileKind.builtIn,
+              SubscriptionKind.localNodes => ProfileKind.localConfig,
+            },
+            updatedAt: sub.updatedAt,
+            subscriptionUrl: sub.subscriptionUrl,
+            nodes: sub.nodes,
+            quota: sub.quota,
+            autoUpdateHours: sub.autoUpdateHours,
+            autoUpdateEnabled: sub.autoUpdateEnabled,
+            updateOnStartup: sub.updateOnStartup,
+          ),
+      ]);
+
+  /// 配置生成器默认高亮的订阅源（优先首个启用订阅）。
+  ProfileEntry? get activeSubscriptionProfile {
+    final list = subscriptionProfiles;
+    if (list.isEmpty) return null;
+    for (final sub in _subscriptions) {
+      if (sub.enabled) {
+        return list.firstWhere(
+          (entry) => entry.id == sub.id,
+          orElse: () => list.first,
+        );
+      }
+    }
+    return list.first;
+  }
+
   /// 兼容视图（阶段 3 UI 重组前供旧组件读取）：投影订阅源与原生直通配置。
   List<ProfileEntry> get profiles => List.unmodifiable(<ProfileEntry>[
-    for (final sub in _subscriptions)
-      ProfileEntry(
-        id: sub.id,
-        name: sub.name,
-        kind: switch (sub.kind) {
-          SubscriptionKind.remoteUrl => ProfileKind.subscription,
-          SubscriptionKind.builtIn => ProfileKind.builtIn,
-          SubscriptionKind.localNodes => ProfileKind.localConfig,
-        },
-        updatedAt: sub.updatedAt,
-        subscriptionUrl: sub.subscriptionUrl,
-        nodes: sub.nodes,
-        quota: sub.quota,
-        autoUpdateHours: sub.autoUpdateHours,
-        autoUpdateEnabled: sub.autoUpdateEnabled,
-        updateOnStartup: sub.updateOnStartup,
-      ),
+    ...subscriptionProfiles,
     for (final config in _kernelConfigs)
       if (config.isRawPassthrough)
         ProfileEntry(
@@ -1655,7 +1679,70 @@ class AppController extends ChangeNotifier {
     }
 
     await updateSettings(updated, reloadCore: true);
+    final trimmedTag = group.tag.trim();
+    if (trimmedTag.isNotEmpty) {
+      final trimmedIcon = group.icon.trim();
+      final nextIcons = Map<String, String>.from(
+        _preferences.strategyGroupIcons,
+      );
+      if (trimmedIcon.isEmpty) {
+        nextIcons.remove(trimmedTag);
+      } else {
+        nextIcons[trimmedTag] = trimmedIcon;
+      }
+      _preferences = _preferences.copyWith(strategyGroupIcons: nextIcons);
+      await _persistAppSettingsBundle();
+      notifyListeners();
+    }
     return (ok: true, error: null);
+  }
+
+  /// 返回指定策略组的自定义图标键（优先用户偏好映射，其次自定义策略组内嵌图标）。
+  String? strategyGroupIconKey(String groupName) {
+    final key = groupName.trim();
+    if (key.isEmpty) return null;
+    final fromPrefs = _preferences.strategyGroupIcons[key]?.trim();
+    if (fromPrefs != null && fromPrefs.isNotEmpty) return fromPrefs;
+    final custom = findCustomStrategyGroupByTag(key);
+    final fromCustom = custom?.icon.trim();
+    if (fromCustom != null && fromCustom.isNotEmpty) return fromCustom;
+    return null;
+  }
+
+  /// 为任意策略组（含内置/原生组及自定义组）设置或重置图标。
+  Future<void> setStrategyGroupIcon(String groupName, String iconKey) async {
+    final tag = groupName.trim();
+    if (tag.isEmpty) return;
+    final trimmedIcon = iconKey.trim();
+    final nextIcons = Map<String, String>.from(_preferences.strategyGroupIcons);
+    if (trimmedIcon.isEmpty) {
+      nextIcons.remove(tag);
+    } else {
+      nextIcons[tag] = trimmedIcon;
+    }
+    _preferences = _preferences.copyWith(strategyGroupIcons: nextIcons);
+    await _persistAppSettingsBundle();
+
+    final custom = findCustomStrategyGroupByTag(tag);
+    final active = activeKernelConfig;
+    if (custom != null && active != null && active.isManaged) {
+      final nextGroups = [
+        for (final g in active.managed.strategyGroups.customGroups)
+          g.id == custom.id ? g.copyWith(icon: trimmedIcon) : g,
+      ];
+      await _replaceKernelConfig(
+        active.copyWith(
+          updatedAt: DateTime.now(),
+          managed: active.managed.copyWith(
+            strategyGroups: active.managed.strategyGroups.copyWith(
+              customGroups: nextGroups,
+            ),
+          ),
+        ),
+        silent: true,
+      );
+    }
+    notifyListeners();
   }
 
   /// 删除自定义策略组，并把引用它的规则 / 最终出口复位到当前代理出口。
@@ -2392,6 +2479,227 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  bool isTestingGroup(String groupName) =>
+      _nodeLatency.isTestingGroup(groupName);
+
+  bool isTestingSubscription(String subscriptionId) =>
+      _nodeLatency.isTestingSubscription(subscriptionId);
+
+  /// 展开策略组（含嵌套子组）得到可直接测速的真实节点 tag 列表。
+  List<String> resolveTestableTagsForGroup(ProxyGroup group) {
+    final groupsByName = <String, ProxyGroup>{
+      for (final g in displayGroups) g.name: g,
+    };
+    final visited = <String>{group.name};
+    final targets = <String>{};
+
+    void collect(Iterable<String> members) {
+      for (final tag in members) {
+        if (tag == 'direct' || tag == 'block') continue;
+        final nested = groupsByName[tag];
+        if (nested != null) {
+          if (visited.add(tag)) {
+            collect(nested.all);
+          }
+          continue;
+        }
+        if (tag == 'auto') continue;
+        targets.add(tag);
+      }
+    }
+
+    collect(group.all);
+    return targets.toList(growable: false);
+  }
+
+  /// 对单个策略组执行延迟测试（无论折叠或展开，自动向下解析嵌套子组内的真实节点）。
+  Future<void> testGroupDelay(ProxyGroup group) async {
+    final groupName = group.name;
+    if (_nodeLatency.isTestingGroup(groupName)) return;
+    final tags = resolveTestableTagsForGroup(group);
+    if (tags.isEmpty) return;
+
+    _nodeLatency.beginGroupTest(groupName);
+    try {
+      if (isConnected && _clashApi != null) {
+        final results = await _clashApi!.testDelayBatch(
+          tags,
+          testUrl: _settings.latencyTestUrl,
+          timeoutMs: _settings.latencyTimeoutMs,
+          concurrency: 8,
+        );
+        for (final tag in tags) {
+          final measured = results[tag];
+          if (measured != null) {
+            _nodeLatency.setDelay(tag, measured, notify: false);
+            await _persistNodeLatency(tag, measured);
+          } else {
+            _nodeLatency.clearDelay(tag, notify: false);
+          }
+        }
+        await _refreshProxiesFromApi();
+      } else {
+        const concurrency = 5;
+        for (var i = 0; i < tags.length; i += concurrency) {
+          final chunk = tags.skip(i).take(concurrency);
+          await Future.wait(chunk.map(testNodeDelay));
+        }
+      }
+    } finally {
+      _nodeLatency.endGroupTest(groupName);
+    }
+  }
+
+  Future<int?> _measureSubscriptionNode(
+    Subscription sub,
+    ProxyNode node,
+  ) async {
+    int? measuredMs;
+    if (isConnected &&
+        _clashApi != null &&
+        sub.enabled &&
+        displayGroups.any((g) => g.all.contains(node.tag))) {
+      measuredMs = await _clashApi!.testDelay(
+        node.tag,
+        testUrl: _preferences.latencyTestUrl,
+        timeoutMs: _preferences.latencyTimeoutMs,
+      );
+    }
+    if ((measuredMs == null || measuredMs <= 0) &&
+        node.server.isNotEmpty &&
+        node.serverPort > 0) {
+      measuredMs = await _tcpPingFallback(
+        node.server,
+        node.serverPort,
+        timeoutMs: _preferences.latencyTimeoutMs,
+      );
+    }
+    return (measuredMs != null && measuredMs > 0) ? measuredMs : null;
+  }
+
+  /// 测试指定订阅内的单个节点延迟，并回写到订阅节点与延迟表。
+  Future<int?> testSubscriptionNodeLatency(
+    String subscriptionId,
+    ProxyNode node,
+  ) async {
+    if (_nodeLatency.isTestingTag(node.tag)) {
+      return _nodeLatency.latencyForTag(node.tag) ?? node.latencyMs;
+    }
+    final subIndex = _subscriptions.indexWhere((s) => s.id == subscriptionId);
+    if (subIndex < 0) return null;
+    final sub = _subscriptions[subIndex];
+
+    _nodeLatency.beginTest(node.tag);
+    try {
+      final measuredMs = await _measureSubscriptionNode(sub, node);
+      if (measuredMs != null) {
+        _nodeLatency.setDelay(node.tag, measuredMs, notify: false);
+      } else {
+        _nodeLatency.clearDelay(node.tag, notify: false);
+      }
+
+      final currentIdx = _subscriptions.indexWhere(
+        (s) => s.id == subscriptionId,
+      );
+      if (currentIdx >= 0) {
+        final currentSub = _subscriptions[currentIdx];
+        final updatedNodes = [
+          for (final item in currentSub.nodes)
+            if (item.tag == node.tag &&
+                item.server == node.server &&
+                item.serverPort == node.serverPort)
+              item.copyWith(
+                latencyMs: measuredMs,
+                clearLatency: measuredMs == null,
+              )
+            else
+              item,
+        ];
+        _subscriptions = [
+          for (var i = 0; i < _subscriptions.length; i++)
+            if (i == currentIdx)
+              currentSub.copyWith(nodes: updatedNodes)
+            else
+              _subscriptions[i],
+        ];
+        await _persistSubscriptions();
+        notifyListeners();
+      }
+      return measuredMs;
+    } finally {
+      _nodeLatency.endTest(node.tag);
+    }
+  }
+
+  /// 批量测试指定订阅内的全部节点延迟，并统一落盘更新。
+  Future<void> testSubscriptionLatency(String subscriptionId) async {
+    if (_nodeLatency.isTestingSubscription(subscriptionId)) return;
+    final subIndex = _subscriptions.indexWhere((s) => s.id == subscriptionId);
+    if (subIndex < 0) return;
+    final sub = _subscriptions[subIndex];
+    if (sub.nodes.isEmpty) return;
+
+    _nodeLatency.beginSubscriptionTest(subscriptionId);
+    final measuredByIndex = <int, int?>{};
+    try {
+      const concurrency = 6;
+      for (var i = 0; i < sub.nodes.length; i += concurrency) {
+        final end = (i + concurrency) < sub.nodes.length
+            ? i + concurrency
+            : sub.nodes.length;
+        final batch = <Future<void>>[];
+        for (var idx = i; idx < end; idx++) {
+          final node = sub.nodes[idx];
+          batch.add(() async {
+            _nodeLatency.beginTest(node.tag);
+            try {
+              final ms = await _measureSubscriptionNode(sub, node);
+              measuredByIndex[idx] = ms;
+              if (ms != null) {
+                _nodeLatency.setDelay(node.tag, ms, notify: false);
+              } else {
+                _nodeLatency.clearDelay(node.tag, notify: false);
+              }
+            } finally {
+              _nodeLatency.endTest(node.tag);
+            }
+          }());
+        }
+        await Future.wait(batch);
+      }
+
+      final currentIdx = _subscriptions.indexWhere(
+        (s) => s.id == subscriptionId,
+      );
+      if (currentIdx >= 0) {
+        final currentSub = _subscriptions[currentIdx];
+        final updatedNodes = <ProxyNode>[];
+        for (var i = 0; i < currentSub.nodes.length; i++) {
+          final node = currentSub.nodes[i];
+          if (measuredByIndex.containsKey(i)) {
+            final ms = measuredByIndex[i];
+            updatedNodes.add(
+              node.copyWith(latencyMs: ms, clearLatency: ms == null),
+            );
+          } else {
+            updatedNodes.add(node);
+          }
+        }
+        _subscriptions = [
+          for (var i = 0; i < _subscriptions.length; i++)
+            if (i == currentIdx)
+              currentSub.copyWith(nodes: updatedNodes)
+            else
+              _subscriptions[i],
+        ];
+        await _persistSubscriptions();
+        notifyListeners();
+      }
+    } finally {
+      _nodeLatency.endSubscriptionTest(subscriptionId);
+    }
+  }
+
   Future<int?> _tcpPingFallback(
     String host,
     int port, {
@@ -2738,7 +3046,9 @@ class AppController extends ChangeNotifier {
     final logLevelChanged = previousLogLevel != nextLogLevel;
     final normalized = updated.copyWith(logLevel: nextLogLevel);
 
-    _preferences = AppPreferences.fromLegacyAppSettings(normalized);
+    _preferences = AppPreferences.fromLegacyAppSettings(
+      normalized,
+    ).copyWith(strategyGroupIcons: _preferences.strategyGroupIcons);
     _runtimeSettings = DeviceRuntimeSettings.fromLegacyAppSettings(normalized);
     _coreLogs.setMinLevel(nextLogLevel);
 
@@ -2761,6 +3071,7 @@ class AppController extends ChangeNotifier {
                   interval: g.interval,
                   tolerance: g.tolerance,
                   enabled: g.enabled,
+                  icon: g.icon,
                 )
               : ManagedStrategyGroup.fromLegacyStrategyGroup(g),
       ];
@@ -3049,6 +3360,69 @@ class AppController extends ChangeNotifier {
     await saveKernelConfig(next, activate: false, reloadCore: reloadCore);
   }
 
+  String _allocateRawConfigId() {
+    var id = 'raw-${DateTime.now().millisecondsSinceEpoch}';
+    var suffix = 1;
+    while (_kernelConfigs.any((c) => c.id == id)) {
+      id = 'raw-${DateTime.now().millisecondsSinceEpoch}-$suffix';
+      suffix++;
+    }
+    return id;
+  }
+
+  /// 保存配置生成器产出的配置：
+  /// - 默认 (`saveAsNew == false`) 原地更新固定槽位 [generatorSlotConfigId]，只占一个内核配置；
+  /// - 仅当用户手动勾选「另存为新配置」(`saveAsNew == true`) 才创建独立的新内核配置。
+  Future<KernelConfig> upsertGeneratedKernelConfig({
+    required String name,
+    required String rawJson,
+    bool activate = true,
+    bool saveAsNew = false,
+    bool takeoverLocalInbounds = true,
+  }) async {
+    ConfigDocument.parse(rawJson);
+    KernelConfig? existingSlot;
+    if (!saveAsNew) {
+      for (final item in _kernelConfigs) {
+        if (item.id == generatorSlotConfigId) {
+          existingSlot = item;
+          break;
+        }
+      }
+    }
+    final resolvedId = saveAsNew
+        ? _allocateRawConfigId()
+        : generatorSlotConfigId;
+    final trimmedName = name.trim();
+    final config = KernelConfig(
+      id: resolvedId,
+      name: trimmedName.isEmpty
+          ? (existingSlot?.name.isNotEmpty == true
+                ? existingSlot!.name
+                : '生成器配置')
+          : trimmedName,
+      description: saveAsNew
+          ? '由配置生成器另存的内核配置'
+          : '由配置生成器维护的内核配置（默认原地更新）',
+      isBuiltIn: false,
+      mode: KernelConfigMode.rawPassthrough,
+      scenario: KernelConfigScenario.custom,
+      updatedAt: DateTime.now(),
+      raw: RawKernelSpec(
+        rawJson: rawJson,
+        sourceUrl: '',
+        takeoverLocalInbounds: takeoverLocalInbounds,
+      ),
+      selectedOutboundsByGroup:
+          existingSlot?.selectedOutboundsByGroup ?? const {},
+    );
+    return saveKernelConfig(
+      config,
+      activate: activate,
+      reloadCore: activate,
+    );
+  }
+
   Future<KernelConfig> importRawKernelConfig({
     required String name,
     required String rawJson,
@@ -3058,7 +3432,7 @@ class AppController extends ChangeNotifier {
   }) async {
     ConfigDocument.parse(rawJson);
     final config = KernelConfig(
-      id: 'raw-${DateTime.now().millisecondsSinceEpoch}',
+      id: _allocateRawConfigId(),
       name: name.trim().isEmpty ? '原生 sing-box 配置' : name.trim(),
       description: sourceUrl.trim().isNotEmpty
           ? '来自远程完整 JSON 的原生直通配置'

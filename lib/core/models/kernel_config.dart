@@ -149,6 +149,7 @@ class ManagedStrategyGroup {
     this.interval = '3m',
     this.tolerance = 50,
     this.enabled = true,
+    this.icon = '',
   });
 
   final String id;
@@ -165,6 +166,7 @@ class ManagedStrategyGroup {
   final String interval;
   final int tolerance;
   final bool enabled;
+  final String icon;
 
   ManagedStrategyGroup copyWith({
     String? id,
@@ -181,6 +183,7 @@ class ManagedStrategyGroup {
     String? interval,
     int? tolerance,
     bool? enabled,
+    String? icon,
   }) {
     return ManagedStrategyGroup(
       id: id ?? this.id,
@@ -198,6 +201,7 @@ class ManagedStrategyGroup {
       interval: interval ?? this.interval,
       tolerance: tolerance ?? this.tolerance,
       enabled: enabled ?? this.enabled,
+      icon: icon ?? this.icon,
     );
   }
 
@@ -216,6 +220,7 @@ class ManagedStrategyGroup {
     'interval': interval,
     'tolerance': tolerance,
     'enabled': enabled,
+    if (icon.isNotEmpty) 'icon': icon,
   };
 
   factory ManagedStrategyGroup.fromJson(Map<String, dynamic> json) {
@@ -242,6 +247,7 @@ class ManagedStrategyGroup {
           : '3m',
       tolerance: (json['tolerance'] as num?)?.toInt() ?? 50,
       enabled: (json['enabled'] as bool?) ?? true,
+      icon: (json['icon'] as String?)?.trim() ?? '',
     );
   }
 
@@ -260,6 +266,7 @@ class ManagedStrategyGroup {
       interval: legacy.interval,
       tolerance: legacy.tolerance,
       enabled: legacy.enabled,
+      icon: legacy.icon,
     );
   }
 

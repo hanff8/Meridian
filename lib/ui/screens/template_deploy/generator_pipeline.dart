@@ -36,6 +36,10 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
         routeOrder == PipelineDomainOrder.chinaFirst) {
       return '自上而下首条命中 · 白名单排序：国内域名优先直连 → 国际 / 应用分流代理 → 兜底代理';
     }
+    if (dnsOrder == PipelineDomainOrder.chinaOnly &&
+        routeOrder == PipelineDomainOrder.chinaFirst) {
+      return '自上而下首条命中 · 白名单排序：DNS 仅匹配国内直连并由远程/FakeIP 兜底，路由优先放行国内再匹配应用代理';
+    }
     if (dnsOrder == PipelineDomainOrder.intlFirst &&
         routeOrder == PipelineDomainOrder.intlFirst) {
       return '自上而下首条命中 · 黑名单排序：国际 / 应用优先代理 → 国内域名直连 → 兜底直连';

@@ -37,6 +37,7 @@ class CustomStrategyGroup {
     this.interval = '3m',
     this.tolerance = 50,
     this.enabled = true,
+    this.icon = '',
   });
 
   /// 稳定标识，用于编辑 / 删除；为空表示尚未落盘的新组。
@@ -61,6 +62,7 @@ class CustomStrategyGroup {
   final String interval;
   final int tolerance;
   final bool enabled;
+  final String icon;
 
   CustomStrategyGroup copyWith({
     String? id,
@@ -74,6 +76,7 @@ class CustomStrategyGroup {
     String? interval,
     int? tolerance,
     bool? enabled,
+    String? icon,
   }) {
     return CustomStrategyGroup(
       id: id ?? this.id,
@@ -88,6 +91,7 @@ class CustomStrategyGroup {
       interval: interval ?? this.interval,
       tolerance: tolerance ?? this.tolerance,
       enabled: enabled ?? this.enabled,
+      icon: icon ?? this.icon,
     );
   }
 
@@ -103,6 +107,7 @@ class CustomStrategyGroup {
         'interval': interval,
         'tolerance': tolerance,
         'enabled': enabled,
+        if (icon.isNotEmpty) 'icon': icon,
       };
 
   factory CustomStrategyGroup.fromJson(Map<String, dynamic> json) {
@@ -121,6 +126,7 @@ class CustomStrategyGroup {
           : '3m',
       tolerance: (json['tolerance'] as num?)?.toInt() ?? 50,
       enabled: (json['enabled'] as bool?) ?? true,
+      icon: (json['icon'] as String?)?.trim() ?? '',
     );
   }
 

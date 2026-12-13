@@ -85,7 +85,7 @@ class _NodeSourceCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     recipe.usesAllProfiles
-                        ? '全部 ${profiles.length} 个配置'
+                        ? '全部 ${profiles.length} 个订阅'
                         : current?.name ?? '请先导入订阅',
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: mc.inkPrimary, fontSize: 13),

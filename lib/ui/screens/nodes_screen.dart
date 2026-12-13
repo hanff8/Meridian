@@ -8,6 +8,7 @@ import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
 import '../widgets/strategy_group_editor_dialog.dart';
+import '../widgets/strategy_group_icons.dart';
 
 enum _NodeSortMode {
   original('默认顺序'),
@@ -256,118 +257,122 @@ class _NodesScreenState extends State<NodesScreen> {
 
     _ensureDefaultExpansion(groups);
 
-    // 延迟表随测速高频变化；只让本页跟随延迟 Notifier，组与配置文件仍由
-    // 外层页面监听 AppController。
-    return ListenableBuilder(
-      listenable: ctrl.nodeLatency,
-      builder: (context, _) {
-        final mc = context.mc;
-        final query = _searchQuery.trim().toLowerCase();
-        final groupNames = groups.map((g) => g.name).toSet();
+    // 仅在「延迟升序」或「隐藏超时」启用时才在整页层监听延迟表，
+    // 平时由单个延迟徽章与测速按钮局部监听，避免测速与展开/收起触发整页重排。
+    final needsPageLatencyRebuild =
+        _sortMode == _NodeSortMode.latency || _hideUnavailable;
+    if (needsPageLatencyRebuild) {
+      return ListenableBuilder(
+        listenable: ctrl.nodeLatency,
+        builder: (context, _) => _buildPageBody(context, ctrl, groups),
+      );
+    }
+    return _buildPageBody(context, ctrl, groups);
+  }
 
-        // 搜索时只保留有命中的组，并让它们全部展开；排序只作用于展开区成员。
-        final visibleGroups = <({ProxyGroup group, List<String> members})>[];
-        for (final group in groups) {
-          final members = group.all.where((tag) {
-            if (!_matchesQuery(ctrl.findNodeByTag(tag), tag, query)) {
-              return false;
-            }
-            if (_hideUnavailable && _isUnavailable(tag)) return false;
-            return true;
-          }).toList();
-          if ((query.isNotEmpty || _hideUnavailable) && members.isEmpty) {
-            continue;
-          }
-          _sortMembers(members, ctrl);
-          visibleGroups.add((group: group, members: members));
+  Widget _buildPageBody(
+    BuildContext context,
+    AppController ctrl,
+    List<ProxyGroup> groups,
+  ) {
+    final mc = context.mc;
+    final query = _searchQuery.trim().toLowerCase();
+    final groupNames = groups.map((g) => g.name).toSet();
+    final nodeByTag = <String, ProxyNode>{
+      for (final node in ctrl.activeNodes) node.tag: node,
+    };
+    final customGroupByTag = <String, CustomStrategyGroup>{
+      for (final g in ctrl.settings.customStrategyGroups) g.tag.trim(): g,
+    };
+
+    // 搜索时只保留有命中的组，并让它们全部展开；排序只作用于展开区成员。
+    final visibleGroups = <({ProxyGroup group, List<String> members})>[];
+    for (final group in groups) {
+      final members = group.all.where((tag) {
+        if (!_matchesQuery(nodeByTag[tag], tag, query)) {
+          return false;
         }
+        if (_hideUnavailable && _isUnavailable(tag)) return false;
+        return true;
+      }).toList();
+      if ((query.isNotEmpty || _hideUnavailable) && members.isEmpty) {
+        continue;
+      }
+      _sortMembers(members, ctrl);
+      visibleGroups.add((group: group, members: members));
+    }
 
-        return Padding(
-          padding: MeridianTheme.pagePadding(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              MeridianPageHeader(
-                title: '策略组',
-                badge: MeridianPill(
-                  text: query.isEmpty
-                      ? '${groups.length} 个策略组'
-                      : '${visibleGroups.length}/${groups.length} 组命中',
+    return Padding(
+      padding: MeridianTheme.pagePadding(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MeridianPageHeader(
+            title: '策略组',
+            badge: MeridianPill(
+              text: query.isEmpty
+                  ? '${groups.length} 个策略组'
+                  : '${visibleGroups.length}/${groups.length} 组命中',
+            ),
+            actions: [
+              FilledButton.icon(
+                key: const ValueKey('add-strategy-group'),
+                onPressed: _openCreateGroup,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text(
+                  '新增策略组',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
-                actions: [
-                  FilledButton.icon(
-                    key: const ValueKey('add-strategy-group'),
-                    onPressed: _openCreateGroup,
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text(
-                      '新增策略组',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              _buildToolbar(mc, groups, query, groupNames),
-              const SizedBox(height: 18),
-              Expanded(
-                child: visibleGroups.isEmpty
-                    ? const MeridianEmptyState(
-                        icon: Icons.search_off_rounded,
-                        title: '没有匹配的节点',
-                        subtitle: '尝试清空搜索关键词，节点名称、协议与域名都会参与匹配',
-                      )
-                    : SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final entry in visibleGroups) ...[
-                              _GroupCard(
-                                key: ValueKey('group-card-${entry.group.name}'),
-                                controller: ctrl,
-                                group: entry.group,
-                                members: entry.members,
-                                groupNames: groupNames,
-                                customGroup: ctrl.findCustomStrategyGroupByTag(
-                                  entry.group.name,
-                                ),
-                                onEdit: () {
-                                  final group = ctrl
-                                      .findCustomStrategyGroupByTag(
-                                        entry.group.name,
-                                      );
-                                  if (group != null) _openEditGroup(group);
-                                },
-                                onDelete: () {
-                                  final group = ctrl
-                                      .findCustomStrategyGroupByTag(
-                                        entry.group.name,
-                                      );
-                                  if (group != null) {
-                                    _confirmDeleteGroup(group);
-                                  }
-                                },
-                                expanded:
-                                    query.isNotEmpty ||
-                                    _expandedGroups.contains(entry.group.name),
-                                onToggle: () => _toggleGroup(entry.group.name),
-                              ),
-                              const SizedBox(height: 14),
-                            ],
-                          ],
-                        ),
-                      ),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
               ),
             ],
           ),
-        );
-      },
+          const SizedBox(height: 18),
+          _buildToolbar(mc, groups, query, groupNames, nodeByTag),
+          const SizedBox(height: 18),
+          Expanded(
+            child: visibleGroups.isEmpty
+                ? const MeridianEmptyState(
+                    icon: Icons.search_off_rounded,
+                    title: '没有匹配的节点',
+                    subtitle: '尝试清空搜索关键词，节点名称、协议与域名都会参与匹配',
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    itemCount: visibleGroups.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 14),
+                    itemBuilder: (context, index) {
+                      final entry = visibleGroups[index];
+                      final custom = customGroupByTag[entry.group.name];
+                      return RepaintBoundary(
+                        child: _GroupCard(
+                          key: ValueKey('group-card-${entry.group.name}'),
+                          controller: ctrl,
+                          group: entry.group,
+                          members: entry.members,
+                          groupNames: groupNames,
+                          nodeByTag: nodeByTag,
+                          customGroup: custom,
+                          onEdit: custom == null
+                              ? null
+                              : () => _openEditGroup(custom),
+                          onDelete: custom == null
+                              ? null
+                              : () => _confirmDeleteGroup(custom),
+                          expanded:
+                              query.isNotEmpty ||
+                              _expandedGroups.contains(entry.group.name),
+                          onToggle: () => _toggleGroup(entry.group.name),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -376,11 +381,11 @@ class _NodesScreenState extends State<NodesScreen> {
     List<ProxyGroup> groups,
     String query,
     Set<String> groupNames,
+    Map<String, ProxyNode> nodeByTag,
   ) {
     final ctrl = widget.controller;
-    final busy = ctrl.isBatchTesting;
     final expandedTags = _collectExpandedTags(groups, groupNames);
-    final searchTags = _collectSearchTags(groups, groupNames, query);
+    final searchTags = _collectSearchTags(groups, groupNames, query, nodeByTag);
 
     return Wrap(
       spacing: 10,
@@ -421,42 +426,50 @@ class _NodesScreenState extends State<NodesScreen> {
           ),
         ),
         // 测速拆分 + 隐藏超时节点：与搜索 / 排序同处一条工具带。
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _LatencyTestButton(
-              key: const ValueKey('latency-test-all'),
-              icon: Icons.speed_rounded,
-              label: '全部测速',
-              tooltip: '测试订阅内全部真实节点',
-              busy: busy,
-              showProgress: true,
-              onTap: () => ctrl.testAllNodesDelay(),
-            ),
-            _LatencyTestButton(
-              key: const ValueKey('latency-test-expanded'),
-              icon: Icons.unfold_more_rounded,
-              label: '展开组测速',
-              tooltip: expandedTags.isEmpty ? '当前没有展开的策略组' : '仅测当前展开策略组内的节点',
-              busy: busy,
-              onTap: expandedTags.isEmpty
-                  ? null
-                  : () => ctrl.testAllNodesDelay(expandedTags),
-            ),
-            _LatencyTestButton(
-              key: const ValueKey('latency-test-search'),
-              icon: Icons.manage_search_rounded,
-              label: '搜索结果测速',
-              tooltip: searchTags.isEmpty ? '先输入搜索关键词' : '仅测当前搜索命中的节点',
-              busy: busy,
-              onTap: searchTags.isEmpty
-                  ? null
-                  : () => ctrl.testAllNodesDelay(searchTags),
-            ),
-            _buildHideUnavailableToggle(mc),
-          ],
+        ListenableBuilder(
+          listenable: ctrl.nodeLatency,
+          builder: (context, _) {
+            final busy = ctrl.isBatchTesting;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _LatencyTestButton(
+                  key: const ValueKey('latency-test-all'),
+                  icon: Icons.speed_rounded,
+                  label: '全部测速',
+                  tooltip: '测试订阅内全部真实节点',
+                  busy: busy,
+                  showProgress: true,
+                  onTap: () => ctrl.testAllNodesDelay(),
+                ),
+                _LatencyTestButton(
+                  key: const ValueKey('latency-test-expanded'),
+                  icon: Icons.unfold_more_rounded,
+                  label: '展开组测速',
+                  tooltip: expandedTags.isEmpty
+                      ? '当前没有展开的策略组'
+                      : '仅测当前展开策略组内的节点',
+                  busy: busy,
+                  onTap: expandedTags.isEmpty
+                      ? null
+                      : () => ctrl.testAllNodesDelay(expandedTags),
+                ),
+                _LatencyTestButton(
+                  key: const ValueKey('latency-test-search'),
+                  icon: Icons.manage_search_rounded,
+                  label: '搜索结果测速',
+                  tooltip: searchTags.isEmpty ? '先输入搜索关键词' : '仅测当前搜索命中的节点',
+                  busy: busy,
+                  onTap: searchTags.isEmpty
+                      ? null
+                      : () => ctrl.testAllNodesDelay(searchTags),
+                ),
+                _buildHideUnavailableToggle(mc),
+              ],
+            );
+          },
         ),
         MouseRegion(
           cursor: SystemMouseCursors.click,
@@ -584,13 +597,14 @@ class _NodesScreenState extends State<NodesScreen> {
     List<ProxyGroup> groups,
     Set<String> groupNames,
     String query,
+    Map<String, ProxyNode> nodeByTag,
   ) {
     if (query.isEmpty) return const <String>[];
     final tags = <String>{};
     for (final group in groups) {
       for (final tag in group.all) {
         if (tag == 'direct' || groupNames.contains(tag)) continue;
-        if (_matchesQuery(widget.controller.findNodeByTag(tag), tag, query)) {
+        if (_matchesQuery(nodeByTag[tag], tag, query)) {
           tags.add(tag);
         }
       }
@@ -802,14 +816,15 @@ class _NodeBadgeStrip extends StatelessWidget {
   }
 }
 
-/// 单个策略组卡片：头部可展开/收起，展开区列出成员小块。
-class _GroupCard extends StatefulWidget {
+/// 单个策略组卡片：头部可展开/收起、点击图标可自定义图标、头部支持单组测速。
+class _GroupCard extends StatelessWidget {
   const _GroupCard({
     super.key,
     required this.controller,
     required this.group,
     required this.members,
     required this.groupNames,
+    required this.nodeByTag,
     required this.expanded,
     required this.onToggle,
     this.customGroup,
@@ -821,6 +836,7 @@ class _GroupCard extends StatefulWidget {
   final ProxyGroup group;
   final List<String> members;
   final Set<String> groupNames;
+  final Map<String, ProxyNode> nodeByTag;
   final bool expanded;
   final VoidCallback onToggle;
 
@@ -831,89 +847,101 @@ class _GroupCard extends StatefulWidget {
   final VoidCallback? onDelete;
 
   @override
-  State<_GroupCard> createState() => _GroupCardState();
-}
-
-class _GroupCardState extends State<_GroupCard> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final group = widget.group;
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        decoration: BoxDecoration(
-          color: mc.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: _hovered ? mc.borderStrong : mc.border),
-          boxShadow: MeridianTheme.cardShadowFor(mc),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(mc, group),
-            if (widget.expanded) ...[
-              Divider(height: 1, thickness: 1, color: mc.borderSubtle),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildMembers(mc),
-                    const SizedBox(height: 10),
-                    _buildFooter(mc),
-                  ],
-                ),
+    return Container(
+      decoration: BoxDecoration(
+        color: mc.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: mc.border),
+        boxShadow: MeridianTheme.cardShadowFor(mc),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(context, mc, group),
+          if (expanded) ...[
+            Divider(height: 1, thickness: 1, color: mc.borderSubtle),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildMembers(mc),
+                  const SizedBox(height: 10),
+                  _buildFooter(mc),
+                ],
               ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildHeader(MeridianColors mc, ProxyGroup group) {
+  Future<void> _pickIcon(BuildContext context) async {
+    final picked = await showStrategyGroupIconPickerDialog(
+      context,
+      groupName: group.name,
+      currentKey: controller.strategyGroupIconKey(group.name),
+    );
+    if (picked != null) {
+      await controller.setStrategyGroupIcon(group.name, picked);
+    }
+  }
+
+  Widget _buildHeader(
+    BuildContext context,
+    MeridianColors mc,
+    ProxyGroup group,
+  ) {
     final isSelector = group.isSelectable;
-    final custom = widget.customGroup;
+    final custom = customGroup;
+    final iconData = resolveStrategyGroupIcon(
+      groupName: group.name,
+      isSelectable: isSelector,
+      customIconKey: controller.strategyGroupIconKey(group.name),
+    );
 
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
         key: ValueKey('group-header-${group.name}'),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-        onTap: widget.onToggle,
+        borderRadius: BorderRadius.vertical(
+          top: const Radius.circular(16),
+          bottom: expanded ? Radius.zero : const Radius.circular(16),
+        ),
+        onTap: onToggle,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              // 360×800 下卡片只有 ~316px，两个操作图标 + 类型胶囊会把
+              // 360×800 下卡片只有 ~316px，操作图标 + 类型胶囊会把
               // 名称与当前出口压到溢出。窄卡片收起类型胶囊，把编辑 / 删除
-              // 收进菜单，保证「自定义」徽章与当前出口始终可见。
-              final compact = constraints.maxWidth < 320;
+              // 收进菜单，保证「自定义」徽章、测速按钮与当前出口始终可见。
+              final compact = constraints.maxWidth < 340;
               return Row(
                 children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: mc.accentSoft,
+                  Tooltip(
+                    message: '点击设置策略组图标',
+                    child: InkWell(
+                      key: ValueKey('group-icon-${group.name}'),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: mc.accent.withValues(alpha: 0.22),
+                      onTap: () => _pickIcon(context),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: mc.accentSoft,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: mc.accent.withValues(alpha: 0.22),
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(iconData, size: 19, color: mc.accent),
                       ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      isSelector
-                          ? Icons.alt_route_rounded
-                          : Icons.speed_rounded,
-                      size: 19,
-                      color: mc.accent,
                     ),
                   ),
                   const SizedBox(width: 11),
@@ -968,17 +996,15 @@ class _GroupCardState extends State<_GroupCard> {
                             ),
                             const SizedBox(width: 6),
                             ListenableBuilder(
-                              listenable: widget.controller.nodeLatency,
+                              listenable: controller.nodeLatency,
                               builder: (context, _) {
-                                final delay = widget.controller.latencyForTag(
+                                final delay = controller.latencyForTag(
                                   group.now,
                                 );
                                 return _GroupLatencyBadge(
                                   key: ValueKey('group-latency-${group.name}'),
                                   delay: delay,
-                                  testing: widget.controller.isTestingTag(
-                                    group.now,
-                                  ),
+                                  testing: controller.isTestingTag(group.now),
                                 );
                               },
                             ),
@@ -987,6 +1013,35 @@ class _GroupCardState extends State<_GroupCard> {
                       ],
                     ),
                   ),
+                  ListenableBuilder(
+                    listenable: controller.nodeLatency,
+                    builder: (context, _) {
+                      final testing = controller.isTestingGroup(group.name);
+                      if (testing) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: SizedBox(
+                            key: ValueKey('test-group-${group.name}'),
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.8,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                mc.accent,
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+                      return _CardActionIcon(
+                        key: ValueKey('test-group-${group.name}'),
+                        icon: Icons.speed_rounded,
+                        tooltip: '测试本组延迟',
+                        color: mc.accent,
+                        onTap: () => controller.testGroupDelay(group),
+                      );
+                    },
+                  ),
                   if (custom != null && compact)
                     PopupMenuButton<String>(
                       key: ValueKey('custom-group-menu-${group.name}'),
@@ -994,8 +1049,8 @@ class _GroupCardState extends State<_GroupCard> {
                       padding: EdgeInsets.zero,
                       iconSize: 18,
                       onSelected: (value) {
-                        if (value == 'edit') widget.onEdit?.call();
-                        if (value == 'delete') widget.onDelete?.call();
+                        if (value == 'edit') onEdit?.call();
+                        if (value == 'delete') onDelete?.call();
                       },
                       itemBuilder: (context) => [
                         PopupMenuItem(
@@ -1016,7 +1071,7 @@ class _GroupCardState extends State<_GroupCard> {
                       icon: Icons.edit_outlined,
                       tooltip: '编辑策略组',
                       color: mc.inkSecondary,
-                      onTap: widget.onEdit,
+                      onTap: onEdit,
                     ),
                     const SizedBox(width: 2),
                     _CardActionIcon(
@@ -1024,7 +1079,7 @@ class _GroupCardState extends State<_GroupCard> {
                       icon: Icons.delete_outline_rounded,
                       tooltip: '删除策略组',
                       color: mc.danger,
-                      onTap: widget.onDelete,
+                      onTap: onDelete,
                     ),
                   ],
                   SizedBox(width: compact ? 2 : 8),
@@ -1049,14 +1104,12 @@ class _GroupCardState extends State<_GroupCard> {
                       ),
                     ),
                   const SizedBox(width: 4),
-                  AnimatedRotation(
-                    turns: widget.expanded ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 160),
-                    child: Icon(
-                      Icons.expand_more_rounded,
-                      size: 20,
-                      color: mc.inkMuted,
-                    ),
+                  Icon(
+                    expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    size: 20,
+                    color: mc.inkMuted,
                   ),
                 ],
               );
@@ -1082,16 +1135,16 @@ class _GroupCardState extends State<_GroupCard> {
           spacing: gap,
           runSpacing: gap,
           children: [
-            for (final tag in widget.members)
+            for (final tag in members)
               SizedBox(
                 width: tileWidth,
                 child: _MemberTile(
-                  key: ValueKey('member-${widget.group.name}-$tag'),
-                  controller: widget.controller,
-                  group: widget.group,
+                  key: ValueKey('member-${group.name}-$tag'),
+                  controller: controller,
+                  group: group,
                   tag: tag,
-                  node: widget.controller.findNodeByTag(tag),
-                  isGroupTag: widget.groupNames.contains(tag),
+                  node: nodeByTag[tag],
+                  isGroupTag: groupNames.contains(tag),
                 ),
               ),
           ],
@@ -1101,73 +1154,81 @@ class _GroupCardState extends State<_GroupCard> {
   }
 
   Widget _buildFooter(MeridianColors mc) {
-    final ctrl = widget.controller;
-    final testing = ctrl.isBatchTesting;
-    // 组名与 direct 不是可测速的真实 outbound，传进去会被内核跳过。
-    final targets = widget.group.all
-        .where((t) => t != 'auto' && t != 'direct')
-        .toList();
+    final targets = controller.resolveTestableTagsForGroup(group);
 
     return Row(
       children: [
         Text(
-          '共 ${widget.group.all.length} 个成员',
+          '共 ${group.all.length} 个成员',
           style: MeridianTheme.tabular(size: 12, color: mc.inkMuted),
         ),
         const Spacer(),
-        Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(7),
-            onTap: testing || targets.isEmpty
-                ? null
-                : () => ctrl.testAllNodesDelay(targets),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: mc.surfaceRecessed,
+        ListenableBuilder(
+          listenable: controller.nodeLatency,
+          builder: (context, _) {
+            final testing =
+                controller.isTestingGroup(group.name) ||
+                controller.isBatchTesting;
+            return Material(
+              type: MaterialType.transparency,
+              child: InkWell(
                 borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: mc.borderSubtle),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (testing)
-                    SizedBox(
-                      width: 11,
-                      height: 11,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 1.6,
-                        valueColor: AlwaysStoppedAnimation<Color>(mc.accent),
-                      ),
-                    )
-                  else
-                    Icon(
-                      Icons.network_check_rounded,
-                      size: 13,
-                      color: mc.inkSecondary,
-                    ),
-                  const SizedBox(width: 5),
-                  Text(
-                    testing ? '测速中...' : '测速本组',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: mc.inkSecondary,
-                    ),
+                onTap: testing || targets.isEmpty
+                    ? null
+                    : () => controller.testGroupDelay(group),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
                   ),
-                ],
+                  decoration: BoxDecoration(
+                    color: mc.surfaceRecessed,
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(color: mc.borderSubtle),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (testing)
+                        SizedBox(
+                          width: 11,
+                          height: 11,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.6,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              mc.accent,
+                            ),
+                          ),
+                        )
+                      else
+                        Icon(
+                          Icons.network_check_rounded,
+                          size: 13,
+                          color: mc.inkSecondary,
+                        ),
+                      const SizedBox(width: 5),
+                      Text(
+                        testing ? '测速中...' : '测速本组',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: mc.inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ],
     );
   }
 }
 
-/// 展开区里的成员小块：tag、次要信息与可点击的延迟胶囊。
-class _MemberTile extends StatefulWidget {
+/// 展开区里的成员小块：tag、次要信息与局部监听的延迟胶囊（无整块重绘开销）。
+class _MemberTile extends StatelessWidget {
   const _MemberTile({
     super.key,
     required this.controller,
@@ -1183,133 +1244,110 @@ class _MemberTile extends StatefulWidget {
   final ProxyNode? node;
   final bool isGroupTag;
 
-  @override
-  State<_MemberTile> createState() => _MemberTileState();
-}
-
-class _MemberTileState extends State<_MemberTile> {
-  bool _hovered = false;
-  bool _badgeHovered = false;
-
   String _subtitle({required bool hasBadges}) {
-    final tag = widget.tag;
     if (tag == 'direct') return '直连';
-    if (widget.isGroupTag) return '策略组';
-    final node = widget.node;
-    if (node == null) return '出站';
-    final protocol = node.displayProtocol;
-    if (node.server.isEmpty) return protocol;
+    if (isGroupTag) return '策略组';
+    final current = node;
+    if (current == null) return '出站';
+    final protocol = current.displayProtocol;
+    if (current.server.isEmpty) return protocol;
     // 下方已有协议/传输徽章时直接展示服务器地址，避免重复打印协议名。
-    return hasBadges ? node.server : '$protocol · ${node.server}';
+    return hasBadges ? current.server : '$protocol · ${current.server}';
   }
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final ctrl = widget.controller;
-    final tag = widget.tag;
-    final selected = widget.group.now == tag;
+    final selected = group.now == tag;
     // 只有 Selector 组允许切换成员；URLTest 的成员只读，但可单独测速。
-    final selectable = widget.group.isSelectable;
-    final delay = ctrl.latencyForTag(tag);
-    final testing = ctrl.isTestingTag(tag);
-    final node = widget.node;
-    final badges = (node != null && !widget.isGroupTag)
-        ? NodeBadgeExtractor.extract(node)
+    final selectable = group.isSelectable;
+    final current = node;
+    final badges = (current != null && !isGroupTag)
+        ? NodeBadgeExtractor.extract(current)
         : const <NodeBadge>[];
 
-    return MouseRegion(
-      cursor: selectable ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Semantics(
-        selected: selected,
-        button: selectable,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: selectable
-                ? () => ctrl.selectOutbound(
-                    groupName: widget.group.name,
-                    outboundTag: tag,
-                  )
-                : null,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              constraints: const BoxConstraints(minHeight: 94),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: selected
-                    ? Color.alphaBlend(
-                        mc.accent.withValues(alpha: 0.08),
-                        mc.surface,
-                      )
-                    : (_hovered && selectable ? mc.surfaceHover : mc.surface),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: selected
-                      ? mc.accent
-                      : (_hovered && selectable ? mc.borderStrong : mc.border),
-                  width: selected ? 1.15 : 1.0,
-                ),
-              ),
-              child: Row(
-                children: [
-                  if (selectable) ...[
-                    Icon(
-                      selected
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      size: 18,
-                      color: selected ? mc.accent : mc.borderStrong,
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          tag,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w600,
-                            color: mc.inkPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _subtitle(hasBadges: badges.isNotEmpty),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: MeridianTheme.tabular(
-                            size: 11.5,
-                            color: mc.inkMuted,
-                          ),
-                        ),
-                        if (badges.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          _NodeBadgeStrip(badges: badges),
-                        ],
-                      ],
-                    ),
+    return Semantics(
+      selected: selected,
+      button: selectable,
+      child: Material(
+        color: selected
+            ? Color.alphaBlend(mc.accent.withValues(alpha: 0.08), mc.surface)
+            : mc.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: selected ? mc.accent : mc.border,
+            width: selected ? 1.15 : 1.0,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          hoverColor: selectable ? mc.surfaceHover : Colors.transparent,
+          onTap: selectable
+              ? () => controller.selectOutbound(
+                  groupName: group.name,
+                  outboundTag: tag,
+                )
+              : null,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 94),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                if (selectable) ...[
+                  Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 18,
+                    color: selected ? mc.accent : mc.borderStrong,
                   ),
-                  const SizedBox(width: 6),
-                  MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    onEnter: (_) => setState(() => _badgeHovered = true),
-                    onExit: (_) => setState(() => _badgeHovered = false),
-                    child: InkWell(
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        tag,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          color: mc.inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _subtitle(hasBadges: badges.isNotEmpty),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: MeridianTheme.tabular(
+                          size: 11.5,
+                          color: mc.inkMuted,
+                        ),
+                      ),
+                      if (badges.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _NodeBadgeStrip(badges: badges),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                ListenableBuilder(
+                  listenable: controller.nodeLatency,
+                  builder: (context, _) {
+                    final delay = controller.latencyForTag(tag);
+                    final testing = controller.isTestingTag(tag);
+                    return InkWell(
                       borderRadius: BorderRadius.circular(8),
-                      onTap: () => ctrl.testNodeDelay(tag),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 140),
+                      onTap: () => controller.testNodeDelay(tag),
+                      child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 9,
                           vertical: 7,
@@ -1318,13 +1356,9 @@ class _MemberTileState extends State<_MemberTile> {
                           color: mc.latencyBg(delay),
                           borderRadius: BorderRadius.circular(7),
                           border: Border.all(
-                            color: _badgeHovered
-                                ? mc.borderStrong
-                                : (delay != null
-                                      ? mc
-                                            .latencyColor(delay)
-                                            .withValues(alpha: 0.3)
-                                      : mc.borderSubtle),
+                            color: delay != null
+                                ? mc.latencyColor(delay).withValues(alpha: 0.3)
+                                : mc.borderSubtle,
                           ),
                         ),
                         child: testing
@@ -1347,10 +1381,10 @@ class _MemberTileState extends State<_MemberTile> {
                                 ),
                               ),
                       ),
-                    ),
-                  ),
-                ],
-              ),
+                    );
+                  },
+                ),
+              ],
             ),
           ),
         ),
