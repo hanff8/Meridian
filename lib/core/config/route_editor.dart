@@ -354,12 +354,14 @@ Map<String, dynamic> updateStrategyGroup(
   existing['type'] = type;
   existing['outbounds'] = List<String>.from(members);
   if (type == 'selector') {
-    existing['default'] =
-        defaultMember ?? (members.isNotEmpty ? members.first : '');
-    existing.putIfAbsent('interrupt_exist_connections', () => false);
+    if (defaultMember != null) {
+      existing['default'] = defaultMember;
+    } else if (existing.containsKey('default') &&
+        !members.contains(existing['default'])) {
+      existing['default'] = members.isNotEmpty ? members.first : '';
+    }
   } else {
     existing.remove('default');
-    existing.remove('interrupt_exist_connections');
   }
   // 同步重命名引用。
   if (oldTag != null && oldTag != tag) {

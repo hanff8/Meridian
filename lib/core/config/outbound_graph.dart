@@ -24,7 +24,10 @@ const Set<String> _builtinTags = {'direct', 'block', 'dns-out'};
 ///   5. 分组引用图存在环（返回从环上某个 tag 出发的完整路径）；
 ///   6. `route.rules[].outbound` 或 `route.final` 指向不存在的 tag。
 ///      没有 `outbound` 的规则（如 `action: sniff`）直接跳过。
-List<String> findOutboundGraphIssues(Map<String, dynamic> config) {
+List<String> findOutboundGraphIssues(
+  Map<String, dynamic> config, {
+  bool enforceTemplate = true,
+}) {
   final issues = <String>[];
 
   final declaredTags = <String>{};
@@ -55,7 +58,12 @@ List<String> findOutboundGraphIssues(Map<String, dynamic> config) {
     }
   }
 
-  final knownTags = {...declaredTags, ..._builtinTags};
+  final knownTags = {
+    ...declaredTags,
+    if (enforceTemplate) ..._builtinTags,
+    for (final endpoint in _asMapList(config['endpoints']))
+      if (endpoint['tag'] is String) endpoint['tag'] as String,
+  };
 
   // (a) 分组成员必须指向已声明的出站。
   for (final entry in groupMembers.entries) {
@@ -66,7 +74,7 @@ List<String> findOutboundGraphIssues(Map<String, dynamic> config) {
     }
   }
 
-  _collectStructureIssues(outbounds, groupMembers, issues);
+  if (enforceTemplate) _collectStructureIssues(outbounds, groupMembers, issues);
 
   // (b) 分组之间不能成环。
   _collectCycles(groupMembers, issues);
@@ -89,11 +97,11 @@ List<String> findOutboundGraphIssues(Map<String, dynamic> config) {
     }
     final finalTag = route['final'];
     if (finalTag is! String || finalTag.isEmpty) {
-      issues.add('route.final 缺失');
+      if (enforceTemplate) issues.add('route.final 缺失');
     } else if (!knownTags.contains(finalTag)) {
       issues.add('route.final 指向不存在的出站 tag：$finalTag');
     }
-  } else {
+  } else if (enforceTemplate) {
     issues.add('route.final 缺失');
   }
 

@@ -37,9 +37,9 @@ object BoxMobileCore {
     }
 
     fun version(): String = try {
-        clazz().getMethod("version").invoke(null) as? String ?: "1.14.6"
+        clazz().getMethod("version").invoke(null) as? String ?: ""
     } catch (_: Throwable) {
-        "1.14.6"
+        ""
     }
 
     fun registerPlatformBridge(bridge: AndroidPlatformBridge?) {

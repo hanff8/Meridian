@@ -4,6 +4,7 @@ import '../models/app_settings.dart';
 import '../models/config_generator_recipe.dart';
 import '../models/profile_entry.dart';
 import '../models/proxy_node.dart';
+import 'config_document.dart';
 import 'config_generator.dart';
 import 'config_policy.dart';
 
@@ -202,11 +203,7 @@ class ConfigSynthesizer {
     Map<String, String> localRuleSetPaths = const <String, String>{},
     bool skipUncachedRemoteRuleSets = false,
   }) {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is! Map) {
-      throw const FormatException('配置文件根节点必须是 JSON 对象');
-    }
-    final root = Map<String, dynamic>.from(decoded);
+    final root = ConfigDocument.parse(rawJson).root;
 
     // Subscriptions imported as raw sing-box JSON can still carry Clash‑Meta
     // style `tls` keys (e.g. `certificate_sha256`) that sing-box v1.14 rejects

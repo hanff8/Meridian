@@ -202,6 +202,8 @@ class StorageService {
   /// 不向上抛异常：一次持久化失败不该让整个界面停在启动白屏
   /// （见 main.dart 的启动兜底与顶部告警条）。
   String? lastWriteError;
+  String? _recipeReadError;
+  String? get recipeReadError => _recipeReadError;
 
   Future<void> _ensureRuntimeDir(String base) async {
     try {
@@ -369,6 +371,7 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
 
   /// 读取配置生成器方案列表；首次使用时写入内置场景预设。
   Future<List<ConfigGeneratorRecipe>> loadGeneratorRecipes() async {
+    _recipeReadError = null;
     final base = await getBaseDir();
     final file = File('$base/generator_recipes.json');
     if (!file.existsSync()) {
@@ -380,23 +383,18 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
       final raw = await file.readAsString();
       final list = jsonDecode(raw) as List<dynamic>;
       final recipes = list
-          .whereType<Map>()
+          .cast<Map>()
           .map(
             (item) => ConfigGeneratorRecipe.fromJson(
               Map<String, dynamic>.from(item),
             ),
           )
           .toList();
-      if (recipes.isEmpty) {
-        final builtIns = ConfigGeneratorCatalog.builtIns;
-        await saveGeneratorRecipes(builtIns);
-        return builtIns;
-      }
+      if (recipes.isEmpty) return ConfigGeneratorCatalog.builtIns;
       return _mergeBuiltInRecipes(recipes);
     } catch (_) {
-      final builtIns = ConfigGeneratorCatalog.builtIns;
-      await saveGeneratorRecipes(builtIns);
-      return builtIns;
+      _recipeReadError = '无法读取 generator_recipes.json，已保留原文件。请修复文件后重新载入，当前仅可临时使用内置方案。';
+      return ConfigGeneratorCatalog.builtIns;
     }
   }
 
@@ -415,7 +413,6 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
     }
 
     if (!changed) return stored;
-    await saveGeneratorRecipes(merged);
     return merged;
   }
 
@@ -423,6 +420,10 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
   Future<void> saveGeneratorRecipes(
     List<ConfigGeneratorRecipe> recipes,
   ) async {
+    if (_recipeReadError != null) {
+      lastWriteError = _recipeReadError;
+      return;
+    }
     final base = await getBaseDir();
     final file = File('$base/generator_recipes.json');
     final tmp = File('$base/generator_recipes.json.tmp');

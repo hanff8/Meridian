@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import '../core/clash_api/clash_api_client.dart';
 import '../core/clash_api/clash_api_secret.dart';
+import '../core/config/config_compatibility.dart';
+import '../core/config/config_document.dart';
 import '../core/config/config_importer.dart';
 import '../core/config/config_policy.dart';
 import '../core/config/config_synthesizer.dart';
@@ -14,6 +16,8 @@ import '../core/config/dynamic_rule_parser.dart';
 import '../core/config/outbound_graph.dart';
 import '../core/config/rule_set_catalog.dart';
 import '../core/config/rule_set_service.dart';
+import '../core/config/strategy_group_editor.dart';
+import '../core/config/strategy_group_resolver.dart';
 import '../core/config/strategy_groups.dart';
 import '../core/engine/ffi_engine.dart';
 import '../core/engine/mobile_engine.dart';
@@ -176,9 +180,11 @@ class AppController extends ChangeNotifier {
   /// 所有 `ConfigSynthesizer.synthesize` 调用都必须走这里而不是 [_settings]，
   /// 否则回退后的端口不会写进 inbound 的 listen_port 与
   /// `external_controller`，内核会仍然去绑被占用的端口。
-  AppSettings get effectiveSettings => _settings.copyWith(
-    mixedPort: _effectiveMixedPort ?? _settings.mixedPort,
-    clashApiPort: _effectiveClashApiPort ?? _settings.clashApiPort,
+  AppSettings get effectiveSettings => _withEffectivePorts(_settings);
+
+  AppSettings _withEffectivePorts(AppSettings settings) => settings.copyWith(
+    mixedPort: _effectiveMixedPort ?? settings.mixedPort,
+    clashApiPort: _effectiveClashApiPort ?? settings.clashApiPort,
   );
 
   /// 实际生效的 Mixed 入站端口。
@@ -356,8 +362,7 @@ class AppController extends ChangeNotifier {
 
     Map<String, dynamic>? config;
     try {
-      final decoded = jsonDecode(profile.rawSingBoxJson!);
-      if (decoded is Map) config = Map<String, dynamic>.from(decoded);
+      config = ConfigDocument.parse(profile.rawSingBoxJson!).root;
     } catch (_) {
       config = null;
     }
@@ -735,13 +740,7 @@ class AppController extends ChangeNotifier {
 
   List<ProxyGroup> _runtimeGroups = const [];
 
-  /// 未连接内核时，从当前生效配置推导出的策略组缓存。
-  ///
-  /// `displayGroups` 会被仪表盘以秒级频率重建，而重新合成配置需要
-  /// 遍历全部节点并序列化 JSON。这里按「影响组的输入」缓存结果，
-  /// 输入变化由各写入口显式调用 [_invalidateConfigGroupsCache] 失效。
-  List<ProxyGroup>? _configGroupsCache;
-  String _configGroupsCacheKey = '';
+  final _groupResolver = StrategyGroupResolver();
 
   // ---------------------------------------------------------------------------
   // 高频状态子 Notifier
@@ -827,10 +826,7 @@ class AppController extends ChangeNotifier {
 
   List<CoreLogEntry> get logs => _coreLogs.logs;
 
-  /// 每条连接上一次采样的累计字节数与采样时刻，用于差分出实时速度。
-  final Map<String, ({int up, int down, DateTime at})> _connSpeedBaseline = {};
   int _localLogSeq = 100000;
-  DateTime _lastTrafficWsTick = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// 开始一次新的代理会话：清零本会话的统计与历史波形。
   ///
@@ -874,69 +870,8 @@ class AppController extends ChangeNotifier {
     _telemetry.setAppMemoryBytes(value);
   }
 
-  static final RegExp _logContextIdPattern = RegExp(r'^\s*\[([^\]\s]+)');
-
-  static const List<String> _dnsLogMarkers = <String>[
-    'dns:',
-    'lookup succeed for ',
-    'exchanged ',
-    'cached ',
-    'optimistic ',
-    'rejected ',
-    'hijack-dns',
-  ];
-
-  /// 从内核日志中提取「新建请求」与「DNS 查询」计数。
-  ///
-  /// 公开给单测直接注入日志行，避免测试必须起真实内核。同一条日志同时
-  /// 喂给 `_pullEngineLogs`（FFI/进程）和 Clash WS `/logs` 时不会重复：
-  /// 行首上下文 id 会进入同一个有界去重集合。
   @visibleForTesting
-  void ingestTelemetryLog(String message) {
-    final text = message.trim();
-    if (text.isEmpty) return;
-    final lower = text.toLowerCase();
-    final contextId = _logContextIdPattern.firstMatch(text)?.group(1);
-
-    // sing-box 入站日志：`inbound/mixed[mixed-in]: inbound connection from ...`
-    // 与 `... connection to ...`。有上下文 id 时按 id 去重；没有 id 时只数
-    // `connection from`（一次连接会同时产生 from / to 两行，全数会翻倍）。
-    final isInboundRequest =
-        lower.contains('inbound/') &&
-        (lower.contains('connection from') || lower.contains('connection to'));
-    if (isInboundRequest) {
-      if (contextId != null && contextId.isNotEmpty) {
-        _telemetry.noteRequest(contextId.trim());
-      } else if (lower.contains('connection from')) {
-        _telemetry.incrementRequest();
-      }
-    }
-
-    var isDnsLog = false;
-    for (final marker in _dnsLogMarkers) {
-      if (lower.contains(marker)) {
-        isDnsLog = true;
-        break;
-      }
-    }
-    if (isDnsLog) {
-      if (contextId != null && contextId.isNotEmpty) {
-        _telemetry.noteDnsContext(contextId);
-      } else {
-        _telemetry.incrementDnsQuery();
-      }
-    }
-
-    // 「DNS 查询」页的数据源：把 dns: / router: 行解析成结构化记录。
-    // 只消费已经到手的文本，不改变日志页的可见内容；Clash API 的 /logs 流
-    // 本身按 settings.logLevel 过滤，FFI 环形日志包含各等级。sing-box
-    // v1.14 的逐条记录与 lookup succeed 都是 info 级，默认级别下也能看到
-    // 域名、类型与解析结果。
-    final dnsEvent = DnsLogParser.parse(text);
-    if (dnsEvent != null) {
-      _telemetry.recordDnsEvent(dnsEvent);
-    }
-  }
+  void ingestTelemetryLog(String message) => _telemetry.ingestLog(message);
 
   /// 经当前主出站节点探测出口 IP。
   ///
@@ -1415,10 +1350,14 @@ class AppController extends ChangeNotifier {
 
   String buildActiveConfigJson() {
     final profile = activeProfile;
-    if (profile == null) return '{}';
+    return profile == null ? '{}' : _synthesizeProfile(profile);
+  }
+
+  // 启动、重载、预览与保存前校验必须使用相同的端口回退和规则集缓存策略。
+  String _synthesizeProfile(ProfileEntry profile, {AppSettings? settings}) {
     return ConfigSynthesizer.synthesize(
       profile: profile,
-      settings: effectiveSettings,
+      settings: _withEffectivePorts(settings ?? _settings),
       localRuleSetPaths: _localRuleSetPaths,
       skipUncachedRemoteRuleSets: true,
     );
@@ -1443,129 +1382,12 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
-  /// 缓存键只包含真正影响策略组的输入，避免每次 getter 调用都 jsonEncode
-  /// 整个 settings。`updatedAt` 覆盖订阅刷新 / 节点增删 / raw JSON 改写；
-  /// 每个策略组的选择都会影响 `now`，必须全部纳入缓存键，否则切换
-  /// `final` / `app-*` / 自定义组后仍会拿到旧缓存。
-  String _configGroupsKeyFor(ProfileEntry profile) {
-    final selectedByGroup = profile.selectedOutboundsByGroup.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    return '${profile.id}|${profile.updatedAt.millisecondsSinceEpoch}'
-        '|${profile.selectedOutboundTag}'
-        '|${jsonEncode([
-          for (final e in selectedByGroup) [e.key, e.value],
-        ])}'
-        '|${jsonEncode([
-          for (final group in _settings.customStrategyGroups) group.toJson(),
-        ])}';
-  }
-
-  void _invalidateConfigGroupsCache() {
-    _configGroupsCache = null;
-    _configGroupsCacheKey = '';
-  }
-
-  /// 合成配置可能因为节点缺少 `outboundConfig` 而被清空（旧数据、测试与
-  /// golden 的 demo profile），此时配置里的组只剩 `proxy:[direct]`，
-  /// 直接展示会让仪表盘误报「已直连」。只要所有组员与当前节点 tag
-  /// 完全没有交集，就视为配置未包含当前节点，交给旧逻辑按节点合成。
-  List<ProxyGroup> _dropConfigGroupsWithoutNodes(
-    List<ProxyGroup> groups,
-    ProfileEntry profile,
-  ) {
-    if (groups.isEmpty || profile.nodes.isEmpty) return groups;
-    final nodeTags = profile.nodes.map((n) => n.tag).toSet();
-    final hasNodeMember = groups.any(
-      (group) => group.all.any(nodeTags.contains),
-    );
-    return hasNodeMember ? groups : const [];
-  }
-
-  /// 从 [ConfigSynthesizer.synthesize] 的当前生效配置推导策略组。
-  ///
-  /// 这一路径覆盖导入的 raw JSON、模板生成的配置和普通精简配置，
-  /// 保证「策略组」页展示的组与核心实际加载的一致。
-  List<ProxyGroup> _groupsFromActiveConfig(ProfileEntry profile) {
-    final key = _configGroupsKeyFor(profile);
-    final cached = _configGroupsCache;
-    if (cached != null && _configGroupsCacheKey == key) {
-      return cached;
-    }
-
-    List<ProxyGroup> groups = const [];
-    try {
-      final configJson = ConfigSynthesizer.synthesize(
-        profile: profile,
-        settings: effectiveSettings,
-        localRuleSetPaths: _localRuleSetPaths,
-        skipUncachedRemoteRuleSets: true,
-      );
-      final decoded = jsonDecode(configJson);
-      if (decoded is Map) {
-        groups = _dropConfigGroupsWithoutNodes(
-          strategyGroupsFromConfig(
-            Map<String, dynamic>.from(decoded),
-            selectedTag: profile.selectedOutboundTag,
-            selectedByGroup: profile.selectedOutboundsByGroup,
-          ),
-          profile,
-        );
-      }
-    } catch (_) {
-      // 配置暂不可解析（如用户正在编辑 raw JSON）时退回旧合成逻辑，
-      // 不把异常抛给高频重建的 UI。
-      groups = const [];
-    }
-
-    _configGroupsCacheKey = key;
-    _configGroupsCache = groups;
-    return groups;
-  }
-
-  List<ProxyGroup> get displayGroups {
-    if (isConnected && _runtimeGroups.isNotEmpty) {
-      // sing-box 的 Clash API 总会自动注入一个同时包含全部节点的 GLOBAL
-      // selector。它不是用户定义的策略组，规则分流下展示它会让人误以为
-      // 正在走“全局代理”。这里把它过滤掉，只保留用户自己的策略组
-      // （proxy selector / auto urltest 等）；若过滤后为空则原样返回，
-      // 避免某些自定义配置只有 GLOBAL 可点。
-      final userGroups = _runtimeGroups
-          .where((g) => g.name != 'GLOBAL')
-          .toList();
-      return userGroups.isEmpty ? _runtimeGroups : userGroups;
-    }
-    final profile = activeProfile;
-    if (profile == null) return const [];
-
-    // 未连接时不再手拼固定的 proxy/auto，而是读取当前生效配置里的真实组
-    // （地区组、应用组、订阅自带的 selector 等）。配置里没有可展示的组
-    // （例如只有 direct）时才回退到旧行为。
-    final fromConfig = _groupsFromActiveConfig(profile);
-    if (fromConfig.isNotEmpty) return fromConfig;
-
-    final tags = profile.nodes.map((n) => n.tag).toList();
-    final selectorMembers = <String>[
-      if (tags.isNotEmpty) 'auto',
-      ...tags,
-      'direct',
-    ];
-    final currentSelected =
-        (profile.selectedOutboundTag.isNotEmpty &&
-            selectorMembers.contains(profile.selectedOutboundTag))
-        ? profile.selectedOutboundTag
-        : (tags.isNotEmpty ? tags.first : 'direct');
-
-    return <ProxyGroup>[
-      ProxyGroup(
-        name: 'proxy',
-        type: 'Selector',
-        now: currentSelected,
-        all: selectorMembers,
-      ),
-      if (tags.isNotEmpty)
-        ProxyGroup(name: 'auto', type: 'URLTest', now: tags.first, all: tags),
-    ];
-  }
+  List<ProxyGroup> get displayGroups => _groupResolver.resolve(
+    runtimeGroups: isConnected ? _runtimeGroups : const [],
+    profile: activeProfile,
+    customGroups: _settings.customStrategyGroups,
+    synthesize: _synthesizeProfile,
+  );
 
   // ---------------------------------------------------------------------------
   // Custom strategy groups
@@ -1586,165 +1408,38 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
-  /// 编辑对话框的候选成员。
-  ///
-  /// urltest 只能包含真实节点；selector 还能引用已有策略组与 direct。
-  /// [excludeTag] 用于编辑时排除自身，避免把组加进自己形成环。
+  StrategyGroupEditor get _groupEditor => StrategyGroupEditor(
+    nodeTags: activeNodes.map((node) => node.tag),
+    groupTags: _visibleGroupTags,
+    customGroups: _settings.customStrategyGroups,
+  );
+
+  // urltest 只用节点，无需为查询候选成员合成整份配置。
+  Iterable<String> get _visibleGroupTags sync* {
+    for (final group in displayGroups) {
+      yield group.name;
+    }
+  }
+
   List<String> availableMembersForStrategyGroup(
     StrategyGroupType type, {
     String? excludeTag,
-  }) {
-    final exclude = excludeTag?.trim() ?? '';
-    final nodes = <String>[];
-    for (final node in activeProfile?.nodes ?? const <ProxyNode>[]) {
-      final tag = node.tag.trim();
-      if (tag.isEmpty || tag == exclude || nodes.contains(tag)) continue;
-      nodes.add(tag);
-    }
-    if (type == StrategyGroupType.urltest) return nodes;
+  }) => _groupEditor.availableMembers(type, excludeTag: excludeTag);
 
-    final members = <String>[...nodes];
-    for (final group in displayGroups) {
-      final tag = group.name.trim();
-      if (tag.isEmpty ||
-          tag == 'GLOBAL' ||
-          tag == exclude ||
-          members.contains(tag)) {
-        continue;
-      }
-      members.add(tag);
-    }
-    if (exclude != logicalDirectTag && !members.contains(logicalDirectTag)) {
-      members.add(logicalDirectTag);
-    }
-    return members;
-  }
+  List<String> matchNodesByKeywords(List<String> keywords) =>
+      matchNodeTags(activeNodes.map((node) => node.tag), keywords);
 
-  /// 按关键词匹配当前配置的节点 tag（大小写不敏感，任一关键词命中即可）。
-  List<String> matchNodesByKeywords(List<String> keywords) {
-    final normalized = keywords
-        .map((item) => item.trim().toLowerCase())
-        .where((item) => item.isNotEmpty)
-        .toList(growable: false);
-    if (normalized.isEmpty) return const [];
-    final matches = <String>[];
-    for (final node in activeProfile?.nodes ?? const <ProxyNode>[]) {
-      final tag = node.tag.trim();
-      if (tag.isEmpty || matches.contains(tag)) continue;
-      final lower = tag.toLowerCase();
-      if (normalized.any(lower.contains)) matches.add(tag);
-    }
-    return matches;
-  }
-
-  /// 保存前的完整校验；返回空列表表示可以落盘。
   List<String> validateCustomStrategyGroup(
     CustomStrategyGroup draft, {
     String? editingId,
-  }) {
-    final errors = <String>[];
-    final tag = draft.tag.trim();
-    if (tag.isEmpty) errors.add('策略组 tag 不能为空');
-    if (kReservedStrategyGroupTags.contains(tag)) {
-      errors.add('tag「$tag」是保留名称，不能用作策略组');
-    }
-
-    CustomStrategyGroup? editing;
-    if (editingId != null) {
-      for (final group in _settings.customStrategyGroups) {
-        if (group.id == editingId) {
-          editing = group;
-          break;
-        }
-      }
-    }
-    final oldTag = editing?.tag.trim() ?? '';
-
-    for (final group in _settings.customStrategyGroups) {
-      if (group.id == editingId) continue;
-      if (group.tag.trim() == tag) {
-        errors.add('策略组 tag「$tag」已存在');
-        break;
-      }
-    }
-    if (tag.isNotEmpty &&
-        (activeProfile?.nodes.any((node) => node.tag.trim() == tag) ?? false)) {
-      errors.add('tag「$tag」与现有节点重名');
-    }
-    for (final group in displayGroups) {
-      final name = group.name.trim();
-      if (name.isEmpty || name == oldTag) continue;
-      if (name == tag) errors.add('tag「$tag」与现有策略组重名');
-    }
-
-    final members = <String>[];
-    for (final raw in draft.members) {
-      final member = raw.trim();
-      if (member.isNotEmpty && !members.contains(member)) {
-        members.add(member);
-      }
-    }
-    if (members.isEmpty) {
-      errors.add('至少选择一个成员');
-    }
-    final available = availableMembersForStrategyGroup(
-      draft.type,
-      excludeTag: oldTag.isEmpty ? tag : oldTag,
-    ).toSet();
-    for (final member in members) {
-      if (!available.contains(member)) {
-        errors.add(
-          draft.type == StrategyGroupType.urltest
-              ? 'urltest 成员「$member」不是真实节点'
-              : '成员「$member」不存在或不允许被引用',
-        );
-      }
-    }
-    if (draft.type == StrategyGroupType.selector) {
-      final defaultMember = draft.defaultMember.trim();
-      if (defaultMember.isNotEmpty && !members.contains(defaultMember)) {
-        errors.add('默认成员「$defaultMember」不在成员列表中');
-      }
-    } else {
-      if (draft.interval.trim().isEmpty) errors.add('测速间隔不能为空');
-      if (draft.tolerance < 0) errors.add('容差不能为负数');
-    }
-
-    // 环检测：只看自定义组之间的引用；已有模板组是单向的，不需要重复建图。
-    final graph = <String, List<String>>{
-      for (final group in _settings.customStrategyGroups)
-        if (group.id != editingId &&
-            group.enabled &&
-            group.tag.trim().isNotEmpty)
-          group.tag.trim(): [
-            for (final member in group.members)
-              if (member.trim().isNotEmpty) member.trim(),
-          ],
-      if (tag.isNotEmpty) tag: members,
-    };
-    bool reaches(String from, Set<String> visiting) {
-      if (from == tag) return true;
-      if (!graph.containsKey(from) || !visiting.add(from)) return false;
-      for (final next in graph[from]!) {
-        if (reaches(next, visiting)) return true;
-      }
-      visiting.remove(from);
-      return false;
-    }
-
-    if (tag.isNotEmpty &&
-        members.any((member) => reaches(member, <String>{}))) {
-      errors.add('策略组之间存在循环引用');
-    }
-
-    return errors;
-  }
+  }) => _groupEditor.validate(draft, editingId: editingId);
 
   /// 保存自定义策略组；落盘前用真实合成结果跑一遍出站图校验。
   Future<({bool ok, String? error})> saveCustomStrategyGroup(
     CustomStrategyGroup group,
   ) async {
-    final errors = validateCustomStrategyGroup(
+    final editor = _groupEditor;
+    final errors = editor.validate(
       group,
       editingId: group.id.trim().isEmpty ? null : group.id,
     );
@@ -1752,53 +1447,15 @@ class AppController extends ChangeNotifier {
       return (ok: false, error: errors.join('；'));
     }
 
-    final tag = group.tag.trim();
-    final uniqueMembers = <String>[];
-    for (final raw in group.members) {
-      final member = raw.trim();
-      if (member.isNotEmpty && !uniqueMembers.contains(member)) {
-        uniqueMembers.add(member);
-      }
-    }
-    final normalized = group.copyWith(
-      id: group.id.trim().isEmpty
-          ? 'group-${DateTime.now().microsecondsSinceEpoch}'
-          : group.id.trim(),
-      tag: tag,
-      members: uniqueMembers,
-      filterKeywords: <String>[
-        for (final keyword in group.filterKeywords)
-          if (keyword.trim().isNotEmpty) keyword.trim(),
-      ],
-      defaultMember: group.type == StrategyGroupType.selector
-          ? group.defaultMember.trim()
-          : '',
-      interruptExistConnections:
-          group.type == StrategyGroupType.selector &&
-              group.interruptExistConnections,
+    final updated = _settings.copyWith(
+      customStrategyGroups: editor.upsert(group),
     );
-
-    final groups = List<CustomStrategyGroup>.from(
-      _settings.customStrategyGroups,
-    );
-    final index = groups.indexWhere((item) => item.id == normalized.id);
-    if (index >= 0) {
-      groups[index] = normalized;
-    } else {
-      groups.add(normalized);
-    }
-    final updated = _settings.copyWith(customStrategyGroups: groups);
 
     final profile = activeProfile;
     if (profile != null) {
       try {
         final decoded = jsonDecode(
-          ConfigSynthesizer.synthesize(
-            profile: profile,
-            settings: updated,
-            localRuleSetPaths: _localRuleSetPaths,
-            skipUncachedRemoteRuleSets: true,
-          ),
+          _synthesizeProfile(profile, settings: updated),
         );
         if (decoded is Map) {
           final issues = findOutboundGraphIssues(
@@ -1821,60 +1478,28 @@ class AppController extends ChangeNotifier {
   }
 
   /// 删除自定义策略组，并把引用它的规则 / 最终出口复位到当前代理出口。
-  Future<({bool ok, String? error})> deleteCustomStrategyGroup(String id) async {
+  Future<({bool ok, String? error})> deleteCustomStrategyGroup(
+    String id,
+  ) async {
     final index = _settings.customStrategyGroups.indexWhere(
       (group) => group.id == id,
     );
     if (index < 0) {
       return (ok: false, error: '策略组不存在或已被删除');
     }
-    final tag = _settings.customStrategyGroups[index].tag.trim();
-    final proxyTag = _settings.effectiveRouteProxyOutboundTag;
-    final groups = <CustomStrategyGroup>[];
-    for (final group in _settings.customStrategyGroups) {
-      if (group.id == id) continue;
-      if (!group.members.contains(tag)) {
-        groups.add(group);
-        continue;
-      }
-      final members = [
-        for (final member in group.members)
-          if (member.trim() != tag) member,
-      ];
-      groups.add(
-        group.copyWith(
-          members: members,
-          defaultMember: members.contains(group.defaultMember)
-              ? group.defaultMember
-              : '',
-        ),
-      );
-    }
-    final updated = _settings.copyWith(
-      customStrategyGroups: groups,
-      routeRules: [
-        for (final rule in _settings.routeRules)
-          rule.outbound == tag ? rule.copyWith(outbound: proxyTag) : rule,
-      ],
-      routeFinal: _settings.routeFinal == tag
-          ? proxyTag
-          : _settings.routeFinal,
-    );
+    final removed = _settings.customStrategyGroups[index];
+    final tag = removed.tag.trim();
+    final updated = removeStrategyGroup(_settings, removed);
 
     final profile = activeProfile;
-    if (profile != null &&
-        profile.selectedOutboundsByGroup.containsKey(tag)) {
+    if (profile != null && profile.selectedOutboundsByGroup.containsKey(tag)) {
       final selections = Map<String, String>.from(
         profile.selectedOutboundsByGroup,
       )..remove(tag);
-      _profiles = [
-        for (final item in _profiles)
-          item.id == profile.id
-              ? item.copyWith(selectedOutboundsByGroup: selections)
-              : item,
-      ];
-      await _storage.saveProfiles(_profiles);
-      _invalidateConfigGroupsCache();
+      await _replaceProfile(
+        profile.copyWith(selectedOutboundsByGroup: selections),
+        silent: true,
+      );
     }
 
     await updateSettings(updated, reloadCore: true);
@@ -1939,37 +1564,12 @@ class AppController extends ChangeNotifier {
       final workDir = await _storage.getRuntimeWorkDir();
       final rulesetsDir = await _storage.getRuleSetsDir();
       _localRuleSetPaths = _ruleSetService.scanLocalRuleSetPaths(rulesetsDir);
-      final configJson = ConfigSynthesizer.synthesize(
-        profile: profile,
-        settings: effectiveSettings,
-        localRuleSetPaths: _localRuleSetPaths,
-        skipUncachedRemoteRuleSets: true,
-      );
+      final configJson = _synthesizeProfile(profile);
 
       useWindowsHelper = _needsWindowsTunHelper;
       final useMacosHelper = Platform.isMacOS && _settings.tunEnabled;
-      if (useWindowsHelper) {
-        _pushAppLog('info', '正在请求 Windows 管理员（UAC）授权以启动 TUN 内核...');
-        await _windowsTunHelper.start(workDir: workDir, configJson: configJson);
-        _tunHelperActive = true;
-        _engineStatus = EngineRuntimeStatus(
-          running: true,
-          driverName: '特权 TUN 助手 (UAC)',
-          coreVersion: _engineStatus.coreVersion,
-          startedAt: DateTime.now(),
-        );
-        _pushAppLog('info', '管理员授权成功，TUN 虚拟网卡已挂载');
-      } else if (useMacosHelper) {
-        await _ensureTunHelperInstalled();
-        _pushAppLog('info', '正在以特权（setuid root）方式启动 TUN 内核...');
-        await _macosTunHelper.start(workDir: workDir, configJson: configJson);
-        _tunHelperActive = true;
-        _engineStatus = EngineRuntimeStatus(
-          running: true,
-          driverName: '特权 TUN 助手 (root)',
-          coreVersion: _engineStatus.coreVersion,
-          startedAt: DateTime.now(),
-        );
+      if (useWindowsHelper || useMacosHelper) {
+        await _startTunHelper(workDir, configJson);
         _pushAppLog('info', '管理员授权成功，TUN 虚拟网卡已挂载');
       } else {
         _pushAppLog('info', '正在通过 ${engine.driverLabel} 启动隧道...');
@@ -1981,11 +1581,7 @@ class AppController extends ChangeNotifier {
       }
 
       // Connect Clash API control plane
-      final api = ClashApiClient(
-        address: effectiveSettings.clashApiAddress,
-        secret: _settings.clashApiSecret,
-      );
-      _clashApi = api;
+      final api = _openControlPlane();
 
       bool ready = false;
       ClashPingStatus lastStatus = ClashPingStatus.unreachable;
@@ -2001,13 +1597,7 @@ class AppController extends ChangeNotifier {
       }
 
       if (ready) {
-        await api.setRoutingMode(_settings.routingMode);
-        await _refreshProxiesFromApi();
-        await _restorePersistedSelectionsToRuntime(
-          api,
-          activeProfile ?? profile,
-        );
-        await _bindRealtimeStreams(api);
+        await _syncControlPlane(api, fallback: profile);
       } else if (lastStatus == ClashPingStatus.unauthorized) {
         // 内核起来了但拒绝我们的凭据：多半是配置里的 secret 被外部改写，
         // 或连到了另一个占用同端口的实例。继续当成功会让界面显示「已连接」
@@ -2088,12 +1678,7 @@ class AppController extends ChangeNotifier {
       if (_tunHelperActive) {
         final helperWorkDir = await _storage.getRuntimeWorkDir();
         try {
-          if (Platform.isWindows) {
-            // Windows 提权助手走 .stop 哨兵文件，不需要第二次 UAC。
-            await _windowsTunHelper.stop(helperWorkDir);
-          } else {
-            await _macosTunHelper.stop(helperWorkDir);
-          }
+          await _stopTunHelper(helperWorkDir);
         } catch (e) {
           _pushAppLog('warn', '停止 TUN 助手时出现提示: $e');
         }
@@ -2149,12 +1734,7 @@ class AppController extends ChangeNotifier {
 
     final engine = await _currentEngine();
     final workDir = await _storage.getRuntimeWorkDir();
-    final configJson = ConfigSynthesizer.synthesize(
-      profile: profile,
-      settings: effectiveSettings,
-      localRuleSetPaths: _localRuleSetPaths,
-      skipUncachedRemoteRuleSets: true,
-    );
+    final configJson = _synthesizeProfile(profile);
 
     try {
       await _applyRunningConfig(
@@ -2248,13 +1828,7 @@ class AppController extends ChangeNotifier {
           configJson: configJson,
         );
       }
-      _tunHelperActive = true;
-      _engineStatus = EngineRuntimeStatus(
-        running: true,
-        driverName: '特权 TUN 助手 (UAC)',
-        coreVersion: _engineStatus.coreVersion,
-        startedAt: DateTime.now(),
-      );
+      _markTunHelperActive();
       _startTelemetryPolling(null);
     } else if (_tunHelperActive) {
       // macOS setuid 助手支持通过 .reload 哨兵原地热重载：正常改规则不会
@@ -2278,13 +1852,7 @@ class AppController extends ChangeNotifier {
         }
         await _macosTunHelper.start(workDir: workDir, configJson: configJson);
       }
-      _tunHelperActive = true;
-      _engineStatus = EngineRuntimeStatus(
-        running: true,
-        driverName: '特权 TUN 助手 (root)',
-        coreVersion: _engineStatus.coreVersion,
-        startedAt: DateTime.now(),
-      );
+      _markTunHelperActive();
       _startTelemetryPolling(null);
     } else {
       await engine.reload(configJson, workDir: workDir);
@@ -2296,42 +1864,57 @@ class AppController extends ChangeNotifier {
     // 控制面重连是尽力而为：内核已经成功应用了配置，Clash API 偶发不可用
     // 不应触发「配置回滚」（看门狗会单独探测并兜底停核）。
     try {
-      final api = ClashApiClient(
-        address: effectiveSettings.clashApiAddress,
-        secret: _settings.clashApiSecret,
-      );
-      _clashApi = api;
-
-      for (var attempt = 0; attempt < 12; attempt++) {
-        if (await api.ping()) break;
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-      }
-      await api.setRoutingMode(_settings.routingMode);
-      await _refreshProxiesFromApi();
-      await _restorePersistedSelectionsToRuntime(api, activeProfile ?? profile);
-      await _bindRealtimeStreams(api);
+      final api = _openControlPlane();
+      await _waitForControlPlane(api);
+      await _syncControlPlane(api, fallback: profile);
     } catch (e) {
       _pushAppLog('warn', '配置已生效，但控制面重连失败: $e');
     }
   }
 
-  Future<void> _bindRealtimeStreams(ClashApiClient api) async {
-    await api.startTrafficStream(
-      onTraffic: (upBps, downBps) {
-        _lastTrafficWsTick = DateTime.now();
-        _recordTrafficSample(upBps, downBps);
-      },
+  ClashApiClient _openControlPlane() {
+    final api = ClashApiClient(
+      address: effectiveSettings.clashApiAddress,
+      secret: _settings.clashApiSecret,
     );
+    _clashApi = api;
+    return api;
+  }
+
+  // 热重载与切换 TUN 允许短暂离线。首次启动另外处理 401/403。
+  Future<bool> _waitForControlPlane(
+    ClashApiClient api, {
+    int attempts = 12,
+    Duration interval = const Duration(milliseconds: 120),
+  }) async {
+    for (var attempt = 0; attempt < attempts; attempt++) {
+      if (await api.ping()) return true;
+      await Future<void>.delayed(interval);
+    }
+    return false;
+  }
+
+  Future<void> _syncControlPlane(
+    ClashApiClient api, {
+    ProfileEntry? fallback,
+  }) async {
+    await api.setRoutingMode(_settings.routingMode);
+    await _refreshProxiesFromApi();
+    final profile = activeProfile ?? fallback;
+    if (profile != null) {
+      await _restorePersistedSelectionsToRuntime(api, profile);
+    }
+    await _bindRealtimeStreams(api);
+  }
+
+  Future<void> _bindRealtimeStreams(ClashApiClient api) async {
+    await api.startTrafficStream(onTraffic: _telemetry.recordTrafficSample);
     await api.startLogStream(
       level: _settings.logLevel,
       onLog: (level, payload) {
         _pushAppLog(level, payload, source: 'clash-ws');
       },
     );
-  }
-
-  void _recordTrafficSample(int upBps, int downBps) {
-    _telemetry.recordTrafficSample(upBps, downBps);
   }
 
   /// 遥测轮询代号。每次启动/停止自增；回调闭包持有启动时的代号，代号不
@@ -2349,19 +1932,24 @@ class AppController extends ChangeNotifier {
     // 连接差分互相覆盖，实时速率会抖动，看门狗也会被反复重建。
     if (_telemetryTimer != null) return;
     final generation = ++_telemetryGeneration;
+    bool isCurrent() => generation == _telemetryGeneration && isConnected;
+    var polling = false;
     _startWatchdog();
     _telemetryTimer = Timer.periodic(const Duration(milliseconds: 1200), (
       _,
     ) async {
-      if (generation != _telemetryGeneration || !isConnected) return;
+      if (!isCurrent()) return;
       // 单次轮询可能超过 1.2s（内核繁忙 / 连接数多）。没有守卫时回调会重叠，
       // 后完成的旧请求会覆盖新结果，连接速度差分也会算错。
-      if (_polling) return;
-      _polling = true;
+      if (polling) return;
+      polling = true;
       try {
         if (engine != null && !_tunHelperActive) {
-          await _pullEngineLogs(engine);
-          _engineStatus = await engine.getStatus();
+          await _pullEngineLogs(engine, generation: generation);
+          if (!isCurrent()) return;
+          final status = await engine.getStatus();
+          if (!isCurrent()) return;
+          _engineStatus = status;
         }
 
         final api = _clashApi;
@@ -2370,6 +1958,7 @@ class AppController extends ChangeNotifier {
           try {
             connSnap = await api.fetchConnections();
           } on ClashUnauthorizedException {
+            if (!isCurrent()) return;
             // 凭据不再匹配：继续轮询只会每 1.2 秒拿一次 401。停掉轮询并把
             // 原因挂到告警条，让用户去重新生成凭据。
             _stopTelemetryPolling();
@@ -2385,28 +1974,11 @@ class AppController extends ChangeNotifier {
             // 本轮跳过即可。未捕获异常会打断测试与后续轮询，不能外抛。
             return;
           }
-          final connections = _withConnectionSpeeds(connSnap.connections);
-          for (final connection in connSnap.connections) {
-            _telemetry.noteRequest(connection.id.trim());
-          }
+          // 停止或重载后的旧响应不能改写新会话的计数、速率基线和 DNS 记录。
+          if (!isCurrent()) return;
           _sampleAppMemory();
-
-          if (DateTime.now().difference(_lastTrafficWsTick) >
-              const Duration(seconds: 2)) {
-            _recordTrafficSample(0, 0);
-          }
-
-          // 轮询期间隧道可能已停止或热重载换了一代；此时不要再写入。
-          if (generation != _telemetryGeneration) return;
-
-          // 先把 DNS 连接并入 DNS 记录（不单独通知），再统一由
-          // applyPollingSnapshot 通知一次，避免每个轮询重建两遍页面。
-          _telemetry.syncDnsConnections(connections, notify: false);
-
-          // 轮询只通知遥测子 Notifier。AppController 的监听者（生命周期、
-          // 设置、侧边栏徽章等）与这次刷新无关，不再整页重建。
           _telemetry.applyPollingSnapshot(
-            connections: connections,
+            connections: connSnap.connections,
             sessionUploadBytes: connSnap.uploadTotalBytes,
             sessionDownloadBytes: connSnap.downloadTotalBytes,
             coreMemoryBytes: connSnap.memoryBytes > 0
@@ -2416,44 +1988,14 @@ class AppController extends ChangeNotifier {
           );
         }
       } finally {
-        _polling = false;
+        polling = false;
       }
     });
   }
 
-  bool _polling = false;
-
-  /// 基于相邻两次轮询的累计字节差，为每条连接计算实时上传/下载速度。
-  List<ActiveConnection> _withConnectionSpeeds(List<ActiveConnection> raw) {
-    final now = DateTime.now();
-    final next = <String, ({int up, int down, DateTime at})>{};
-    final enriched = <ActiveConnection>[];
-    for (final conn in raw) {
-      final prev = _connSpeedBaseline[conn.id];
-      var upSpeed = 0;
-      var downSpeed = 0;
-      if (prev != null) {
-        final dtMs = now.difference(prev.at).inMilliseconds;
-        if (dtMs > 0) {
-          upSpeed = ((conn.uploadBytes - prev.up) * 1000 / dtMs).round();
-          downSpeed = ((conn.downloadBytes - prev.down) * 1000 / dtMs).round();
-          if (upSpeed < 0) upSpeed = 0;
-          if (downSpeed < 0) downSpeed = 0;
-        }
-      }
-      next[conn.id] = (up: conn.uploadBytes, down: conn.downloadBytes, at: now);
-      enriched.add(
-        conn.copyWith(uploadSpeed: upSpeed, downloadSpeed: downSpeed),
-      );
-    }
-    _connSpeedBaseline
-      ..clear()
-      ..addAll(next);
-    return enriched;
-  }
-
-  Future<void> _pullEngineLogs(SingBoxEngine engine) async {
+  Future<void> _pullEngineLogs(SingBoxEngine engine, {int? generation}) async {
     final entries = await engine.drainEngineLogs();
+    if (generation != null && generation != _telemetryGeneration) return;
     if (entries.isEmpty) return;
     for (final entry in entries) {
       _appendLog(entry);
@@ -2467,7 +2009,7 @@ class AppController extends ChangeNotifier {
     final clean = sanitizeLogText(entry.message);
     if (clean.isEmpty) return;
     // 先提取遥测计数（连接数 / DNS 查询数），避免展示级过滤影响统计。
-    ingestTelemetryLog(clean);
+    _telemetry.ingestLog(clean);
     if (!shouldIncludeLogLevel(entry.level, minLevel: _settings.logLevel)) {
       return;
     }
@@ -2802,41 +2344,23 @@ class AppController extends ChangeNotifier {
     }
 
     // 普通用户（未提权）或已有提权助手在运行时，TUN 的启停都必须经过助手。
-    if (Platform.isWindows &&
-        (_tunHelperActive || !_windowsTunHelper.isCurrentProcessElevated())) {
-      await _toggleWindowsTun(enabled: enabled, previous: previous);
-      return;
-    }
-
-    if (Platform.isMacOS) {
-      await _toggleMacosTun(enabled: enabled, previous: previous);
+    if (Platform.isMacOS ||
+        (Platform.isWindows &&
+            (_tunHelperActive ||
+                !_windowsTunHelper.isCurrentProcessElevated()))) {
+      await _toggleHelperTun(enabled: enabled, previous: previous);
       return;
     }
 
     try {
       final engine = await _currentEngine();
       final workDir = await _storage.getRuntimeWorkDir();
-      final configJson = ConfigSynthesizer.synthesize(
-        profile: activeProfile!,
-        settings: effectiveSettings,
-        localRuleSetPaths: _localRuleSetPaths,
-        skipUncachedRemoteRuleSets: true,
-      );
+      final configJson = _synthesizeProfile(activeProfile!);
       await _clashApi?.closeStreams();
       await engine.reload(configJson, workDir: workDir);
-      final api = ClashApiClient(
-        address: effectiveSettings.clashApiAddress,
-        secret: _settings.clashApiSecret,
-      );
-      _clashApi = api;
-      for (var i = 0; i < 10; i++) {
-        if (await api.ping()) break;
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-      }
-      await api.setRoutingMode(_settings.routingMode);
-      await _refreshProxiesFromApi();
-      await _restorePersistedSelectionsToRuntime(api, activeProfile!);
-      await _bindRealtimeStreams(api);
+      final api = _openControlPlane();
+      await _waitForControlPlane(api, attempts: 10);
+      await _syncControlPlane(api);
       _infoBanner = enabled ? 'TUN 虚拟网卡已挂载生效' : 'TUN 虚拟网卡已卸载';
       _pushAppLog('info', _infoBanner!);
       notifyListeners();
@@ -2852,148 +2376,34 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// macOS cannot open utun from an unprivileged GUI process. Hand the
-  /// TUN-enabled config to a root helper (after an osascript auth prompt) and
-  /// keep controlling it over the same Clash API.
-  Future<void> _toggleMacosTun({
-    required bool enabled,
-    required bool previous,
-  }) async {
-    final engine = await _currentEngine();
-    final workDir = await _storage.getRuntimeWorkDir();
-    final wasHelperActive = _tunHelperActive;
-
-    await _clashApi?.closeStreams();
-    _clashApi = null;
-    _stopTelemetryPolling();
-    _stopWatchdog();
-
-    try {
-      if (enabled) {
-        await engine.stop();
-        final configJson = ConfigSynthesizer.synthesize(
-          profile: activeProfile!,
-          settings: effectiveSettings,
-          localRuleSetPaths: _localRuleSetPaths,
-          skipUncachedRemoteRuleSets: true,
-        );
-        await _ensureTunHelperInstalled();
-        _pushAppLog('info', '正在以特权（setuid root）方式启动 TUN 内核...');
-        await _macosTunHelper.start(workDir: workDir, configJson: configJson);
-        _tunHelperActive = true;
-        _engineStatus = EngineRuntimeStatus(
-          running: true,
-          driverName: '特权 TUN 助手 (root)',
-          coreVersion: _engineStatus.coreVersion,
-          startedAt: DateTime.now(),
-        );
-        _pushAppLog('info', 'TUN 虚拟网卡已由特权进程挂载');
-      } else {
-        if (wasHelperActive) {
-          _pushAppLog('info', '正在停止 TUN 特权进程...');
-          await _macosTunHelper.stop(workDir);
-          _tunHelperActive = false;
-        }
-        final configJson = ConfigSynthesizer.synthesize(
-          profile: activeProfile!,
-          settings: effectiveSettings,
-          localRuleSetPaths: _localRuleSetPaths,
-          skipUncachedRemoteRuleSets: true,
-        );
-        await engine.start(configJson, workDir: workDir);
-        _engineStatus = await engine.getStatus();
-        _pushAppLog('info', 'TUN 已卸载，已回到普通权限 Mixed 代理模式');
-      }
-
-      final api = ClashApiClient(
-        address: effectiveSettings.clashApiAddress,
-        secret: _settings.clashApiSecret,
-      );
-      _clashApi = api;
-      var ready = false;
-      for (var i = 0; i < 20; i++) {
-        if (await api.ping()) {
-          ready = true;
-          break;
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-      }
-      if (ready) {
-        await api.setRoutingMode(_settings.routingMode);
-        await _refreshProxiesFromApi();
-        await _restorePersistedSelectionsToRuntime(api, activeProfile!);
-        await _bindRealtimeStreams(api);
-      }
-      _startTelemetryPolling(enabled ? null : engine);
-      _infoBanner = enabled ? 'TUN 虚拟网卡已挂载（管理员授权）' : 'TUN 虚拟网卡已卸载';
-      _pushAppLog('info', _infoBanner!);
-    } catch (e) {
-      final message = '$e'.replaceFirst('Exception: ', '');
-      _settings = _settings.copyWith(tunEnabled: previous);
-      await _storage.saveSettings(_settings);
-
-      if (_tunHelperActive) {
-        // Enabling succeeded, but a later step failed: tear the helper down.
-        try {
-          await _macosTunHelper.stop(workDir);
-        } catch (_) {}
-        _tunHelperActive = false;
-      }
-
-      if (wasHelperActive && !enabled) {
-        // User declined the stop prompt; the helper is still the live core.
-        final api = ClashApiClient(
-          address: effectiveSettings.clashApiAddress,
-          secret: _settings.clashApiSecret,
-        );
-        _clashApi = api;
-        for (var i = 0; i < 12; i++) {
-          if (await api.ping()) break;
-          await Future<void>.delayed(const Duration(milliseconds: 120));
-        }
-        await _bindRealtimeStreams(api);
-        _startTelemetryPolling(null);
-        _errorBanner = '已取消管理员授权，TUN 模式保持开启 ($message)';
-      } else {
-        try {
-          await engine.stop();
-          final restoreJson = ConfigSynthesizer.synthesize(
-            profile: activeProfile!,
-            settings: effectiveSettings,
-            localRuleSetPaths: _localRuleSetPaths,
-            skipUncachedRemoteRuleSets: true,
-          );
-          await engine.start(restoreJson, workDir: workDir);
-          final api = ClashApiClient(
-            address: effectiveSettings.clashApiAddress,
-            secret: _settings.clashApiSecret,
-          );
-          _clashApi = api;
-          for (var i = 0; i < 12; i++) {
-            if (await api.ping()) break;
-            await Future<void>.delayed(const Duration(milliseconds: 120));
-          }
-          await _bindRealtimeStreams(api);
-          _engineStatus = await engine.getStatus();
-          _startTelemetryPolling(engine);
-        } catch (restoreError) {
-          _pushAppLog('error', '恢复普通代理失败: $restoreError');
-        }
-        _errorBanner = 'TUN 切换失败，已保持 Mixed 代理在线 ($message)';
-      }
-      _pushAppLog('warn', _errorBanner!);
-    }
-    notifyListeners();
+  void _markTunHelperActive() {
+    _tunHelperActive = true;
+    _engineStatus = EngineRuntimeStatus(
+      running: true,
+      driverName: Platform.isWindows ? '特权 TUN 助手 (UAC)' : '特权 TUN 助手 (root)',
+      coreVersion: _engineStatus.coreVersion,
+      startedAt: DateTime.now(),
+    );
   }
 
-  /// Windows 普通用户无法在自己的进程里创建 WinTun 网卡。开启 TUN 时通过
-  /// `ShellExecuteW(runas)` 拉起提权助手（弹一次 UAC）；停止与后续热重载
-  /// 全部走控制文件，不再弹第二次。
-  ///
-  /// 与 macOS 版本的区别：Windows 没有 setuid，提权必须经过 UAC，所以
-  /// 用户取消授权时要干净地回滚 `tunEnabled` 并恢复普通 Mixed 代理，保证
-  /// 用户不会因为一次取消就断网。
-  Future<void> _toggleWindowsTun({
+  Future<void> _startTunHelper(String workDir, String configJson) async {
+    if (Platform.isWindows) {
+      _pushAppLog('info', '正在请求 Windows 管理员（UAC）授权以启动 TUN 内核...');
+      await _windowsTunHelper.start(workDir: workDir, configJson: configJson);
+    } else {
+      await _ensureTunHelperInstalled();
+      _pushAppLog('info', '正在以特权（setuid root）方式启动 TUN 内核...');
+      await _macosTunHelper.start(workDir: workDir, configJson: configJson);
+    }
+    _markTunHelperActive();
+  }
+
+  Future<void> _stopTunHelper(String workDir) => Platform.isWindows
+      ? _windowsTunHelper.stop(workDir)
+      : _macosTunHelper.stop(workDir);
+
+  /// 切换前释放旧内核的端口，切换后重新接入控制面和遥测。
+  Future<void> _toggleHelperTun({
     required bool enabled,
     required bool previous,
   }) async {
@@ -3009,124 +2419,86 @@ class AppController extends ChangeNotifier {
     try {
       if (enabled) {
         await engine.stop();
-        final configJson = ConfigSynthesizer.synthesize(
-          profile: activeProfile!,
-          settings: effectiveSettings,
-          localRuleSetPaths: _localRuleSetPaths,
-          skipUncachedRemoteRuleSets: true,
+        await _startTunHelper(workDir, _synthesizeProfile(activeProfile!));
+        _pushAppLog(
+          'info',
+          Platform.isWindows ? 'TUN 虚拟网卡已由提权助手挂载' : 'TUN 虚拟网卡已由特权进程挂载',
         );
-        _pushAppLog('info', '正在请求 Windows 管理员（UAC）授权以挂载 TUN 网卡...');
-        await _windowsTunHelper.start(workDir: workDir, configJson: configJson);
-        _tunHelperActive = true;
-        _engineStatus = EngineRuntimeStatus(
-          running: true,
-          driverName: '特权 TUN 助手 (UAC)',
-          coreVersion: _engineStatus.coreVersion,
-          startedAt: DateTime.now(),
-        );
-        _pushAppLog('info', 'TUN 虚拟网卡已由提权助手挂载');
       } else {
         if (wasHelperActive) {
-          _pushAppLog('info', '正在停止 TUN 提权助手...');
-          await _windowsTunHelper.stop(workDir);
+          _pushAppLog(
+            'info',
+            Platform.isWindows ? '正在停止 TUN 提权助手...' : '正在停止 TUN 特权进程...',
+          );
+          await _stopTunHelper(workDir);
           _tunHelperActive = false;
         }
-        final configJson = ConfigSynthesizer.synthesize(
-          profile: activeProfile!,
-          settings: effectiveSettings,
-          localRuleSetPaths: _localRuleSetPaths,
-          skipUncachedRemoteRuleSets: true,
+        await engine.start(
+          _synthesizeProfile(activeProfile!),
+          workDir: workDir,
         );
-        await engine.start(configJson, workDir: workDir);
         _engineStatus = await engine.getStatus();
         _pushAppLog('info', 'TUN 已卸载，已回到普通权限 Mixed 代理模式');
       }
 
-      final api = ClashApiClient(
-        address: effectiveSettings.clashApiAddress,
-        secret: _settings.clashApiSecret,
-      );
-      _clashApi = api;
-      var ready = false;
-      for (var i = 0; i < 20; i++) {
-        if (await api.ping()) {
-          ready = true;
-          break;
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-      }
-      if (ready) {
-        await api.setRoutingMode(_settings.routingMode);
-        await _refreshProxiesFromApi();
-        await _restorePersistedSelectionsToRuntime(api, activeProfile!);
-        await _bindRealtimeStreams(api);
+      final api = _openControlPlane();
+      if (await _waitForControlPlane(
+        api,
+        attempts: 20,
+        interval: const Duration(milliseconds: 150),
+      )) {
+        await _syncControlPlane(api);
       }
       _startTelemetryPolling(enabled ? null : engine);
-      _infoBanner = enabled ? 'TUN 虚拟网卡已挂载（UAC 授权）' : 'TUN 虚拟网卡已卸载';
+      final authorization = Platform.isWindows ? 'UAC 授权' : '管理员授权';
+      _infoBanner = enabled ? 'TUN 虚拟网卡已挂载（$authorization）' : 'TUN 虚拟网卡已卸载';
       _pushAppLog('info', _infoBanner!);
     } catch (e) {
       final message = '$e'.replaceFirst('Exception: ', '');
-      // 回滚设置：UAC 被取消时 tunEnabled 不能停留在 true，否则下次启动
-      // 还会继续尝试提权。
       _settings = _settings.copyWith(tunEnabled: previous);
       await _storage.saveSettings(_settings);
 
-      if (enabled) {
-        // 兜底停止：start() 可能已经拉起助手、但在等待 .ready 时超时；
-        // 不停掉的话它会和接下来恢复的 Mixed 代理抢同一批端口。
+      // Windows 可能已拉起助手但 .ready 超时，恢复 Mixed 前仍须释放端口。
+      if (Platform.isWindows ? enabled : _tunHelperActive) {
         try {
-          await _windowsTunHelper.stop(workDir);
+          await _stopTunHelper(workDir);
         } catch (_) {}
         _tunHelperActive = false;
       }
 
       if (wasHelperActive && !enabled) {
-        // 停止助手失败：助手仍是当前内核，重新接回控制面保持 TUN 可用。
-        final api = ClashApiClient(
-          address: effectiveSettings.clashApiAddress,
-          secret: _settings.clashApiSecret,
-        );
-        _clashApi = api;
-        for (var i = 0; i < 12; i++) {
-          if (await api.ping()) break;
-          await Future<void>.delayed(const Duration(milliseconds: 120));
-        }
-        await _bindRealtimeStreams(api);
+        await _rebindAfterTunFailure();
         _startTelemetryPolling(null);
-        _errorBanner = '停止 TUN 提权助手失败，TUN 模式保持开启 ($message)';
+        _errorBanner = Platform.isWindows
+            ? '停止 TUN 提权助手失败，TUN 模式保持开启 ($message)'
+            : '已取消管理员授权，TUN 模式保持开启 ($message)';
       } else {
-        // 常见于用户取消 UAC：恢复普通 Mixed 代理，保证用户仍然在线。
         try {
           await engine.stop();
-          final restoreJson = ConfigSynthesizer.synthesize(
-            profile: activeProfile!,
-            settings: effectiveSettings,
-            localRuleSetPaths: _localRuleSetPaths,
-            skipUncachedRemoteRuleSets: true,
+          await engine.start(
+            _synthesizeProfile(activeProfile!),
+            workDir: workDir,
           );
-          await engine.start(restoreJson, workDir: workDir);
-          final api = ClashApiClient(
-            address: effectiveSettings.clashApiAddress,
-            secret: _settings.clashApiSecret,
-          );
-          _clashApi = api;
-          for (var i = 0; i < 12; i++) {
-            if (await api.ping()) break;
-            await Future<void>.delayed(const Duration(milliseconds: 120));
-          }
-          await _bindRealtimeStreams(api);
+          await _rebindAfterTunFailure();
           _engineStatus = await engine.getStatus();
           _startTelemetryPolling(engine);
         } catch (restoreError) {
           _pushAppLog('error', '恢复普通代理失败: $restoreError');
         }
-        _errorBanner = message.contains('已取消')
+        _errorBanner = Platform.isWindows && message.contains('已取消')
             ? message
             : 'TUN 切换失败，已保持 Mixed 代理在线 ($message)';
       }
       _pushAppLog('warn', _errorBanner!);
     }
     notifyListeners();
+  }
+
+  // 回滚只恢复流订阅，避免再次写入路由模式或策略组选择。
+  Future<void> _rebindAfterTunFailure() async {
+    final api = _openControlPlane();
+    await _waitForControlPlane(api);
+    await _bindRealtimeStreams(api);
   }
 
   Future<void> toggleDarkMode() async {
@@ -3144,7 +2516,7 @@ class AppController extends ChangeNotifier {
     final logLevelChanged = previousLogLevel != nextLogLevel;
     _settings = updated.copyWith(logLevel: nextLogLevel);
     _coreLogs.setMinLevel(nextLogLevel);
-    _invalidateConfigGroupsCache();
+    _groupResolver.invalidate();
     await _storage.saveSettings(_settings);
     _syncEnginePaths();
     final engine = await _resolveEngine();
@@ -3176,7 +2548,7 @@ class AppController extends ChangeNotifier {
   Future<void> selectProfile(String id) async {
     if (_activeProfileId == id) return;
     _activeProfileId = id;
-    _invalidateConfigGroupsCache();
+    _groupResolver.invalidate();
     await _storage.saveActiveProfileId(id);
     // 新配置可能是原生 JSON：先把它的 DNS / 路由读进设置，再热重载。
     await _syncDnsRouteFromActiveProfile();
@@ -3211,23 +2583,13 @@ class AppController extends ChangeNotifier {
       autoUpdateHours: result.updateIntervalHours ?? 24,
     );
 
-    _profiles = [..._profiles, entry];
-    _activeProfileId = entry.id;
-    _invalidateConfigGroupsCache();
-    await _storage.saveProfiles(_profiles);
-    await _storage.saveActiveProfileId(_activeProfileId);
-    await _syncDnsRouteFromActiveProfile();
-    _pushAppLog('info', '已导入订阅「${entry.name}」(${entry.nodes.length} 个节点)');
-    notifyListeners();
-    if (isConnected) {
-      await reloadTunnelIfRunning();
-    }
-    return entry;
+    return _activateImportedProfile(entry);
   }
 
   Future<ProfileEntry> importLocalContent({
     required String name,
     required String content,
+    bool activate = true,
   }) async {
     final parsed = ShareUriParser.parsePayload(content);
     if (parsed.nodes.isEmpty && parsed.rawSingBoxJson == null) {
@@ -3247,13 +2609,27 @@ class AppController extends ChangeNotifier {
           : 'direct',
     );
 
+    if (activate || activeProfile == null) return _activateImportedProfile(entry);
+
+    // 仅保存时保持现有活动配置、路由设置和运行中的隧道不变。
+    final updated = [..._profiles, entry];
+    await _storage.saveProfiles(updated);
+    final failure = _storage.lastWriteError;
+    if (failure != null) throw StateError(failure);
+    _profiles = updated;
+    notifyListeners();
+    return entry;
+  }
+
+  Future<ProfileEntry> _activateImportedProfile(ProfileEntry entry) async {
     _profiles = [..._profiles, entry];
     _activeProfileId = entry.id;
-    _invalidateConfigGroupsCache();
+    _groupResolver.invalidate();
     await _storage.saveProfiles(_profiles);
     await _storage.saveActiveProfileId(_activeProfileId);
     await _syncDnsRouteFromActiveProfile();
-    _pushAppLog('info', '已导入本地配置「${entry.name}」(${entry.nodes.length} 个节点)');
+    final kind = entry.kind == ProfileKind.subscription ? '订阅' : '本地配置';
+    _pushAppLog('info', '已导入$kind「${entry.name}」(${entry.nodes.length} 个节点)');
     notifyListeners();
     if (isConnected) {
       await reloadTunnelIfRunning();
@@ -3261,17 +2637,13 @@ class AppController extends ChangeNotifier {
     return entry;
   }
 
-  Future<void> refreshSubscription(String profileId) async {
-    final idx = _profiles.indexWhere((p) => p.id == profileId);
-    if (idx < 0) return;
-    final target = _profiles[idx];
-    if (target.subscriptionUrl.trim().isEmpty) return;
-
+  // 手动和启动时刷新共用节点选择与配额回退规则，界面通知由调用方决定。
+  Future<ProfileEntry> _fetchUpdatedSubscription(ProfileEntry target) async {
     final result = await _fetcher.fetchFromUrl(target.subscriptionUrl);
     final keepSelected = result.payload.nodes.any(
       (n) => n.tag == target.selectedOutboundTag,
     );
-    final updated = target.copyWith(
+    return target.copyWith(
       updatedAt: DateTime.now(),
       nodes: result.payload.nodes,
       rawSingBoxJson: result.payload.rawSingBoxJson,
@@ -3282,6 +2654,15 @@ class AppController extends ChangeNotifier {
                 : 'direct'),
       quota: result.quota ?? target.quota,
     );
+  }
+
+  Future<void> refreshSubscription(String profileId) async {
+    final idx = _profiles.indexWhere((p) => p.id == profileId);
+    if (idx < 0) return;
+    final target = _profiles[idx];
+    if (target.subscriptionUrl.trim().isEmpty) return;
+
+    final updated = await _fetchUpdatedSubscription(target);
     await _replaceProfile(updated);
     // 订阅内容变了，raw JSON 里的 DNS / 路由也可能跟着变；只有它是当前
     // 生效配置时才需要重新对齐，但必须保留用户已开启的覆盖与动态规则。
@@ -3348,21 +2729,7 @@ class AppController extends ChangeNotifier {
     var activeRefreshed = false;
     for (final target in due) {
       try {
-        final result = await _fetcher.fetchFromUrl(target.subscriptionUrl);
-        final keepSelected = result.payload.nodes.any(
-          (node) => node.tag == target.selectedOutboundTag,
-        );
-        final updated = target.copyWith(
-          updatedAt: DateTime.now(),
-          nodes: result.payload.nodes,
-          rawSingBoxJson: result.payload.rawSingBoxJson,
-          selectedOutboundTag: keepSelected
-              ? target.selectedOutboundTag
-              : (result.payload.nodes.isNotEmpty
-                    ? result.payload.nodes.first.tag
-                    : 'direct'),
-          quota: result.quota ?? target.quota,
-        );
+        final updated = await _fetchUpdatedSubscription(target);
         await _replaceProfile(updated, silent: true);
         refreshed++;
         if (target.id == _activeProfileId) activeRefreshed = true;
@@ -3390,16 +2757,15 @@ class AppController extends ChangeNotifier {
     }
     final engine = await _resolveEngine();
     final workDir = await _storage.getRuntimeWorkDir();
-    final patched = ConfigSynthesizer.synthesize(
-      profile: _profiles[idx].copyWith(
+    final patched = _synthesizeProfile(
+      _profiles[idx].copyWith(
         rawSingBoxJson: parsed.rawSingBoxJson,
         nodes: parsed.nodes,
       ),
-      settings: effectiveSettings,
-      localRuleSetPaths: _localRuleSetPaths,
-      skipUncachedRemoteRuleSets: true,
     );
-    if (await engine.isAvailable()) {
+    final checked = await engine.isAvailable() &&
+        (engine is! MobileMethodChannelEngine || engine.supportsCoreCheck);
+    if (checked) {
       await engine.checkConfig(patched, workDir: workDir);
     }
 
@@ -3413,18 +2779,52 @@ class AppController extends ChangeNotifier {
       // 用户刚改的就是当前配置：界面上的 DNS / 路由要跟着新 JSON 走。
       await _syncDnsRouteFromActiveProfile();
     }
-    _infoBanner = 'JSON 配置已通过核心校验并保存';
+    _infoBanner = checked ? 'JSON 配置已通过核心校验并保存' : 'JSON 已保存，未进行内核校验';
     if (isConnected && _activeProfileId == profileId) {
       await reloadTunnelIfRunning();
     }
     notifyListeners();
   }
 
-  Future<String> validateConfigJson(String configJson) async {
+  /// 模拟作为新配置激活时的设置同步与运行时覆盖，不写入配置、不启动隧道。
+  ConfigDocument previewRuntimeDocument(ConfigDocument source) {
+    final parsed = ShareUriParser.parsePayload(source.source);
+    final profile = ProfileEntry(
+      id: 'preview',
+      name: '预览',
+      kind: ProfileKind.localConfig,
+      updatedAt: DateTime.now(),
+      nodes: parsed.nodes,
+      rawSingBoxJson: source.source,
+      selectedOutboundTag: parsed.nodes.firstOrNull?.tag ?? 'direct',
+    );
+    final imported = importDnsRouteFromConfig(source.root, _settings);
+    return ConfigDocument.parse(_synthesizeProfile(profile, settings: imported.settings));
+  }
+
+  /// 在打开迁移检查时重新读取，设置页切换引擎后旧的状态可能仍在显示。
+  Future<String> configTargetVersion() async {
     final engine = await _resolveEngine();
+    return ConfigCompatibility.normalize(await engine.getCoreVersion());
+  }
+
+  Future<String> validateConfigJson(String configJson, {String? targetVersion}) async {
+    ConfigDocument.parse(configJson).validate();
+    final engine = await _resolveEngine();
+    if (!await engine.isAvailable()) throw StateError('未找到可用内核，无法校验');
+    if (engine is MobileMethodChannelEngine && !engine.supportsCoreCheck) {
+      if (targetVersion != null) {
+        throw StateError('iOS 当前无法调用内核校验，不能自动迁移');
+      }
+      return '仅通过 JSON 结构与引用检查，iOS 当前无法调用内核校验';
+    }
+    final version = ConfigCompatibility.normalize(await engine.getCoreVersion());
+    if (targetVersion != null && ConfigCompatibility.normalize(targetVersion) != version) {
+      throw StateError('目标版本与当前内核不一致，请重新打开检查面板');
+    }
     final workDir = await _storage.getRuntimeWorkDir();
     await engine.checkConfig(configJson, workDir: workDir);
-    return '配置通过 ${engine.driverLabel} 语法与结构校验';
+    return '已通过 ${engine.driverLabel} $version 结构校验，未启动隧道';
   }
 
   Future<void> deleteProfile(String profileId) async {
@@ -3434,7 +2834,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     _profiles = _profiles.where((p) => p.id != profileId).toList();
-    _invalidateConfigGroupsCache();
+    _groupResolver.invalidate();
     if (_activeProfileId == profileId) {
       _activeProfileId = _profiles.first.id;
       await _storage.saveActiveProfileId(_activeProfileId);
@@ -3454,7 +2854,7 @@ class AppController extends ChangeNotifier {
     _profiles = _profiles
         .map((item) => item.id == updated.id ? updated : item)
         .toList();
-    _invalidateConfigGroupsCache();
+    _groupResolver.invalidate();
     await _storage.saveProfiles(_profiles);
     if (!silent) {
       notifyListeners();
@@ -3646,7 +3046,7 @@ class AppController extends ChangeNotifier {
   /// 测试钩子：直接注入一次流量采样，验证「值未变不通知」。
   @visibleForTesting
   void debugRecordTrafficSample(int upBps, int downBps) =>
-      _recordTrafficSample(upBps, downBps);
+      _telemetry.recordTrafficSample(upBps, downBps);
 
   /// 测试钩子：启动/停止轮询，验证重入守卫与代号失效。
   @visibleForTesting

@@ -6,6 +6,7 @@ import '../models/profile_entry.dart';
 import '../models/strategy_group_config.dart';
 import 'dns_route_builder.dart';
 import 'rule_set_catalog.dart';
+import 'strategy_groups.dart';
 
 /// 配置策略：所有配置合成路径（精简合成、分组增强模板、原生 JSON、
 /// 订阅模板）共用的「设置 → sing-box 配置」规则。
@@ -285,16 +286,12 @@ void injectCustomStrategyGroups(
     for (final member in group.members) {
       addMember(member);
     }
-    final keywords = group.filterKeywords
-        .map((item) => item.trim().toLowerCase())
-        .where((item) => item.isNotEmpty)
-        .toList(growable: false);
-    if (keywords.isNotEmpty) {
-      for (final entry in declaredTypes.entries) {
-        if (!isRealNode(entry.key)) continue;
-        final lower = entry.key.toLowerCase();
-        if (keywords.any(lower.contains)) addMember(entry.key);
-      }
+    final matched = matchNodeTags(
+      declaredTypes.keys.where(isRealNode),
+      group.filterKeywords,
+    );
+    for (final member in matched) {
+      addMember(member);
     }
     if (members.isEmpty) continue;
 
@@ -1028,7 +1025,7 @@ Map<String, dynamic> applySettingsOverlay(
     // 内核在拨号器初始化时才解析它，表现为
     // `initialize outbound[0]: domain resolver not found: orig-dns`，
     // check config 抓不到。必须全部清掉。
-    _dropStaleDomainResolvers(root);
+    dropStaleDomainResolvers(root);
   } else if (origin != ConfigOrigin.generated) {
     _overlayDns(
       root,
@@ -1106,7 +1103,7 @@ void _replaceProfileDns(
         if (rule['action'] != 'resolve') rule,
     ];
     root['route'] = route;
-    _dropStaleDomainResolvers(root);
+    dropStaleDomainResolvers(root);
     return;
   }
 
@@ -1119,7 +1116,7 @@ void _replaceProfileDns(
     knownRuleSetTags: knownRuleSetTags,
   );
   root['dns'] = dns;
-  _dropStaleDomainResolvers(root, dns);
+  dropStaleDomainResolvers(root, dns);
 
   final serverTags = <String>{
     for (final server in _asMapList(dns['servers']))
@@ -1309,7 +1306,7 @@ List<Map<String, dynamic>> _mergeRuleSets(
 ///
 /// [dns] 为 null 表示整个 `dns` 块已被删除（`dnsEnabled == false`）：此时
 /// 任何 `domain_resolver` 都没有可指向的服务器，全部清掉。
-void _dropStaleDomainResolvers(
+void dropStaleDomainResolvers(
   Map<String, dynamic> root, [
   Map<String, dynamic>? dns,
 ]) {
@@ -1458,7 +1455,7 @@ void _overlayRoute(
   final seen = <String>{for (final rule in rules) canonicalJson(rule)};
   final outbounds = _asMapList(root['outbounds']);
   final outboundTags = <String>{
-    for (final outbound in outbounds)
+    for (final outbound in [...outbounds, ..._asMapList(root['endpoints'])])
       if (outbound['tag'] is String) outbound['tag'] as String,
   };
   final dnsServerTags = <String>{
@@ -1556,10 +1553,11 @@ void _overlayRoute(
   route['rules'] = rules;
 
   final wanted = effectiveRouteFinal(settings);
-  if (settings.routingMode == RoutingMode.direct ||
-      outboundTags.contains(wanted) ||
-      route['final'] == null) {
+  if (outboundTags.contains(wanted)) {
     route['final'] = wanted;
+  } else if (settings.routingMode == RoutingMode.direct &&
+      outboundTags.contains(directTag)) {
+    route['final'] = directTag;
   }
 
   root['route'] = route;

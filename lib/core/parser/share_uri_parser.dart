@@ -1,12 +1,10 @@
 import 'dart:convert';
 
+import '../config/config_document.dart';
 import '../models/proxy_node.dart';
 
 class ParsedSubscriptionPayload {
-  const ParsedSubscriptionPayload({
-    required this.nodes,
-    this.rawSingBoxJson,
-  });
+  const ParsedSubscriptionPayload({required this.nodes, this.rawSingBoxJson});
 
   final List<ProxyNode> nodes;
   final String? rawSingBoxJson;
@@ -31,25 +29,19 @@ class ShareUriParser {
 
     // 1. Check if payload is already a sing-box JSON config.
     if (trimmed.startsWith('{')) {
-      final decoded = jsonDecode(trimmed);
-      if (decoded is Map) {
-        final map = Map<String, dynamic>.from(decoded);
-        final outboundsRaw = map['outbounds'];
-        final nodes = <ProxyNode>[];
-        if (outboundsRaw is List) {
-          for (final item in outboundsRaw.whereType<Map>()) {
-            final outbound = Map<String, dynamic>.from(item);
-            final type = ((outbound['type'] as String?) ?? '').toLowerCase();
-            if (_nonEndpointOutboundTypes.contains(type)) continue;
-            nodes.add(ProxyNode.fromSingBoxOutbound(outbound));
-          }
+      final map = ConfigDocument.parse(trimmed).root;
+      final outboundsRaw = map['outbounds'];
+      final nodes = <ProxyNode>[];
+      if (outboundsRaw is List) {
+        for (final item in outboundsRaw.whereType<Map>()) {
+          final outbound = Map<String, dynamic>.from(item);
+          if (outbound['type'] is! String) continue;
+          final type = (outbound['type'] as String).toLowerCase();
+          if (_nonEndpointOutboundTypes.contains(type)) continue;
+          nodes.add(ProxyNode.fromSingBoxOutbound(outbound));
         }
-        const encoder = JsonEncoder.withIndent('  ');
-        return ParsedSubscriptionPayload(
-          nodes: nodes,
-          rawSingBoxJson: encoder.convert(map),
-        );
       }
+      return ParsedSubscriptionPayload(nodes: nodes, rawSingBoxJson: rawInput);
     }
 
     // 2. Decode Base64 if input does not directly contain scheme:// lines.
@@ -96,7 +88,8 @@ class ShareUriParser {
         return _parseTrojan(line, fallbackIndex);
       } else if (lower.startsWith('ss://')) {
         return _parseShadowsocks(line, fallbackIndex);
-      } else if (lower.startsWith('hysteria2://') || lower.startsWith('hy2://')) {
+      } else if (lower.startsWith('hysteria2://') ||
+          lower.startsWith('hy2://')) {
         return _parseHysteria2(line, fallbackIndex);
       } else if (lower.startsWith('tuic://')) {
         return _parseTuic(line, fallbackIndex);
@@ -436,10 +429,7 @@ class ShareUriParser {
         if ((shortId ?? '').trim().isNotEmpty) 'short_id': shortId!.trim(),
       };
     } else if (fp.isNotEmpty) {
-      tls['utls'] = {
-        'enabled': true,
-        'fingerprint': fp,
-      };
+      tls['utls'] = {'enabled': true, 'fingerprint': fp};
     }
 
     return tls;

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../config/config_compatibility.dart';
 import '../models/profile_entry.dart';
 import 'share_uri_parser.dart';
 
@@ -58,7 +59,7 @@ class SubscriptionFetcher {
     final response = await _client.get(
       uri,
       headers: const {
-        'User-Agent': 'sing-box/1.14.6 Meridian/1.0',
+        'User-Agent': 'sing-box/${ConfigCompatibility.bundledVersion} Meridian/1.0',
         'Accept': 'application/json, text/plain, */*',
       },
     ).timeout(const Duration(seconds: 20));

@@ -3,13 +3,16 @@ import 'dart:convert';
 import '../models/app_settings.dart';
 import '../models/config_generator_recipe.dart';
 import '../models/profile_entry.dart';
-import '../models/proxy_node.dart';
 import 'app_grouper.dart';
+import 'config_document.dart';
 import 'config_policy.dart';
 import 'dns_route_builder.dart';
+import 'generator_nodes.dart';
 import 'node_grouper.dart';
 import 'outbound_graph.dart';
 import 'rule_set_catalog.dart';
+
+part 'generator_routing.dart';
 
 /// 配置生成器的输出结果。
 class ConfigGenerateResult {
@@ -18,6 +21,7 @@ class ConfigGenerateResult {
     required this.configMap,
     required this.nodeCount,
     required this.filteredOutCount,
+    this.duplicateCount = 0,
     required this.groupTags,
     required this.warnings,
   });
@@ -26,6 +30,7 @@ class ConfigGenerateResult {
   final Map<String, dynamic> configMap;
   final int nodeCount;
   final int filteredOutCount;
+  final int duplicateCount;
   final List<String> groupTags;
   final List<String> warnings;
 }
@@ -140,16 +145,12 @@ class ConfigGenerator {
   }) {
     final warnings = <String>[];
 
-    // 1. 汇总所选订阅源节点并清洗/过滤/去重。
-    final sourceProfiles = _resolveSourceProfiles(
+    final collected = GeneratorNodes.collect(
       recipe: recipe,
       profiles: profiles,
       activeProfile: activeProfile,
       warnings: warnings,
-    );
-    final collected = _collectAndCleanNodes(
-      recipe: recipe,
-      sourceProfiles: sourceProfiles,
+      reservedTags: _reservedTags,
     );
     final nodeOutbounds = collected.outbounds;
     final nodeTags = nodeOutbounds.map((m) => m['tag'] as String).toList();
@@ -157,9 +158,9 @@ class ConfigGenerator {
 
     if (!hasNodes) {
       warnings.add(
-        collected.rawCount == 0
+        collected.rawCount == collected.invalid
             ? '当前所选订阅不包含可用节点，代理出站已退化为 direct。'
-            : '所有 ${collected.rawCount} 个节点均被关键词过滤排除，代理出站已退化为 direct。',
+            : '没有节点符合当前过滤条件，代理出站已退化为 direct。',
       );
     }
 
@@ -171,9 +172,7 @@ class ConfigGenerator {
     final regions = recipe.enableRegionGroups && hasNodes
         ? groupByRegion(nodeTags)
         : const <RegionGroup, List<String>>{};
-    final regionTags = <String>[
-      for (final r in regions.keys) 'region-${r.id}',
-    ];
+    final regionTags = <String>[for (final r in regions.keys) 'region-${r.id}'];
 
     final enabledAppIds = recipe.enabledAppGroupIds.toSet();
     final apps = <AppGroup>[
@@ -266,11 +265,11 @@ class ConfigGenerator {
         warnings.add('自定义策略组「$cleanTag」与内置或已有出站重名，已跳过。');
         continue;
       }
-      final matchedNodes = _filterTagsByKeywords(
-        nodeTags,
-        includeKeywords: group.includeKeywords,
-        excludeKeywords: group.excludeKeywords,
+      final filter = NodeNameFilter(
+        group.includeKeywords,
+        group.excludeKeywords,
       );
+      final matchedNodes = nodeTags.where(filter.accepts).toList();
       if (matchedNodes.isEmpty) {
         warnings.add('自定义策略组「$cleanTag」未匹配到任何节点，已省略。');
         continue;
@@ -388,33 +387,35 @@ class ConfigGenerator {
       for (final entry in ruleSetEntries) entry['tag'] as String,
     };
 
-    // 5. DNS 构建（sing-box v1.14 规范：含 FakeIP / 国内外分离 / 零悬空引用）。
+    // 两张规则表从同一份分流顺序生成。高级 JSON 在最后整体替换数组。
+    final routing = _GeneratorRouting.build(
+      recipe: recipe,
+      nodeOutbounds: nodeOutbounds,
+      apps: apps,
+      primaryProxyTag: primaryProxyTag,
+      customGroups: activeCustomGroups,
+      knownRuleSetTags: knownRuleSetTags,
+    );
+    final ruleSettings = recipe.includeSettingsUserRules
+        ? _withoutGeneratorDefaults(settings)
+        : settings;
     final dnsBlock = recipe.enableDns
         ? _buildDnsBlock(
             recipe: recipe,
-            settings: settings,
+            settings: ruleSettings,
             hasNodes: hasNodes,
             primaryProxyTag: primaryProxyTag,
-            apps: apps,
+            routing: routing,
             knownRuleSetTags: knownRuleSetTags,
           )
         : null;
 
-    // 6. 路由规则与兜底出口构建。
-    final routeFinal = switch (recipe.finalPolicy) {
-      GeneratorFinalPolicy.direct => 'direct',
-      GeneratorFinalPolicy.proxy => hasNodes ? primaryProxyTag : 'direct',
-      GeneratorFinalPolicy.selector =>
-        useGroupedLayout ? 'final' : (hasNodes ? 'proxy' : 'direct'),
-    };
-
     final routeRules = _buildRouteRules(
       recipe: recipe,
-      settings: settings,
+      settings: ruleSettings,
       hasNodes: hasNodes,
       primaryProxyTag: primaryProxyTag,
-      apps: apps,
-      customGroups: activeCustomGroups,
+      routing: routing,
       knownRuleSetTags: knownRuleSetTags,
       outboundTags: outboundTags,
     );
@@ -424,7 +425,7 @@ class ConfigGenerator {
       if (recipe.enableDns) 'default_domain_resolver': 'dns-direct',
       if (ruleSetEntries.isNotEmpty) 'rule_set': ruleSetEntries,
       'rules': routeRules,
-      'final': routeFinal,
+      'final': routing.routeFinal,
     };
 
     // 7. 控制面与缓存文件（支持 OpenWrt 外部面板与 FakeIP 持久化）。
@@ -450,173 +451,45 @@ class ConfigGenerator {
       'inbounds': inbounds,
       'outbounds': outbounds,
       'route': routeBlock,
-      'experimental': {
-        'clash_api': clashApi,
-        'cache_file': cacheFile,
-      },
+      'experimental': {'clash_api': clashApi, 'cache_file': cacheFile},
     };
 
-    // 8. 出站引用图自检：把任何结构异常直接反馈在 warnings 里。
+    // 先清理订阅带入的旧引用，再应用显式覆盖。覆盖造成的悬空引用须报错。
+    dropStaleDomainResolvers(configMap, dnsBlock);
     final graphIssues = findOutboundGraphIssues(configMap);
-    warnings.addAll(graphIssues);
-
+    if (graphIssues.isNotEmpty) throw FormatException(graphIssues.join('；'));
+    var output = configMap;
+    var count = nodeOutbounds.length;
+    if (recipe.overrides.isNotEmpty) {
+      final base = ConfigDocument.parse(jsonEncode(configMap));
+      final merged = base.overlay(recipe.overrides);
+      merged.validate();
+      output = merged.root;
+      final changes = base.changesTo(output);
+      if (changes.isNotEmpty) warnings.add('高级覆盖生效 · ${changes.length} 处变更');
+      if (recipe.overrides.containsKey('outbounds')) {
+        groupTags.clear();
+        count = 0;
+        for (final item
+            in (output['outbounds'] as List? ?? const []).whereType<Map>()) {
+          if (item['type'] == 'selector' || item['type'] == 'urltest') {
+            groupTags.add(item['tag']?.toString() ?? '');
+          } else if (!const {'direct', 'block', 'dns'}.contains(item['type'])) {
+            count++;
+          }
+        }
+        warnings.add('outbounds 已整体替换，自动分组和订阅节点不再决定出站列表。');
+      }
+    }
     return ConfigGenerateResult(
-      configJson: _prettyEncoder.convert(configMap),
-      configMap: configMap,
-      nodeCount: nodeOutbounds.length,
+      configJson: _prettyEncoder.convert(output),
+      configMap: output,
+      nodeCount: count,
       filteredOutCount: collected.filteredOutCount,
+      duplicateCount: collected.duplicates,
       groupTags: groupTags,
       warnings: warnings,
     );
-  }
-
-  List<ProfileEntry> _resolveSourceProfiles({
-    required ConfigGeneratorRecipe recipe,
-    required List<ProfileEntry> profiles,
-    required ProfileEntry? activeProfile,
-    required List<String> warnings,
-  }) {
-    if (recipe.usesAllProfiles) {
-      return profiles;
-    }
-    if (recipe.usesActiveProfile) {
-      if (activeProfile != null) return <ProfileEntry>[activeProfile];
-      return profiles.isNotEmpty ? <ProfileEntry>[profiles.first] : const [];
-    }
-    final byId = <String, ProfileEntry>{for (final p in profiles) p.id: p};
-    final selected = <ProfileEntry>[];
-    for (final id in recipe.profileIds) {
-      final found = byId[id];
-      if (found != null) {
-        selected.add(found);
-      } else {
-        warnings.add('所选订阅 ID「$id」已不存在，已跳过。');
-      }
-    }
-    if (selected.isEmpty && activeProfile != null) {
-      warnings.add('指定订阅均已失效，已回退至当前活动订阅「${activeProfile.name}」。');
-      return <ProfileEntry>[activeProfile];
-    }
-    return selected;
-  }
-
-  _CollectedNodes _collectAndCleanNodes({
-    required ConfigGeneratorRecipe recipe,
-    required List<ProfileEntry> sourceProfiles,
-  }) {
-    final result = <Map<String, dynamic>>[];
-    final usedTags = <String>{..._reservedTags};
-    final seenFingerprints = <String>{};
-    var rawCount = 0;
-    var filteredOutCount = 0;
-    final multiSource = sourceProfiles.length > 1;
-
-    for (final profile in sourceProfiles) {
-      final prefix =
-          (recipe.prefixWithProfileName ||
-              (multiSource && recipe.prefixWithProfileName))
-          ? '${profile.name.trim()} | '
-          : '';
-
-      for (final node in profile.nodes) {
-        final sanitized = ProxyNode.sanitizeOutbound(
-          Map<String, dynamic>.from(node.outboundConfig),
-        );
-        final rawTag = (sanitized['tag'] as String?)?.trim() ?? '';
-        if (sanitized.isEmpty || rawTag.isEmpty) continue;
-        rawCount++;
-
-        final displayTag = prefix.isEmpty ? rawTag : '$prefix$rawTag';
-        if (!_matchesNodeFilters(
-          displayTag,
-          includeKeywords: recipe.includeKeywords,
-          excludeKeywords: recipe.excludeKeywords,
-        )) {
-          filteredOutCount++;
-          continue;
-        }
-
-        if (recipe.deduplicateNodes) {
-          final fp = _nodeFingerprint(sanitized);
-          if (fp.isNotEmpty && !seenFingerprints.add(fp)) {
-            filteredOutCount++;
-            continue;
-          }
-        }
-
-        final uniqueTag = _dedupeTag(displayTag, usedTags);
-        sanitized['tag'] = uniqueTag;
-        result.add(sanitized);
-      }
-    }
-
-    return _CollectedNodes(
-      outbounds: result,
-      rawCount: rawCount,
-      filteredOutCount: filteredOutCount,
-    );
-  }
-
-  bool _matchesNodeFilters(
-    String tag, {
-    required List<String> includeKeywords,
-    required List<String> excludeKeywords,
-  }) {
-    final lower = tag.toLowerCase();
-    for (final kw in excludeKeywords) {
-      final needle = kw.trim().toLowerCase();
-      if (needle.isNotEmpty && lower.contains(needle)) return false;
-    }
-    final activeIncludes = includeKeywords
-        .map((k) => k.trim().toLowerCase())
-        .where((k) => k.isNotEmpty)
-        .toList();
-    if (activeIncludes.isEmpty) return true;
-    return activeIncludes.any(lower.contains);
-  }
-
-  List<String> _filterTagsByKeywords(
-    List<String> tags, {
-    required List<String> includeKeywords,
-    required List<String> excludeKeywords,
-  }) {
-    return tags
-        .where(
-          (tag) => _matchesNodeFilters(
-            tag,
-            includeKeywords: includeKeywords,
-            excludeKeywords: excludeKeywords,
-          ),
-        )
-        .toList();
-  }
-
-  String _nodeFingerprint(Map<String, dynamic> outbound) {
-    final type = outbound['type'];
-    final server = outbound['server'];
-    final port = outbound['server_port'];
-    if (type is! String || server is! String || port == null) return '';
-    final id =
-        outbound['uuid'] ??
-        outbound['password'] ??
-        outbound['private_key'] ??
-        '';
-    final sni = outbound['tls'] is Map
-        ? (outbound['tls'] as Map)['server_name'] ?? ''
-        : '';
-    return '$type|$server:$port|$id|$sni';
-  }
-
-  String _dedupeTag(String candidate, Set<String> used) {
-    var base = candidate.trim();
-    if (base.isEmpty) base = 'node';
-    if (used.add(base)) return base;
-    var index = 2;
-    while (true) {
-      final next = '$base #$index';
-      if (used.add(next)) return next;
-      index++;
-    }
   }
 
   List<Map<String, dynamic>> _buildInbounds(
@@ -732,7 +605,7 @@ class ConfigGenerator {
     required AppSettings settings,
     required bool hasNodes,
     required String primaryProxyTag,
-    required List<AppGroup> apps,
+    required _GeneratorRouting routing,
     required Set<String> knownRuleSetTags,
   }) {
     final servers = <Map<String, dynamic>>[
@@ -756,41 +629,22 @@ class ConfigGenerator {
     final serverTags = <String>{for (final s in servers) s['tag'] as String};
 
     final rules = <Map<String, dynamic>>[
-      {'clash_mode': 'direct', 'server': 'dns-direct'},
-      if (hasNodes) {'clash_mode': 'global', 'server': 'dns-remote'},
+      // 节点的解析不能经由正在建立的代理，也不能命中 FakeIP。
+      if (routing.nodeDomains.isNotEmpty)
+        {'domain': routing.nodeDomains, 'server': 'dns-direct'},
+      ...dnsRulePrelude(
+        settings,
+        hasNodes: hasNodes,
+        directTag: 'dns-direct',
+        remoteTag: 'dns-remote',
+      ),
+      if (recipe.bypassLanAndChina)
+        {
+          'domain_suffix': DnsRouteDefaults.lanDomainSuffixes,
+          'server': 'dns-local',
+        },
+      if (routing.ads != null) {...routing.ads!, 'action': 'reject'},
     ];
-
-    if (recipe.blockAds) {
-      if (knownRuleSetTags.contains('category-ads-all')) {
-        rules.add({'rule_set': 'category-ads-all', 'action': 'reject'});
-      } else {
-        rules.add({
-          'domain_suffix': _builtinAdDomainSuffixes,
-          'action': 'reject',
-        });
-      }
-    }
-
-    if (hasNodes) {
-      for (final app in apps) {
-        rules.add({
-          'domain_suffix': app.domains,
-          'server': recipe.enableFakeIp ? 'dns-fakeip' : 'dns-remote',
-        });
-      }
-    }
-
-    if (recipe.bypassLanAndChina) {
-      if (knownRuleSetTags.contains('geosite-cn')) {
-        rules.add({'rule_set': 'geosite-cn', 'server': 'dns-direct'});
-      } else {
-        rules.add({
-          'domain_suffix': DnsRouteDefaults.chinaDomainSuffixes,
-          'server': 'dns-direct',
-        });
-      }
-    }
-
     if (recipe.includeSettingsUserRules) {
       final remapped = userDnsRules(
         settings,
@@ -846,32 +700,12 @@ class ConfigGenerator {
       }
     }
 
-    if (recipe.enableFakeIp) {
-      rules.add({
-        'query_type': recipe.enableIpv6
-            ? const <String>['A', 'AAAA']
-            : const <String>['A'],
-        'server': 'dns-fakeip',
-      });
-    } else if (hasNodes && knownRuleSetTags.contains('geosite-geolocation-!cn')) {
-      rules.add({
-        'rule_set': 'geosite-geolocation-!cn',
-        'server': 'dns-remote',
-      });
-    }
-
-    final dnsFinal = hasNodes
-        ? (recipe.finalPolicy == GeneratorFinalPolicy.direct
-              ? 'dns-direct'
-              : 'dns-remote')
-        : 'dns-direct';
+    rules.addAll(routing.dnsRules(recipe));
 
     return {
       'servers': servers,
       'rules': rules,
-      'final': dnsFinal,
-      if (settings.dnsIndependentCache || recipe.enableFakeIp)
-        'independent_cache': true,
+      'final': routing.dnsFinal,
       'strategy': recipe.dnsStrategy,
     };
   }
@@ -881,46 +715,23 @@ class ConfigGenerator {
     required AppSettings settings,
     required bool hasNodes,
     required String primaryProxyTag,
-    required List<AppGroup> apps,
-    required List<_BuiltCustomGroup> customGroups,
+    required _GeneratorRouting routing,
     required Set<String> knownRuleSetTags,
     required Set<String> outboundTags,
   }) {
     final rules = <Map<String, dynamic>>[
-      {'action': 'sniff'},
-      {'protocol': 'dns', 'action': 'hijack-dns'},
-      {'clash_mode': 'direct', 'outbound': 'direct'},
-      if (hasNodes) {'clash_mode': 'global', 'outbound': primaryProxyTag},
-      if (recipe.bypassLanAndChina) {'ip_is_private': true, 'outbound': 'direct'},
+      ...routeRulePrelude(
+        settings.copyWith(bypassLanAndChina: recipe.bypassLanAndChina),
+        hasNodes: hasNodes,
+        proxyTag: primaryProxyTag,
+      ),
+      if (recipe.bypassLanAndChina)
+        {
+          'domain_suffix': DnsRouteDefaults.lanDomainSuffixes,
+          'outbound': 'direct',
+        },
+      if (routing.ads != null) {...routing.ads!, 'action': 'reject'},
     ];
-
-    if (recipe.blockAds) {
-      if (knownRuleSetTags.contains('category-ads-all')) {
-        rules.add({'rule_set': 'category-ads-all', 'action': 'reject'});
-      } else {
-        rules.add({
-          'domain_suffix': _builtinAdDomainSuffixes,
-          'action': 'reject',
-        });
-      }
-    }
-
-    // 自定义分组附带的域名规则优先于通用应用规则，方便定向覆盖。
-    for (final custom in customGroups) {
-      if (custom.domainSuffixes.isEmpty) continue;
-      rules.add({
-        'domain_suffix': custom.domainSuffixes,
-        'outbound': custom.tag,
-      });
-    }
-
-    for (final app in apps) {
-      rules.add({
-        'domain_suffix': app.domains,
-        'outbound': 'app-${app.id}',
-      });
-    }
-
     if (recipe.includeSettingsUserRules) {
       final userRules = userRouteRules(
         settings,
@@ -938,43 +749,20 @@ class ConfigGenerator {
       }
     }
 
-    if (recipe.bypassLanAndChina) {
-      if (knownRuleSetTags.contains('geosite-cn')) {
-        rules.add({'rule_set': 'geosite-cn', 'outbound': 'direct'});
-      } else if (!recipe.includeSettingsUserRules) {
-        rules.add({
-          'domain_suffix': DnsRouteDefaults.chinaDomainSuffixes,
-          'outbound': 'direct',
-        });
-      }
-      if (knownRuleSetTags.contains('geoip-cn')) {
-        rules.add({'rule_set': 'geoip-cn', 'outbound': 'direct'});
-      } else {
-        rules.add({'ip_cidr': _chinaCidrs, 'outbound': 'direct'});
-      }
+    for (final rule in routing.domains) {
+      rules.add({...rule.match, 'outbound': rule.outbound});
     }
-
-    if (hasNodes && knownRuleSetTags.contains('geosite-geolocation-!cn')) {
+    if (recipe.bypassLanAndChina) {
       rules.add({
-        'rule_set': 'geosite-geolocation-!cn',
-        'outbound': primaryProxyTag,
+        if (knownRuleSetTags.contains('geoip-cn'))
+          'rule_set': 'geoip-cn'
+        else
+          'ip_cidr': _chinaCidrs,
+        'outbound': 'direct',
       });
     }
-
     return rules;
   }
-}
-
-class _CollectedNodes {
-  const _CollectedNodes({
-    required this.outbounds,
-    required this.rawCount,
-    required this.filteredOutCount,
-  });
-
-  final List<Map<String, dynamic>> outbounds;
-  final int rawCount;
-  final int filteredOutCount;
 }
 
 class _BuiltCustomGroup {

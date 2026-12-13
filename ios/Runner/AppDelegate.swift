@@ -47,7 +47,8 @@ import UIKit
       result(resolveSharedDataDir())
 
     case "getVersion":
-      result("1.14.6")
+      // Only the tunnel extension links Boxcore. Runner cannot report its version.
+      result("")
 
     case "checkConfig":
       let args = call.arguments as? [String: Any]
@@ -81,7 +82,7 @@ import UIKit
     case "getStatus":
       NETunnelProviderManager.loadAllFromPreferences { managers, _ in
         guard let manager = managers?.first else {
-          result(["running": false, "version": "1.14.6", "startedAt": 0, "memoryBytes": 0])
+          result(["running": false, "version": "", "startedAt": 0, "memoryBytes": 0])
           return
         }
         let status = manager.connection.status
@@ -89,7 +90,7 @@ import UIKit
         let startedMs = Int64((manager.connection.connectedDate?.timeIntervalSince1970 ?? 0) * 1000)
         result([
           "running": isRunning,
-          "version": "1.14.6",
+          "version": "",
           "startedAt": startedMs,
           "memoryBytes": 0
         ])

@@ -861,12 +861,16 @@ class RouteRule {
 class DnsRouteDefaults {
   const DnsRouteDefaults._();
 
-  static const List<String> chinaDomainSuffixes = [
-    '.cn',
-    '.中国',
+  static const List<String> lanDomainSuffixes = [
     '.local',
     '.lan',
     '.internal',
+  ];
+
+  static const List<String> chinaDomainSuffixes = [
+    '.cn',
+    '.中国',
+    ...lanDomainSuffixes,
     // Portals / search / social
     'baidu.com',
     'bdstatic.com',

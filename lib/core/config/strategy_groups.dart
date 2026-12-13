@@ -1,5 +1,22 @@
 import '../models/proxy_node.dart';
 
+/// 按关键词匹配当前配置的节点 tag（大小写不敏感，任一关键词命中即可）。
+List<String> matchNodeTags(Iterable<String> tags, List<String> keywords) {
+  final normalized = keywords
+      .map((item) => item.trim().toLowerCase())
+      .where((item) => item.isNotEmpty)
+      .toList(growable: false);
+  if (normalized.isEmpty) return const [];
+  final matches = <String>{};
+  for (final raw in tags) {
+    final tag = raw.trim();
+    if (tag.isEmpty || matches.contains(tag)) continue;
+    final lower = tag.toLowerCase();
+    if (normalized.any(lower.contains)) matches.add(tag);
+  }
+  return matches.toList();
+}
+
 /// 哪些 sing-box outbound 类型会被当成「策略组」展示。
 ///
 /// 兼容 Clash/Mihomo 风格的别名（`select` / `url-test`），订阅里偶尔会出现。

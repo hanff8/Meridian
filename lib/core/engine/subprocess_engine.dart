@@ -90,7 +90,8 @@ class SubprocessSingBoxEngine implements SingBoxEngine {
 
   @override
   Future<String> getCoreVersion() async {
-    if (_cachedVersion.isNotEmpty) return _cachedVersion;
+    // 显式检查必须重新读取，用户可能在原路径替换了二进制文件。
+    _cachedVersion = '';
     final bin = resolveBinaryPath(
       customPath: customBinaryPath,
       managedDir: managedDir,
@@ -214,7 +215,7 @@ class SubprocessSingBoxEngine implements SingBoxEngine {
     return EngineRuntimeStatus(
       running: _process != null,
       driverName: driverLabel,
-      coreVersion: await getCoreVersion(),
+      coreVersion: _cachedVersion.isEmpty ? await getCoreVersion() : _cachedVersion,
       startedAt: _startedAt,
       lastError: _lastError,
     );

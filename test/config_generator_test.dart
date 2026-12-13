@@ -78,6 +78,35 @@ List<String> _tags(Map<String, dynamic> cfg) =>
 
 void main() {
   group('ConfigGenerator 核心生成逻辑', () {
+    test('去重忽略名称与字典顺序，保留不同传输配置，避免与内置出站重名', () {
+      final node = _vless('region-hk', 'hk.example.net');
+      final profile = _profileA().copyWith(nodes: [
+        node,
+        node.copyWith(outboundConfig: {
+          ...Map.fromEntries(node.outboundConfig.entries.toList().reversed),
+          'tag': '别名',
+        }),
+        node.copyWith(outboundConfig: {
+          ...node.outboundConfig,
+          'tag': 'app-streaming',
+          'transport': {'type': 'ws', 'path': '/test'},
+        }),
+        node.copyWith(outboundConfig: const {}),
+      ]);
+      final result = ConfigSynthesizer.generateFromRecipe(
+        recipe: ConfigGeneratorCatalog.tunGrouped,
+        profiles: [profile],
+        settings: const AppSettings(),
+      );
+      expect(result.nodeCount, 2);
+      expect(result.filteredOutCount, 2);
+      expect(result.duplicateCount, 1);
+      expect(result.warnings.single, contains('跳过 1 条'));
+      expect(findOutboundGraphIssues(result.configMap), isEmpty);
+      expect(_tags(result.configMap), containsAll(['node-region-hk', 'node-app-streaming']));
+      expect(node.outboundConfig['tag'], 'region-hk');
+    });
+
     test('默认本机 TUN 分流方案：自动滤除无效节点、地区与应分组健康无环', () {
       final result = const ConfigGenerator().generate(
         recipe: ConfigGeneratorCatalog.tunGrouped,
@@ -339,6 +368,22 @@ void main() {
               ],
             ),
             profiles: [_profileA()],
+          ),
+          (
+            name: '订阅节点引用旧 DNS 服务器时清除悬空引用',
+            recipe: ConfigGeneratorCatalog.ruleLite.copyWith(
+              mixedPort: 48895,
+              clashApiListen: '127.0.0.1:49895',
+            ),
+            profiles: [
+              _profileA().copyWith(nodes: [
+                for (final node in _profileA().nodes)
+                  node.copyWith(outboundConfig: {
+                    ...node.outboundConfig,
+                    'domain_resolver': 'removed-dns',
+                  }),
+              ]),
+            ],
           ),
           (
             name: '零节点退化配置',

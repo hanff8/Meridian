@@ -92,14 +92,17 @@ class MobileMethodChannelEngine implements SingBoxEngine {
 
   @override
   Future<String> getCoreVersion() async {
-    if (!await isAvailable()) return '';
+    if (!await isAvailable() || !supportsCoreCheck) return '';
     try {
       final version = await _channel.invokeMethod<String>('getVersion');
-      return version ?? '1.14.6';
+      return version ?? '';
     } catch (_) {
-      return '1.14.6';
+      return '';
     }
   }
+
+  // Runner 目前只能调用 JSONSerialization，Boxcore 仅链接在隧道扩展中。
+  bool get supportsCoreCheck => AppSettings.effectiveMobilePlatform != TargetPlatform.iOS;
 
   @override
   Future<void> checkConfig(String configJson, {required String workDir}) async {
@@ -112,8 +115,8 @@ class MobileMethodChannelEngine implements SingBoxEngine {
     final res = await _channel.invokeMapMethod<String, dynamic>('checkConfig', {
       'config': configJson,
     });
-    if (res != null && res['ok'] == false) {
-      throw Exception(res['error'] ?? '移动端核心配置校验失败');
+    if (res?['ok'] != true) {
+      throw Exception(res?['error'] ?? '移动端核心配置校验失败');
     }
   }
 
@@ -156,7 +159,7 @@ class MobileMethodChannelEngine implements SingBoxEngine {
       return EngineRuntimeStatus(
         running: (res['running'] as bool?) ?? false,
         driverName: driverLabel,
-        coreVersion: (res['version'] as String?) ?? '1.14.6',
+        coreVersion: (res['version'] as String?) ?? '',
         startedAt: startedMs > 0
             ? DateTime.fromMillisecondsSinceEpoch(startedMs)
             : null,

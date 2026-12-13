@@ -52,6 +52,9 @@ enum GeneratorFinalPolicy {
 
   const GeneratorFinalPolicy(this.id, this.label);
 
+  /// 独立 final 选择器初始选中 connect，按默认代理的顺序生成。
+  bool get defaultsToProxy => this != GeneratorFinalPolicy.direct;
+
   final String id;
   final String label;
 
@@ -94,6 +97,7 @@ class CustomGeneratorGroup {
     this.excludeKeywords = const <String>[],
     this.includeDirect = false,
     this.domainSuffixes = const <String>[],
+    this.extensions = const {},
   });
 
   final String id;
@@ -103,6 +107,7 @@ class CustomGeneratorGroup {
   final List<String> excludeKeywords;
   final bool includeDirect;
   final List<String> domainSuffixes;
+  final Map<String, dynamic> extensions;
 
   CustomGeneratorGroup copyWith({
     String? id,
@@ -121,10 +126,12 @@ class CustomGeneratorGroup {
       excludeKeywords: excludeKeywords ?? this.excludeKeywords,
       includeDirect: includeDirect ?? this.includeDirect,
       domainSuffixes: domainSuffixes ?? this.domainSuffixes,
+      extensions: extensions,
     );
   }
 
   Map<String, dynamic> toJson() => {
+    ...extensions,
     'id': id,
     'tag': tag,
     'type': type.id,
@@ -156,8 +163,14 @@ class CustomGeneratorGroup {
       excludeKeywords: readList('excludeKeywords'),
       includeDirect: (json['includeDirect'] as bool?) ?? false,
       domainSuffixes: readList('domainSuffixes'),
+      extensions: Map.of(json)
+        ..removeWhere((key, _) => _knownKeys.contains(key)),
     );
   }
+  static final _knownKeys = const CustomGeneratorGroup(
+    id: '',
+    tag: '',
+  ).toJson().keys.toSet();
 }
 
 /// 完整的 sing-box 配置生成器方案（可持久化的配置配方）。
@@ -204,6 +217,8 @@ class ConfigGeneratorRecipe {
     this.bypassLanAndChina = true,
     this.blockAds = false,
     this.includeSettingsUserRules = true,
+    this.overrides = const {},
+    this.extensions = const {},
   });
 
   /// 特殊订阅源标记：合并本机全部已导入订阅的节点。
@@ -285,6 +300,14 @@ class ConfigGeneratorRecipe {
   final bool blockAds;
   final bool includeSettingsUserRules;
 
+  /// 用户显式指定的 JSON Merge Patch。与未识别的方案元数据分开保存。
+  final Map<String, dynamic> overrides;
+  final Map<String, dynamic> extensions;
+  static final _knownKeys = const ConfigGeneratorRecipe(
+    id: '',
+    name: '',
+  ).toJson().keys.toSet();
+
   bool get usesAllProfiles => profileIds.contains(allProfilesToken);
   bool get usesActiveProfile => profileIds.isEmpty;
 
@@ -330,6 +353,7 @@ class ConfigGeneratorRecipe {
     bool? bypassLanAndChina,
     bool? blockAds,
     bool? includeSettingsUserRules,
+    Map<String, dynamic>? overrides,
   }) {
     return ConfigGeneratorRecipe(
       id: id ?? this.id,
@@ -375,10 +399,14 @@ class ConfigGeneratorRecipe {
       blockAds: blockAds ?? this.blockAds,
       includeSettingsUserRules:
           includeSettingsUserRules ?? this.includeSettingsUserRules,
+      overrides: overrides ?? this.overrides,
+      extensions: extensions,
     );
   }
 
   Map<String, dynamic> toJson() => {
+    ...extensions,
+    'overrides': overrides,
     'id': id,
     'name': name,
     'description': description,
@@ -450,17 +478,19 @@ class ConfigGeneratorRecipe {
     }
 
     final validAppIds = {for (final app in appCatalog) app.id};
-    final rawAppIds = readStrList('enabledAppGroupIds', defaultAppGroupIds)
-        .where(validAppIds.contains)
-        .toList();
+    final rawAppIds = readStrList(
+      'enabledAppGroupIds',
+      defaultAppGroupIds,
+    ).where(validAppIds.contains).toList();
 
     final rawCustomGroups = json['customGroups'];
     final customGroups = rawCustomGroups is List
         ? rawCustomGroups
               .whereType<Map>()
               .map(
-                (item) =>
-                    CustomGeneratorGroup.fromJson(Map<String, dynamic>.from(item)),
+                (item) => CustomGeneratorGroup.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
               )
               .toList()
         : const <CustomGeneratorGroup>[];
@@ -502,14 +532,17 @@ class ConfigGeneratorRecipe {
       tunAutoRoute: readBool('tunAutoRoute', true),
       tunStrictRoute: readBool('tunStrictRoute', true),
       enableIpv6: readBool('enableIpv6', false),
-      clashApiListen: readStr('clashApiListen', '127.0.0.1:19090').trim().isEmpty
+      clashApiListen:
+          readStr('clashApiListen', '127.0.0.1:19090').trim().isEmpty
           ? '127.0.0.1:19090'
           : readStr('clashApiListen', '127.0.0.1:19090').trim(),
       clashApiSecret: readStr('clashApiSecret'),
       clashApiDefaultMode:
-          const {'rule', 'global', 'direct'}.contains(
-                json['clashApiDefaultMode'],
-              )
+          const {
+            'rule',
+            'global',
+            'direct',
+          }.contains(json['clashApiDefaultMode'])
           ? json['clashApiDefaultMode'] as String
           : 'rule',
       clashApiExternalUi: readStr('clashApiExternalUi'),
@@ -523,11 +556,11 @@ class ConfigGeneratorRecipe {
           : readStr('remoteDns', 'https://1.1.1.1/dns-query').trim(),
       dnsStrategy:
           const {
-                'prefer_ipv4',
-                'ipv4_only',
-                'prefer_ipv6',
-                'ipv6_only',
-              }.contains(json['dnsStrategy'])
+            'prefer_ipv4',
+            'ipv4_only',
+            'prefer_ipv6',
+            'ipv6_only',
+          }.contains(json['dnsStrategy'])
           ? json['dnsStrategy'] as String
           : 'prefer_ipv4',
       enableFakeIp: readBool('enableFakeIp', false),
@@ -535,6 +568,11 @@ class ConfigGeneratorRecipe {
       bypassLanAndChina: readBool('bypassLanAndChina', true),
       blockAds: readBool('blockAds', false),
       includeSettingsUserRules: readBool('includeSettingsUserRules', true),
+      overrides: json['overrides'] is Map
+          ? Map<String, dynamic>.from(json['overrides'])
+          : const {},
+      extensions: Map.of(json)
+        ..removeWhere((key, _) => _knownKeys.contains(key)),
     );
   }
 }

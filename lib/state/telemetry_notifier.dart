@@ -69,17 +69,19 @@ class TelemetryNotifier extends ChangeNotifier {
 
   int get activeConnectionsCount => _connections.length;
 
+  DateTime? _lastTrafficWsTick;
+  Map<String, ({int up, int down, DateTime at})> _connSpeedBaseline = {};
+
   final LinkedHashSet<String> _seenConnectionIds = LinkedHashSet<String>();
   final LinkedHashSet<String> _seenDnsContexts = LinkedHashSet<String>();
 
   /// DNS 解析记录：按时间正序保存，对外按「最新在前」返回。
   /// 同一上下文 id 的多行日志合并到同一条记录，避免界面出现碎片行。
-  final List<DnsConnectionRecord> _dnsRecords = <DnsConnectionRecord>[];
-  final Map<String, int> _dnsRecordIndex = <String, int>{};
+  final _dnsRecords = <String, DnsConnectionRecord>{};
   int _dnsEventSeq = 0;
 
   List<DnsConnectionRecord> get dnsRecords =>
-      List.unmodifiable(_dnsRecords.reversed);
+      List.unmodifiable(_dnsRecords.values.toList(growable: false).reversed);
 
   void _seedZeroTraffic() {
     _trafficHistory.clear();
@@ -102,32 +104,39 @@ class TelemetryNotifier extends ChangeNotifier {
     _seenConnectionIds.clear();
     _seenDnsContexts.clear();
     _dnsRecords.clear();
-    _dnsRecordIndex.clear();
     _dnsEventSeq = 0;
-    _peakDownBps = 0;
-    _peakUpBps = 0;
-    _currentUpBps = 0;
-    _currentDownBps = 0;
+    _resetLiveData();
     _sessionUploadBytes = 0;
     _sessionDownloadBytes = 0;
-    _coreMemoryBytes = 0;
     _seedZeroTraffic();
     notifyListeners();
   }
 
   /// 断开连接：清掉只对运行中内核有意义的峰值、速度、内存与连接列表。
   void endSession() {
+    _resetLiveData();
+    notifyListeners();
+  }
+
+  void _resetLiveData() {
+    _connSpeedBaseline.clear();
+    _lastTrafficWsTick = null;
     _peakDownBps = 0;
     _peakUpBps = 0;
     _currentUpBps = 0;
     _currentDownBps = 0;
     _coreMemoryBytes = 0;
     _connections = const [];
-    notifyListeners();
   }
 
   /// 记录一次采样。值未变化（含峰值）时仍追加样本，但不触发通知。
   void recordTrafficSample(int upBps, int downBps) {
+    final now = DateTime.now();
+    _lastTrafficWsTick = now;
+    if (_appendTrafficSample(upBps, downBps, now)) notifyListeners();
+  }
+
+  bool _appendTrafficSample(int upBps, int downBps, DateTime now) {
     final unchanged =
         upBps == _currentUpBps &&
         downBps == _currentDownBps &&
@@ -138,11 +147,7 @@ class TelemetryNotifier extends ChangeNotifier {
     if (downBps > _peakDownBps) _peakDownBps = downBps;
     if (upBps > _peakUpBps) _peakUpBps = upBps;
     _trafficHistory.add(
-      TrafficSample(
-        timestamp: DateTime.now(),
-        uplinkBps: upBps,
-        downlinkBps: downBps,
-      ),
+      TrafficSample(timestamp: now, uplinkBps: upBps, downlinkBps: downBps),
     );
     if (_trafficHistory.length > maxTrafficSamples) {
       _trafficHistory.removeRange(
@@ -150,7 +155,7 @@ class TelemetryNotifier extends ChangeNotifier {
         _trafficHistory.length - maxTrafficSamples,
       );
     }
-    if (!unchanged) notifyListeners();
+    return !unchanged;
   }
 
   /// 一次 Clash API 轮询的结果，统一通知一次，避免多个字段各触发一遍。
@@ -160,13 +165,52 @@ class TelemetryNotifier extends ChangeNotifier {
     required int sessionDownloadBytes,
     required int coreMemoryBytes,
     required int appMemoryBytes,
+    DateTime? sampledAt,
   }) {
-    _connections = connections;
+    final now = sampledAt ?? DateTime.now();
+    final lastTraffic = _lastTrafficWsTick;
+    if (lastTraffic == null ||
+        now.difference(lastTraffic) > const Duration(seconds: 2)) {
+      // 流量流中断时补零，复用本轮快照的通知。
+      _appendTrafficSample(0, 0, now);
+    }
+    _connections = _withConnectionSpeeds(connections, now);
+    syncDnsConnections(_connections, notify: false);
     _sessionUploadBytes = sessionUploadBytes;
     _sessionDownloadBytes = sessionDownloadBytes;
     _coreMemoryBytes = coreMemoryBytes;
     _appMemoryBytes = appMemoryBytes;
     notifyListeners();
+  }
+
+  /// 基于相邻两次轮询的累计字节差，为每条连接计算实时上传/下载速度。
+  List<ActiveConnection> _withConnectionSpeeds(
+    List<ActiveConnection> raw,
+    DateTime now,
+  ) {
+    final next = <String, ({int up, int down, DateTime at})>{};
+    final enriched = <ActiveConnection>[];
+    for (final conn in raw) {
+      noteRequest(conn.id.trim());
+      final prev = _connSpeedBaseline[conn.id];
+      var upSpeed = 0;
+      var downSpeed = 0;
+      if (prev != null) {
+        final dtMs = now.difference(prev.at).inMilliseconds;
+        if (dtMs > 0) {
+          upSpeed = ((conn.uploadBytes - prev.up) * 1000 / dtMs).round();
+          downSpeed = ((conn.downloadBytes - prev.down) * 1000 / dtMs).round();
+          if (upSpeed < 0) upSpeed = 0;
+          if (downSpeed < 0) downSpeed = 0;
+        }
+      }
+      next[conn.id] = (up: conn.uploadBytes, down: conn.downloadBytes, at: now);
+      enriched.add(
+        conn.copyWith(uploadSpeed: upSpeed, downloadSpeed: downSpeed),
+      );
+    }
+    _connSpeedBaseline = next;
+    return enriched;
   }
 
   /// 关闭连接后直接从本地列表移除，不等下一次轮询。
@@ -178,6 +222,58 @@ class TelemetryNotifier extends ChangeNotifier {
   /// 应用内存采样（轮询之外的初始化阶段也使用），不单独通知。
   void setAppMemoryBytes(int bytes) {
     _appMemoryBytes = bytes;
+  }
+
+  static final RegExp _logContextIdPattern = RegExp(r'^\s*\[([^\]\s]+)');
+
+  static const List<String> _dnsLogMarkers = <String>[
+    'dns:',
+    'lookup succeed for ',
+    'exchanged ',
+    'cached ',
+    'optimistic ',
+    'rejected ',
+    'hijack-dns',
+  ];
+
+  /// 引擎日志与 Clash WS 可能送来同一事件，共用会话内的有界去重集合。
+  void ingestLog(String message) {
+    final text = message.trim();
+    if (text.isEmpty) return;
+    final lower = text.toLowerCase();
+    final contextId = _logContextIdPattern.firstMatch(text)?.group(1);
+
+    // sing-box 入站日志：`inbound/mixed[mixed-in]: inbound connection from ...`
+    // 与 `... connection to ...`。有上下文 id 时按 id 去重；没有 id 时只数
+    // `connection from`（一次连接会同时产生 from / to 两行，全数会翻倍）。
+    final isInboundRequest =
+        lower.contains('inbound/') &&
+        (lower.contains('connection from') || lower.contains('connection to'));
+    if (isInboundRequest) {
+      if (contextId != null && contextId.isNotEmpty) {
+        noteRequest(contextId.trim());
+      } else if (lower.contains('connection from')) {
+        incrementRequest();
+      }
+    }
+
+    if (_dnsLogMarkers.any(lower.contains)) {
+      if (contextId != null && contextId.isNotEmpty) {
+        noteDnsContext(contextId);
+      } else {
+        incrementDnsQuery();
+      }
+    }
+
+    // 「DNS 查询」页的数据源：把 dns: / router: 行解析成结构化记录。
+    // 只消费已经到手的文本，不改变日志页的可见内容；Clash API 的 /logs 流
+    // 本身按 settings.logLevel 过滤，FFI 环形日志包含各等级。sing-box
+    // v1.14 的逐条记录与 lookup succeed 都是 info 级，默认级别下也能看到
+    // 域名、类型与解析结果。
+    final dnsEvent = DnsLogParser.parse(text);
+    if (dnsEvent != null) {
+      recordDnsEvent(dnsEvent);
+    }
   }
 
   /// 请求去重：同一上下文 id（from/to 两行）只计一次。
@@ -216,16 +312,7 @@ class TelemetryNotifier extends ChangeNotifier {
     if (record.id.trim().isEmpty) {
       record = record.copyWith(id: 'log-${++_dnsEventSeq}');
     }
-    final index = _dnsRecordIndex[record.id];
-    if (index != null) {
-      final merged = _dnsRecords[index].mergeUpdate(record);
-      if (merged == _dnsRecords[index]) return;
-      _dnsRecords[index] = merged;
-      notifyListeners();
-      return;
-    }
-    _dnsRecords.add(record);
-    _dnsRecordIndex[record.id] = _dnsRecords.length - 1;
+    if (!_mergeDnsRecord(record)) return;
     _trimDnsRecords();
     notifyListeners();
   }
@@ -243,16 +330,7 @@ class TelemetryNotifier extends ChangeNotifier {
       if (!looksLikeDnsConnection(connection)) continue;
       final record = DnsConnectionRecord.fromActiveConnection(connection);
       if (record.id.isEmpty) continue;
-      final index = _dnsRecordIndex[record.id];
-      if (index != null) {
-        final merged = _dnsRecords[index].mergeUpdate(record);
-        if (merged == _dnsRecords[index]) continue;
-        _dnsRecords[index] = merged;
-      } else {
-        _dnsRecords.add(record);
-        _dnsRecordIndex[record.id] = _dnsRecords.length - 1;
-      }
-      changed = true;
+      if (_mergeDnsRecord(record)) changed = true;
     }
     if (!changed) return;
     _trimDnsRecords();
@@ -262,17 +340,21 @@ class TelemetryNotifier extends ChangeNotifier {
   void clearDnsRecords() {
     if (_dnsRecords.isEmpty) return;
     _dnsRecords.clear();
-    _dnsRecordIndex.clear();
     notifyListeners();
   }
 
+  // 更新同一 id 不改变插入顺序，淘汰最早记录时无需重建索引。
+  bool _mergeDnsRecord(DnsConnectionRecord record) {
+    final previous = _dnsRecords[record.id];
+    final merged = previous?.mergeUpdate(record) ?? record;
+    if (merged == previous) return false;
+    _dnsRecords[record.id] = merged;
+    return true;
+  }
+
   void _trimDnsRecords() {
-    if (_dnsRecords.length <= maxDnsRecords) return;
-    final excess = _dnsRecords.length - maxDnsRecords;
-    _dnsRecords.removeRange(0, excess);
-    _dnsRecordIndex.clear();
-    for (var i = 0; i < _dnsRecords.length; i++) {
-      _dnsRecordIndex[_dnsRecords[i].id] = i;
+    while (_dnsRecords.length > maxDnsRecords) {
+      _dnsRecords.remove(_dnsRecords.keys.first);
     }
   }
 
