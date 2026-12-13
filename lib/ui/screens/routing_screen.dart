@@ -76,15 +76,12 @@ class _RoutingScreenState extends State<RoutingScreen>
   AppSettings get _settings => widget.controller.settings;
 
   bool get _hasRawProfile =>
-      widget.controller.activeProfile?.hasRawJson ?? false;
+      widget.controller.activeKernelConfig?.isRawPassthrough ?? false;
 
-  /// DNS 混合模式：未打开「覆盖原配置的 DNS」，且当前配置是导入的原生 JSON。
-  ///
-  /// 此时运行时 DNS 完全来自配置文件，DNS 规则页签只读。
-  bool get _isDnsHybrid => !_settings.overrideProfileDns && _hasRawProfile;
+  /// 原生直通配置模式下，DNS 与路由完全按原文运行，不做混合覆盖。
+  bool get _isDnsHybrid => _hasRawProfile;
 
-  /// 路由混合模式：未打开「覆盖原配置的路由」，且当前配置是导入的原生 JSON。
-  bool get _isRouteHybrid => !_settings.overrideProfileRoute && _hasRawProfile;
+  bool get _isRouteHybrid => _hasRawProfile;
 
   Future<void> _persist(AppSettings updated) async {
     await widget.controller.updateSettings(updated, reloadCore: true);
@@ -259,9 +256,11 @@ class _RoutingScreenState extends State<RoutingScreen>
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(hPad, hPad, hPad, 0),
-          child: const MeridianPageHeader(
+          child: MeridianPageHeader(
             title: '路由与 DNS',
-            subtitle: '客户端全局覆写（Override）· DNS 与路由可分别独立覆盖',
+            subtitle: _hasRawProfile
+                ? '当前为原生直通配置「${widget.controller.activeKernelConfig?.name ?? ''}」· 按原文运行，不做混合覆盖'
+                : '当前托管配置「${widget.controller.activeKernelConfig?.name ?? ''}」· 实时编译为 sing-box 配置',
           ),
         ),
         const SizedBox(height: 16),
@@ -741,13 +740,10 @@ class _RulesToolbar extends StatelessWidget {
   }
 }
 
-/// 混合只读提示的作用域：DNS 与路由分别指向各自的覆盖开关。
+/// 原生直通配置只读提示的作用域。
 enum _HybridScope {
-  dns('当前以配置文件为准，打开「覆盖原配置的 DNS」后才能编辑'),
-  route(
-    '当前以配置文件为准，打开「覆盖原配置的路由」后才能编辑原有规则；'
-    '仍可直接点击「新增路由规则」（将置顶优先于原配置规则）',
-  );
+  dns('当前为原生直通配置，DNS 规则完全按原文运行；如需在此编辑，请前往「内核配置」切换至托管配置'),
+  route('当前为原生直通配置，路由规则完全按原文运行；如需在此编辑，请前往「内核配置」切换至托管配置');
 
   const _HybridScope(this.message);
 

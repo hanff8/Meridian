@@ -1,0 +1,710 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/models/subscription.dart';
+import '../../state/app_controller.dart';
+import '../theme/meridian_theme.dart';
+import '../widgets/meridian_components.dart';
+import '../widgets/meridian_dialog.dart';
+
+/// 订阅管理页（纯节点来源）。
+///
+/// 只管理节点来源（远程订阅 URL、本地节点组、流量配额、自动更新与启用开关），
+/// 与 sing-box 内核配置方案完全解耦。
+class SubscriptionsScreen extends StatefulWidget {
+  const SubscriptionsScreen({
+    super.key,
+    required this.controller,
+    this.embedded = false,
+  });
+
+  final AppController controller;
+
+  /// 嵌入移动端「配置」双页签容器时隐藏外部重复大标题。
+  final bool embedded;
+
+  @override
+  State<SubscriptionsScreen> createState() => _SubscriptionsScreenState();
+}
+
+class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
+  final Set<String> _refreshingIds = <String>{};
+  bool _refreshingAll = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<void> _openAddRemoteDialog() async {
+    final nameCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    var submitting = false;
+    String? errorText;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => MeridianDialog(
+          title: '添加远程订阅',
+          subtitle: '仅提取代理节点，忽略机场自带的旧版路由与 DNS 配置',
+          icon: Icons.rss_feed_rounded,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: '订阅名称（留空自动识别）',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: urlCtrl,
+                decoration: const InputDecoration(
+                  labelText: '订阅链接 (HTTP/HTTPS)',
+                  hintText: 'https://example.com/subscribe/...',
+                ),
+              ),
+              if (errorText != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorText!,
+                  style: TextStyle(fontSize: 12, color: context.mc.danger),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(dialogContext),
+              child: const Text('取消'),
+            ),
+            FilledButton.icon(
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final url = urlCtrl.text.trim();
+                      if (url.isEmpty) {
+                        setDialogState(() => errorText = '请输入订阅链接');
+                        return;
+                      }
+                      setDialogState(() {
+                        submitting = true;
+                        errorText = null;
+                      });
+                      try {
+                        final added = await widget.controller
+                            .addSubscriptionUrl(
+                              url: url,
+                              customName: nameCtrl.text.trim(),
+                            );
+                        if (!dialogContext.mounted) return;
+                        Navigator.pop(dialogContext);
+                        _showSnack(
+                          '已添加订阅「${added.name}」(${added.nodes.length} 个节点)',
+                        );
+                      } catch (e) {
+                        setDialogState(() {
+                          submitting = false;
+                          errorText = '$e'.replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              icon: submitting
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.add_rounded, size: 17),
+              label: Text(submitting ? '拉取中...' : '添加订阅'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    urlCtrl.dispose();
+  }
+
+  Future<void> _openImportLocalNodesDialog() async {
+    final nameCtrl = TextEditingController();
+    final contentCtrl = TextEditingController();
+    String? errorText;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => MeridianDialog(
+          title: '导入节点组',
+          subtitle: '支持分享链接、Base64 或从 sing-box JSON 中仅提取代理节点',
+          icon: Icons.playlist_add_rounded,
+          maxWidth: 560,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: '节点组名称'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: contentCtrl,
+                maxLines: 8,
+                decoration: const InputDecoration(
+                  labelText: '节点内容',
+                  hintText: 'vless://... / trojan://... / Base64 / sing-box JSON',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              if (errorText != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorText!,
+                  style: TextStyle(fontSize: 12, color: context.mc.danger),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('取消'),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                final text = contentCtrl.text.trim();
+                if (text.isEmpty) {
+                  setDialogState(() => errorText = '请粘贴节点内容');
+                  return;
+                }
+                try {
+                  final added = await widget.controller
+                      .addLocalNodeSubscription(
+                        name: nameCtrl.text.trim(),
+                        content: text,
+                      );
+                  if (!dialogContext.mounted) return;
+                  Navigator.pop(dialogContext);
+                  _showSnack(
+                    '已导入节点组「${added.name}」(${added.nodes.length} 个节点)',
+                  );
+                } catch (e) {
+                  setDialogState(
+                    () => errorText = '$e'.replaceFirst('FormatException: ', ''),
+                  );
+                }
+              },
+              icon: const Icon(Icons.check_rounded, size: 17),
+              label: const Text('提取节点'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    contentCtrl.dispose();
+  }
+
+  Future<void> _refreshOne(Subscription sub) async {
+    if (_refreshingIds.contains(sub.id)) return;
+    setState(() => _refreshingIds.add(sub.id));
+    try {
+      await widget.controller.refreshSubscriptionById(sub.id);
+      _showSnack('订阅「${sub.name}」已刷新');
+    } catch (e) {
+      _showSnack('刷新失败: ${'$e'.replaceFirst('Exception: ', '')}');
+    } finally {
+      if (mounted) {
+        setState(() => _refreshingIds.remove(sub.id));
+      }
+    }
+  }
+
+  Future<void> _refreshAll() async {
+    if (_refreshingAll) return;
+    final remotes = widget.controller.subscriptions
+        .where((s) => s.isRemote)
+        .toList();
+    if (remotes.isEmpty) {
+      _showSnack('当前没有可刷新的远程订阅');
+      return;
+    }
+    setState(() => _refreshingAll = true);
+    var ok = 0;
+    var fail = 0;
+    for (final sub in remotes) {
+      try {
+        await widget.controller.refreshSubscriptionById(sub.id);
+        ok++;
+      } catch (_) {
+        fail++;
+      }
+    }
+    if (mounted) {
+      setState(() => _refreshingAll = false);
+      _showSnack('订阅批量刷新完成：成功 $ok 个${fail > 0 ? '，失败 $fail 个' : ''}');
+    }
+  }
+
+  Future<void> _openAutoUpdateDialog(Subscription sub) async {
+    var enabled = sub.autoUpdateEnabled;
+    var hours = sub.autoUpdateHours;
+    var onStartup = sub.updateOnStartup;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => MeridianDialog(
+          title: '自动更新 · ${sub.name}',
+          icon: Icons.schedule_rounded,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('定时自动更新', style: TextStyle(fontSize: 13.5)),
+                subtitle: Text(
+                  '每 $hours 小时静默拉取最新节点',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                value: enabled,
+                onChanged: (v) => setDialogState(() => enabled = v),
+              ),
+              if (enabled) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final h in const [6, 12, 24, 48, 72])
+                      ChoiceChip(
+                        label: Text('$h 小时'),
+                        selected: hours == h,
+                        onSelected: (_) => setDialogState(() => hours = h),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('启动时静默刷新', style: TextStyle(fontSize: 13.5)),
+                value: onStartup,
+                onChanged: (v) => setDialogState(() => onStartup = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                await widget.controller.updateSubscriptionAutoUpdate(
+                  sub.id,
+                  autoUpdateEnabled: enabled,
+                  autoUpdateHours: hours,
+                  updateOnStartup: onStartup,
+                );
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              },
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openNodesPreviewDialog(Subscription sub) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => MeridianDialog(
+        title: '${sub.name} · 节点列表',
+        subtitle: '共 ${sub.nodes.length} 个代理节点',
+        icon: Icons.dns_outlined,
+        maxWidth: 560,
+        content: sub.nodes.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Text('该订阅暂无可用节点'),
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final node in sub.nodes)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        node.tag,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${node.displayProtocol} · ${node.endpointLabel}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: context.mc.inkSecondary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openRenameDialog(Subscription sub) async {
+    final ctrl = TextEditingController(text: sub.name);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => MeridianDialog(
+        title: '重命名订阅',
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: '订阅名称'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await widget.controller.renameSubscription(sub.id, ctrl.text);
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final subs = widget.controller.subscriptions;
+    final enabledCount = subs.where((s) => s.enabled).length;
+    final totalNodes = subs
+        .where((s) => s.enabled)
+        .fold<int>(0, (sum, s) => sum + s.nodes.length);
+
+    final actionButtons = <Widget>[
+      OutlinedButton.icon(
+        onPressed: _refreshingAll ? null : _refreshAll,
+        icon: _refreshingAll
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.refresh_rounded, size: 17),
+        label: const Text('全部刷新'),
+      ),
+      OutlinedButton.icon(
+        onPressed: _openImportLocalNodesDialog,
+        icon: const Icon(Icons.playlist_add_rounded, size: 17),
+        label: const Text('导入节点'),
+      ),
+      FilledButton.icon(
+        onPressed: _openAddRemoteDialog,
+        icon: const Icon(Icons.add_rounded, size: 17),
+        label: const Text('添加订阅'),
+      ),
+    ];
+
+    return SingleChildScrollView(
+      padding: MeridianTheme.pagePadding(context),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!widget.embedded) ...[
+                MeridianPageHeader(
+                  title: '订阅',
+                  subtitle:
+                      '纯节点来源管理 · 已启用 $enabledCount / ${subs.length} 个订阅，共 $totalNodes 个节点参与内核配置合成',
+                  actions: actionButtons,
+                ),
+                const SizedBox(height: 16),
+              ] else ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '已启用 $enabledCount/${subs.length} 个 · $totalNodes 节点',
+                      style: TextStyle(fontSize: 12.5, color: mc.inkSecondary),
+                    ),
+                    Wrap(spacing: 8, runSpacing: 8, children: actionButtons),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (subs.isEmpty)
+                MeridianEmptyState(
+                  icon: Icons.rss_feed_rounded,
+                  title: '还没有订阅源',
+                  subtitle: '添加远程订阅或导入节点链接，内核配置将自动把已启用的订阅节点编排成最终运行配置。',
+                  action: FilledButton.icon(
+                    onPressed: _openAddRemoteDialog,
+                    icon: const Icon(Icons.add_rounded, size: 17),
+                    label: const Text('添加第一个订阅'),
+                  ),
+                )
+              else
+                for (final sub in subs) ...[
+                  _SubscriptionCard(
+                    subscription: sub,
+                    refreshing: _refreshingIds.contains(sub.id),
+                    onToggleEnabled: (enabled) => widget.controller
+                        .toggleSubscriptionEnabled(sub.id, enabled),
+                    onRefresh: sub.isRemote ? () => _refreshOne(sub) : null,
+                    onConfigureAutoUpdate: sub.isRemote
+                        ? () => _openAutoUpdateDialog(sub)
+                        : null,
+                    onPreviewNodes: () => _openNodesPreviewDialog(sub),
+                    onRename: () => _openRenameDialog(sub),
+                    onDelete: () => widget.controller.deleteSubscription(sub.id),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SubscriptionCard extends StatelessWidget {
+  const _SubscriptionCard({
+    required this.subscription,
+    required this.refreshing,
+    required this.onToggleEnabled,
+    required this.onPreviewNodes,
+    required this.onRename,
+    required this.onDelete,
+    this.onRefresh,
+    this.onConfigureAutoUpdate,
+  });
+
+  final Subscription subscription;
+  final bool refreshing;
+  final ValueChanged<bool> onToggleEnabled;
+  final VoidCallback? onRefresh;
+  final VoidCallback? onConfigureAutoUpdate;
+  final VoidCallback onPreviewNodes;
+  final VoidCallback onRename;
+  final VoidCallback onDelete;
+
+  String _formatBytes(int bytes) {
+    if (bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var val = bytes.toDouble();
+    var idx = 0;
+    while (val >= 1024 && idx < units.length - 1) {
+      val /= 1024;
+      idx++;
+    }
+    return '${val.toStringAsFixed(val >= 100 ? 0 : 1)} ${units[idx]}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final quota = subscription.quota;
+    final updatedLabel = DateFormat('MM-dd HH:mm').format(subscription.updatedAt);
+
+    return MeridianCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      subscription.name,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: subscription.enabled
+                            ? mc.inkPrimary
+                            : mc.inkMuted,
+                      ),
+                    ),
+                    MeridianPill(
+                      text: subscription.kind.label,
+                      fg: mc.inkSecondary,
+                      bg: mc.surfaceRecessed,
+                    ),
+                    MeridianPill(
+                      text: '${subscription.nodes.length} 节点',
+                      fg: subscription.enabled ? mc.accent : mc.inkMuted,
+                      bg: subscription.enabled
+                          ? mc.accentSoft
+                          : mc.surfaceRecessed,
+                    ),
+                    if (!subscription.enabled)
+                      MeridianPill(
+                        text: '已停用',
+                        fg: mc.inkMuted,
+                        bg: mc.surfaceRecessed,
+                      ),
+                  ],
+                ),
+              ),
+              Switch.adaptive(
+                value: subscription.enabled,
+                onChanged: onToggleEnabled,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 14,
+            runSpacing: 4,
+            children: [
+              Text(
+                '更新于 $updatedLabel',
+                style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+              ),
+              if (subscription.subscriptionUrl.isNotEmpty)
+                Text(
+                  subscription.subscriptionUrl,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                ),
+            ],
+          ),
+          if (quota != null && quota.totalBytes > 0) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: quota.usageRatio,
+                minHeight: 5,
+                backgroundColor: mc.surfaceRecessed,
+                color: quota.usageRatio > 0.85 ? mc.warning : mc.accent,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Text(
+                  '已用 ${_formatBytes(quota.usedBytes)} / ${_formatBytes(quota.totalBytes)}',
+                  style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+                ),
+                if (quota.expireDate != null)
+                  Text(
+                    '到期 ${DateFormat('yyyy-MM-dd').format(quota.expireDate!)}',
+                    style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (onRefresh != null)
+                OutlinedButton.icon(
+                  onPressed: refreshing ? null : onRefresh,
+                  icon: refreshing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.sync_rounded, size: 16),
+                  label: Text(refreshing ? '刷新中' : '刷新'),
+                ),
+              OutlinedButton.icon(
+                onPressed: onPreviewNodes,
+                icon: const Icon(Icons.list_alt_rounded, size: 16),
+                label: const Text('查看节点'),
+              ),
+              if (onConfigureAutoUpdate != null)
+                OutlinedButton.icon(
+                  onPressed: onConfigureAutoUpdate,
+                  icon: const Icon(Icons.schedule_rounded, size: 16),
+                  label: Text(
+                    subscription.autoUpdateEnabled
+                        ? '每 ${subscription.autoUpdateHours}h 更新'
+                        : '自动更新',
+                  ),
+                ),
+              TextButton.icon(
+                onPressed: onRename,
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('重命名'),
+              ),
+              TextButton.icon(
+                onPressed: onDelete,
+                style: TextButton.styleFrom(foregroundColor: mc.danger),
+                icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                label: const Text('删除'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -491,6 +491,9 @@ void main() {
         isTrue,
       );
 
+      await controller.updateSettings(
+        controller.settings.copyWith(dnsRules: DnsRouteDefaults.defaultDnsRules),
+      );
       final before = controller.settings.dnsRules.map((r) => r.id).toList();
       await controller.reorderDnsRules(0, 3);
       final after = controller.settings.dnsRules.map((r) => r.id).toList();
@@ -658,6 +661,7 @@ void main() {
         ),
       );
       await first.initialize();
+      await first.selectKernelConfig('migrated-default-managed');
       expect(await first.downloadRuleSet('geosite-cn'), isNull);
       first.dispose();
 

@@ -109,16 +109,19 @@ void main() {
     addTearDown(controller.dispose);
     await controller.initialize();
     final before = controller.settings.toJson();
+    final beforeActiveConfigId = controller.activeKernelConfigId;
+    final beforeConfigsCount = controller.kernelConfigs.length;
     final observed = <String>[];
-    controller.addListener(() => observed.add(controller.activeProfileId));
+    controller.addListener(() => observed.add(controller.activeKernelConfigId));
     await controller.importLocalContent(
       name: '保存副本',
       content: _request(3).generate().configJson,
       activate: false,
     );
-    expect(observed, ['sample']);
+    expect(observed.every((id) => id == beforeActiveConfigId), isTrue);
     expect(controller.settings.toJson(), before);
-    expect(await storage.loadActiveProfileId(), 'sample');
-    expect(await storage.loadProfiles(), hasLength(2));
+    final loaded = await storage.loadKernelConfigs();
+    expect(loaded.activeConfigId, beforeActiveConfigId);
+    expect(loaded.configs, hasLength(beforeConfigsCount + 1));
   });
 }

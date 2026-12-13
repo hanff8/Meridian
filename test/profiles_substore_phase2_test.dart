@@ -325,7 +325,7 @@ void main() {
       expect(updated.autoUpdateHours, 12);
       expect(updated.updateOnStartup, isTrue);
 
-      final stored = await controller.storage.loadProfiles();
+      final stored = await controller.storage.loadSubscriptions();
       expect(stored.single.autoUpdateEnabled, isTrue);
       expect(stored.single.autoUpdateHours, 12);
       expect(stored.single.updateOnStartup, isTrue);

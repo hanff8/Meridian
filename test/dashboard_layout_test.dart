@@ -5,8 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meridian/core/models/app_settings.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/screens/kernel_configs_screen.dart';
+import 'package:meridian/ui/screens/mobile_config_hub_screen.dart';
 import 'package:meridian/ui/screens/nodes_screen.dart';
-import 'package:meridian/ui/screens/profiles_screen.dart';
 import 'package:meridian/ui/shell/meridian_shell.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 
@@ -85,11 +86,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(NodesScreen), findsOneWidget);
     });
-    testWidgets('宽度 $width 时点击选择配置打开订阅', (tester) async {
+    testWidgets('宽度 $width 时点击选择配置打开配置入口', (tester) async {
       await showDashboard(tester, width);
-      await tester.tap(find.text('选择配置'));
+      await tester.tap(find.text(controller.activeKernelConfig!.name).first);
       await tester.pumpAndSettle();
-      expect(find.byType(ProfilesScreen), findsOneWidget);
+      expect(
+        find.byType(
+          width < 820 ? MobileConfigHubScreen : KernelConfigsScreen,
+        ),
+        findsOneWidget,
+      );
     });
   }
 }

@@ -66,11 +66,14 @@ void main() {
       );
 
   group('MeridianTab 枚举', () {
-    test('包含全部 11 个命名页签且核心管理不再是独立 Tab', () {
-      expect(MeridianTab.values.length, 11);
+    test('包含全部 14 个命名页签且拆分订阅与内核配置', () {
+      expect(MeridianTab.values.length, 14);
+      expect(MeridianTab.values, contains(MeridianTab.subscriptions));
+      expect(MeridianTab.values, contains(MeridianTab.kernelConfigs));
+      expect(MeridianTab.values, contains(MeridianTab.mobileConfigHub));
       expect(MeridianTab.values, contains(MeridianTab.tools));
       expect(MeridianTab.values, contains(MeridianTab.settings));
-      // 核心管理并入核心设置后不应再保留单独枚举值。
+      // 核心管理并入设置后不应再保留单独枚举值。
       expect(
         MeridianTab.values.map((tab) => tab.name),
         isNot(contains('coreDownload')),
@@ -81,7 +84,7 @@ void main() {
   });
 
   group('移动端导航', () {
-    testWidgets('底部恰好 5 个高频 Tab，工具页进入二级页面', (tester) async {
+    testWidgets('底部恰好 4 个高频 Tab，工具页进入二级页面', (tester) async {
       AppSettings.debugPlatformOverride = TargetPlatform.android;
       setSize(tester, const Size(412, 915));
       await tester.pumpWidget(app(MeridianShell(controller: controller)));
@@ -89,7 +92,7 @@ void main() {
 
       final bar = find.byType(NavigationBar);
       expect(bar, findsOneWidget);
-      expect(tester.widget<NavigationBar>(bar).destinations.length, 5);
+      expect(tester.widget<NavigationBar>(bar).destinations.length, 4);
 
       await tester.tap(
         find.descendant(of: bar, matching: find.text('工具')).first,
@@ -101,11 +104,12 @@ void main() {
         '诊断与监控',
         '分流与配置',
         '应用与核心',
+        '实时连接',
         '内核日志',
         'DNS 查询',
         '路由与 DNS',
         '模板与部署',
-        '核心设置',
+        '设置',
         '核心版本信息',
       ]) {
         expect(find.text(entry), findsWidgets, reason: '工具页缺少 $entry');
@@ -139,13 +143,15 @@ void main() {
   });
 
   group('桌面端侧边栏', () {
-    testWidgets('不再有「核心管理」独立入口，核心设置保留', (tester) async {
+    testWidgets('拆分订阅与内核配置，不再有核心管理独立入口', (tester) async {
       setSize(tester, const Size(1280, 900));
       await tester.pumpWidget(app(MeridianShell(controller: controller)));
       await tester.pumpAndSettle();
 
       expect(find.byType(NavigationBar), findsNothing);
-      expect(find.text('核心设置'), findsOneWidget);
+      expect(find.text('订阅'), findsOneWidget);
+      expect(find.text('内核配置'), findsOneWidget);
+      expect(find.text('设置'), findsOneWidget);
       expect(find.text('核心管理'), findsNothing);
       expect(find.text('运行监控'), findsOneWidget);
       expect(find.text('配置与工具'), findsOneWidget);
@@ -156,12 +162,12 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('核心设置内可直接展开核心版本管理', (tester) async {
+    testWidgets('设置内可直接展开核心版本管理', (tester) async {
       setSize(tester, const Size(1280, 900));
       await tester.pumpWidget(app(MeridianShell(controller: controller)));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('核心设置'));
+      await tester.tap(find.text('设置'));
       await tester.pumpAndSettle();
 
       expect(find.text('前往路由与 DNS 设置'), findsOneWidget);
@@ -172,14 +178,14 @@ void main() {
   });
 
   group('配置单一事实来源', () {
-    testWidgets('路由页只保留 4 个页签并提示全局覆写', (tester) async {
+    testWidgets('路由页展示当前托管内核配置并保留策略页签', (tester) async {
       setSize(tester, const Size(1200, 900));
       await tester.pumpWidget(
         app(Scaffold(body: RoutingScreen(controller: controller))),
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('客户端全局覆写（Override）'), findsOneWidget);
+      expect(find.textContaining('当前托管配置'), findsOneWidget);
       expect(find.text('路由编辑'), findsNothing);
 
       // 绕过大陆归口到「路由策略」页签。

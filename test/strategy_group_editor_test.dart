@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -31,31 +30,32 @@ ProfileEntry _profile() {
     protocol: 'vless',
     server: 'a.example.net',
     serverPort: 443,
+    outboundConfig: {
+      'type': 'vless',
+      'tag': 'a',
+      'server': 'a.example.net',
+      'server_port': 443,
+      'uuid': '11111111-1111-1111-1111-111111111111',
+    },
   );
   const nodeB = ProxyNode(
     tag: 'b',
     protocol: 'trojan',
     server: 'b.example.net',
     serverPort: 443,
+    outboundConfig: {
+      'type': 'trojan',
+      'tag': 'b',
+      'server': 'b.example.net',
+      'server_port': 443,
+      'password': 'pw',
+    },
   );
   return ProfileEntry(
-    id: 'raw',
-    name: 'raw',
+    id: 'nodes',
+    name: 'nodes',
     kind: ProfileKind.localConfig,
     updatedAt: DateTime(2026, 12, 5),
-    rawSingBoxJson: jsonEncode({
-      'outbounds': [
-        {
-          'type': 'selector',
-          'tag': 'proxy',
-          'outbounds': ['a', 'b', 'direct'],
-          'default': 'a',
-        },
-        {'type': 'direct', 'tag': 'direct'},
-        {'type': 'vless', 'tag': 'a', 'server': 'a.example.net'},
-        {'type': 'trojan', 'tag': 'b', 'server': 'b.example.net'},
-      ],
-    }),
     nodes: const [nodeA, nodeB],
   );
 }
@@ -69,7 +69,7 @@ void main() {
     final storage = StorageService(overrideBaseDir: dir.path);
     await storage.saveSettings(_settings);
     await storage.saveProfiles([_profile()]);
-    await storage.saveActiveProfileId('raw');
+    await storage.saveActiveProfileId('nodes');
     controller = AppController(
       storage: StorageService(overrideBaseDir: dir.path),
     );
@@ -409,7 +409,10 @@ void main() {
 
     expect(find.byKey(const ValueKey('custom-badge-移动自定义')), findsOneWidget);
     // 窄卡片把编辑 / 删除收进菜单，避免挤占标题列。
-    await tester.tap(find.byKey(const ValueKey('custom-group-menu-移动自定义')));
+    final menuButton = find.byKey(const ValueKey('custom-group-menu-移动自定义'));
+    await tester.ensureVisible(menuButton);
+    await tester.pumpAndSettle();
+    await tester.tap(menuButton);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('edit-group-移动自定义')), findsOneWidget);
     expect(find.byKey(const ValueKey('delete-group-移动自定义')), findsOneWidget);

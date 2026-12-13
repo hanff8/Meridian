@@ -6,6 +6,7 @@ import '../shell/meridian_shell.dart' show MeridianTab;
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
+import 'connections_screen.dart';
 import 'dns_query_screen.dart';
 import 'logs_screen.dart';
 import 'routing_screen.dart';
@@ -67,6 +68,7 @@ class ToolsScreen extends StatelessWidget {
   }
 
   Widget _standalonePage(MeridianTab tab) => switch (tab) {
+        MeridianTab.connections => ConnectionsScreen(controller: controller),
         MeridianTab.logs => LogsScreen(controller: controller),
         MeridianTab.dnsQuery => DnsQueryScreen(controller: controller),
         MeridianTab.routing => RoutingScreen(controller: controller),
@@ -94,6 +96,12 @@ class ToolsScreen extends StatelessWidget {
           _ToolGroup(
             title: '诊断与监控',
             children: [
+              _ToolTile(
+                icon: Icons.swap_horiz_rounded,
+                title: '实时连接',
+                subtitle: '查看活跃会话、来源进程与快速分流',
+                onTap: () => _open(context, MeridianTab.connections),
+              ),
               _ToolTile(
                 icon: Icons.terminal_rounded,
                 title: '内核日志',
@@ -138,8 +146,8 @@ class ToolsScreen extends StatelessWidget {
             children: [
               _ToolTile(
                 icon: Icons.settings_outlined,
-                title: '核心设置',
-                subtitle: '端口、TUN、测速与常规设置',
+                title: '设置',
+                subtitle: '软件偏好与本机内核运行（端口、TUN、引擎）',
                 onTap: () => _open(context, MeridianTab.settings),
               ),
               if (AppSettings.isMobileHost)

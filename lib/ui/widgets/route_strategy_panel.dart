@@ -74,10 +74,9 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
 
   AppSettings get _settings => widget.controller.settings;
 
-  /// 路由混合模式只受「覆盖原配置的路由」开关控制，DNS 覆盖开关不影响它。
+  /// 原生直通配置模式下，路由完全按原文运行，本页只读展示。
   bool get _isRouteHybrid =>
-      !_settings.overrideProfileRoute &&
-      (widget.controller.activeProfile?.hasRawJson ?? false);
+      widget.controller.activeKernelConfig?.isRawPassthrough ?? false;
 
   Future<void> _persist(AppSettings updated) async {
     await widget.controller.updateSettings(updated, reloadCore: true);
@@ -94,25 +93,10 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
     return ListView(
       padding: MeridianTheme.pagePadding(context),
       children: [
-        _SectionCard(
-          title: '原配置的路由',
-          children: [
-            // 这个开关自身永远可点：它就是解锁本页其余路由设置的那把钥匙。
-            _ToggleRow(
-              title: '覆盖原配置的路由',
-              subtitle:
-                  '开启后由本页设置生成路由规则与最终出站；关闭时保留原配置自带路由（仅对 JSON / 模板有效）',
-              value: s.overrideProfileRoute,
-              onChanged: (v) =>
-                  _persist(s.copyWith(overrideProfileRoute: v)),
-            ),
-          ],
-        ),
         if (locked) ...[
-          const SizedBox(height: 10),
           const _HybridNotice(),
+          const SizedBox(height: 12),
         ],
-        const SizedBox(height: 12),
         _SectionCard(
           title: '默认出站策略',
           children: [
@@ -673,7 +657,8 @@ class _EditableFieldState extends State<_EditableField> {
 class _HybridNotice extends StatelessWidget {
   const _HybridNotice();
 
-  static const String message = '当前以配置文件为准，打开「覆盖原配置的路由」后才能编辑';
+  static const String message =
+      '当前为原生直通配置，路由完全按原文运行；如需在此编辑，请前往「内核配置」切换至托管配置';
 
   @override
   Widget build(BuildContext context) {

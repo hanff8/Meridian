@@ -61,9 +61,9 @@ void main() {
     expect(controller.activeProfileId, profile.id);
     final reloaded = await StorageService(
       overrideBaseDir: dir.path,
-    ).loadProfiles();
+    ).loadKernelConfigs();
     expect(
-      reloaded.firstWhere((item) => item.id == profile.id).rawSingBoxJson,
+      reloaded.configs.firstWhere((item) => item.id == profile.id).raw.rawJson,
       raw,
     );
     final copy = await controller.importLocalContent(
@@ -76,7 +76,7 @@ void main() {
     final noOutbound = controller.previewRuntimeDocument(
       ConfigDocument.parse('{"log":{"level":"info"}}'),
     );
-    expect(noOutbound.root['route']['final'], isNull);
+    expect(noOutbound.root['route'], isNull);
   });
 
   test('导入原文、未知协议和 TLS 扩展字段保真', () {

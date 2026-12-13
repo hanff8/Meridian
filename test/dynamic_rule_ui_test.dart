@@ -7,8 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meridian/core/config/dynamic_rule_parser.dart';
 import 'package:meridian/core/engine/ffi_engine.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/app_settings_bundle.dart';
 import 'package:meridian/core/models/dns_route_options.dart';
+import 'package:meridian/core/models/kernel_config.dart';
 import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/subscription.dart';
 import 'package:meridian/core/models/telemetry_snapshot.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
@@ -42,6 +45,18 @@ class _NoIoStorage extends StorageService {
 
   @override
   Future<void> saveSettings(AppSettings settings) async {}
+
+  @override
+  Future<void> saveAppSettingsBundle(AppSettingsBundle bundle) async {}
+
+  @override
+  Future<void> saveSubscriptions(List<Subscription> subscriptions) async {}
+
+  @override
+  Future<void> saveKernelConfigs(
+    List<KernelConfig> configs, {
+    required String activeConfigId,
+  }) async {}
 }
 
 void main() {
@@ -493,7 +508,7 @@ void main() {
       await tester.tap(find.text('路由规则').first);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('当前以配置文件为准'), findsOneWidget);
+      expect(find.textContaining('当前为原生直通配置'), findsWidgets);
       final button = tester.widget<ButtonStyleButton>(
         find.ancestor(
           of: find.text('新增路由规则'),

@@ -9,11 +9,14 @@ import '../../state/app_controller.dart';
 import '../screens/connections_screen.dart';
 import '../screens/dashboard_screen.dart';
 import '../screens/dns_query_screen.dart';
+import '../screens/kernel_configs_screen.dart';
 import '../screens/logs_screen.dart';
+import '../screens/mobile_config_hub_screen.dart';
 import '../screens/nodes_screen.dart';
 import '../screens/profiles_screen.dart';
 import '../screens/routing_screen.dart';
 import '../screens/settings_screen.dart';
+import '../screens/subscriptions_screen.dart';
 import '../screens/substore_screen.dart';
 import '../screens/template_deploy_screen.dart';
 import '../screens/tools_screen.dart';
@@ -28,6 +31,9 @@ import 'app_title_bar.dart';
 enum MeridianTab {
   dashboard('控制台'),
   nodes('策略组'),
+  subscriptions('订阅'),
+  kernelConfigs('内核配置'),
+  mobileConfigHub('配置'),
   profiles('订阅与配置'),
   connections('实时连接'),
   logs('内核日志'),
@@ -35,19 +41,18 @@ enum MeridianTab {
   routing('路由与 DNS'),
   templateDeploy('模板与部署'),
   substore('Sub-Store'),
-  settings('核心设置'),
+  settings('设置'),
   tools('工具');
 
   const MeridianTab(this.label);
   final String label;
 }
 
-/// 移动端底部导航的 5 个高频页签，其余页面经「工具」进入。
+/// 移动端底部导航的 4 个高频页签，其余页面经「工具」进入。
 const List<MeridianTab> _mobilePrimaryTabs = <MeridianTab>[
   MeridianTab.dashboard,
   MeridianTab.nodes,
-  MeridianTab.profiles,
-  MeridianTab.connections,
+  MeridianTab.mobileConfigHub,
   MeridianTab.tools,
 ];
 
@@ -115,12 +120,25 @@ class _MeridianShellState extends State<MeridianShell> {
       MeridianTab.dashboard => DashboardScreen(
         controller: ctrl,
         onOpenNodes: () => _openTab(MeridianTab.nodes),
-        onOpenProfiles: () => _openTab(MeridianTab.profiles),
+        onOpenProfiles: () => _openTab(
+          _isDesktop ? MeridianTab.kernelConfigs : MeridianTab.mobileConfigHub,
+        ),
         onOpenConnections: () => _openTab(MeridianTab.connections),
         onOpenDns: () => _openTab(MeridianTab.dnsQuery),
         onOpenRouting: () => _openTab(MeridianTab.routing),
       ),
       MeridianTab.nodes => NodesScreen(controller: ctrl),
+      MeridianTab.subscriptions => SubscriptionsScreen(controller: ctrl),
+      MeridianTab.kernelConfigs => KernelConfigsScreen(
+        controller: ctrl,
+        onOpenRouting: () => _openTab(MeridianTab.routing),
+        onOpenDeploy: () => _openTab(MeridianTab.templateDeploy),
+      ),
+      MeridianTab.mobileConfigHub => MobileConfigHubScreen(
+        controller: ctrl,
+        onOpenRouting: () => _openTab(MeridianTab.routing),
+        onOpenDeploy: () => _openTab(MeridianTab.templateDeploy),
+      ),
       MeridianTab.profiles => ProfilesScreen(controller: ctrl),
       MeridianTab.connections => ConnectionsScreen(controller: ctrl),
       MeridianTab.logs => LogsScreen(controller: ctrl),
@@ -299,15 +317,11 @@ class _MeridianShellState extends State<MeridianShell> {
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.hub_outlined),
-                  label: '节点',
+                  label: '策略组',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.layers_outlined),
-                  label: '订阅',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.swap_horiz_rounded),
-                  label: '连接',
+                  label: '配置',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.widgets_outlined),
@@ -363,10 +377,16 @@ class _DesktopSidebar extends StatelessWidget {
 
           final configItems = <_NavItemSpec>[
             _NavItemSpec(
-              tab: MeridianTab.profiles,
+              tab: MeridianTab.subscriptions,
+              icon: Icons.rss_feed_rounded,
+              label: '订阅',
+              badge: '${controller.subscriptions.length}',
+            ),
+            _NavItemSpec(
+              tab: MeridianTab.kernelConfigs,
               icon: Icons.layers_outlined,
-              label: '订阅与配置',
-              badge: '${controller.profiles.length}',
+              label: '内核配置',
+              badge: '${controller.kernelConfigs.length}',
             ),
             const _NavItemSpec(
               tab: MeridianTab.routing,
@@ -389,7 +409,7 @@ class _DesktopSidebar extends StatelessWidget {
             _NavItemSpec(
               tab: MeridianTab.settings,
               icon: Icons.settings_outlined,
-              label: '核心设置',
+              label: '设置',
             ),
           ];
 

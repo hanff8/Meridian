@@ -74,7 +74,11 @@ class AppController extends ChangeNotifier {
        _windowsTunHelper = windowsTunHelper ?? WindowsTunHelper(),
        _ruleSetService = ruleSetService ?? RuleSetService(),
        _engineOverride = engineOverride,
-       _macosTunHelper = macosTunHelper ?? MacosTunHelper();
+       _macosTunHelper = macosTunHelper ?? MacosTunHelper() {
+    _kernelConfigs = KernelConfigCatalog.builtIns();
+    _activeKernelConfigId = KernelConfigCatalog.ruleLiteId;
+    _syncProjectedSettings();
+  }
 
   /// 视觉回归测试注入固定应用内存，避免 `ProcessInfo.currentRss` 抖动导致
   /// golden 不稳定。非空时 [appMemoryBytes] 直接返回该值。
@@ -496,12 +500,21 @@ class AppController extends ChangeNotifier {
             '',
       );
     }
+    final primarySub = _subscriptions.isNotEmpty ? _subscriptions.first : null;
     return ProfileEntry(
-      id: active.id,
-      name: active.name,
-      kind: ProfileKind.localConfig,
+      id: primarySub?.id ?? active.id,
+      name: primarySub?.name ?? active.name,
+      kind: primarySub == null
+          ? ProfileKind.localConfig
+          : switch (primarySub.kind) {
+              SubscriptionKind.remoteUrl => ProfileKind.subscription,
+              SubscriptionKind.builtIn => ProfileKind.builtIn,
+              SubscriptionKind.localNodes => ProfileKind.localConfig,
+            },
       updatedAt: active.updatedAt,
-      nodes: activeNodes,
+      subscriptionUrl: primarySub?.subscriptionUrl ?? '',
+      nodes: primarySub?.nodes ?? activeNodes,
+      quota: primarySub?.quota,
       selectedOutboundsByGroup: active.selectedOutboundsByGroup,
       selectedOutboundTag:
           active.selectedOutboundForGroup('connect') ??
@@ -3175,6 +3188,11 @@ class AppController extends ChangeNotifier {
   Future<void> selectProfile(String id) async {
     if (_kernelConfigs.any((c) => c.id == id)) {
       await selectKernelConfig(id);
+      return;
+    }
+    final migratedRawId = 'migrated-raw-$id';
+    if (_kernelConfigs.any((c) => c.id == migratedRawId)) {
+      await selectKernelConfig(migratedRawId);
       return;
     }
     // 兼容旧调用：选中一个纯订阅时确保其启用并激活首个托管配置。

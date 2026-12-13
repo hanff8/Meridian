@@ -57,6 +57,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late String _logLevel;
   late String _androidNetworkSwitchBehavior;
   bool _coreManagerExpanded = false;
+  int _sectionFilter = 0; // 0: 全部, 1: 本机内核运行, 2: 软件偏好
 
   bool _batteryIgnoring = false;
   bool _batteryLoaded = false;
@@ -313,7 +314,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               MeridianPageHeader(
-                title: '核心设置',
+                title: '设置',
+                subtitle: '分离「本机内核运行参数」与「软件偏好」，切换内核配置方案不影响本机端口与偏好',
                 actions: [
                   FilledButton.icon(
                     onPressed: _saveAll,
@@ -322,7 +324,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('全部设置'),
+                    selected: _sectionFilter == 0,
+                    onSelected: (_) => setState(() => _sectionFilter = 0),
+                  ),
+                  ChoiceChip(
+                    label: const Text('本机内核运行'),
+                    selected: _sectionFilter == 1,
+                    onSelected: (_) => setState(() => _sectionFilter = 1),
+                  ),
+                  ChoiceChip(
+                    label: const Text('软件偏好'),
+                    selected: _sectionFilter == 2,
+                    onSelected: (_) => setState(() => _sectionFilter = 2),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              if (_sectionFilter != 2) ...[
+                const MeridianSectionHeader(
+                  title: '本机内核运行（Device Runtime）',
+                  icon: Icons.router_outlined,
+                ),
+                const SizedBox(height: 10),
 
               // 1. 基础网络：DNS / 绕过大陆只保留跳转入口，避免两个可编辑位置。
               _SettingsSectionCard(
@@ -331,7 +362,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   _SettingRow(
                     title: '远程 / 直连 DNS、绕过局域网与中国大陆',
-                    subtitle: '统一在「路由与 DNS」中配置，作为客户端全局覆写作用于当前激活配置',
+                    subtitle: '统一在「路由与 DNS」中编辑当前激活托管内核配置的分流规则',
                     trailing: OutlinedButton.icon(
                       onPressed: _openRouting,
                       icon: const Icon(Icons.alt_route_rounded, size: 17),
@@ -426,7 +457,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
+              ],
+
+              if (_sectionFilter != 1) ...[
+                const MeridianSectionHeader(
+                  title: '软件偏好（App Preferences）',
+                  icon: Icons.tune_rounded,
+                ),
+                const SizedBox(height: 10),
 
               // 3. 内核与驱动
               _SettingsSectionCard(
@@ -685,6 +724,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ],
               ),
+              ],
             ],
           ),
         ),

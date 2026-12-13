@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meridian/core/config/rule_set_catalog.dart';
 import 'package:meridian/core/models/app_settings.dart';
 import 'package:meridian/core/models/dns_route_options.dart';
+import 'package:meridian/core/models/kernel_config.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
@@ -80,12 +81,15 @@ void main() {
 
     _controller = AppController(storage: storage);
     await _controller.initialize();
+    await _controller.selectKernelConfig(KernelConfigCatalog.ruleLiteId);
     await _controller.updateSettings(
       _controller.settings.copyWith(
-        overrideProfileDns: false,
-        overrideProfileRoute: false,
         routeRuleSets: [
-          ..._controller.settings.routeRuleSets,
+          const RouteRuleSetEntry(
+            id: 'active-geosite-cn',
+            tag: 'geosite-cn',
+            url: 'https://example.com/geosite-cn.srs',
+          ),
           const RouteRuleSetEntry(
             id: 'user-set',
             tag: 'custom-set',
@@ -176,12 +180,10 @@ void main() {
     expect(find.text('规则集状态'), findsOneWidget);
     expect(find.text('geosite-cn'), findsWidgets);
     expect(find.text('custom-set'), findsWidgets);
-    // 生效配置自带 / 用户自定义的来源标注。
-    expect(find.text('配置文件自带'), findsWidgets);
     expect(find.text('用户自定义'), findsWidgets);
     // 未下载的条目显示「未下载」。
     expect(find.text('未下载'), findsWidgets);
-    // 两个状态都来自当前配置或用户设置，不是空状态。
+    // 两个状态都来自当前托管配置，不是空状态。
     expect(find.textContaining('共 2 个 · 已缓存'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

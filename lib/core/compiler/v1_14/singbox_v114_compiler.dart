@@ -187,6 +187,11 @@ class SingBoxV114Compiler extends SingBoxCompiler {
 
     // (d) 统一自定义策略组（兼容显式成员 + 关键词匹配 + 域名路由绑定）
     final activeCustomRoutes = <V114CustomGroupRoute>[];
+    final customGroupsReferencingPrimary = <String>{};
+    final allowedCustomMemberTags = <String>{
+      ...usedOutboundTags,
+      primaryProxyTag,
+    };
     for (final group in groupSpec.customGroups) {
       if (!group.enabled) continue;
       final cleanTag = group.tag.trim();
@@ -202,7 +207,7 @@ class SingBoxV114Compiler extends SingBoxCompiler {
       final members = _resolveCustomGroupMembers(
         group: group,
         nodeTags: nodeTags,
-        knownTags: usedOutboundTags,
+        knownTags: allowedCustomMemberTags,
       );
       if (members.isEmpty) {
         warnings.add('自定义策略组「$cleanTag」未匹配到任何有效成员，已省略。');
@@ -226,6 +231,9 @@ class SingBoxV114Compiler extends SingBoxCompiler {
           'tolerance': group.tolerance,
         });
       } else {
+        if (members.contains(primaryProxyTag)) {
+          customGroupsReferencingPrimary.add(cleanTag);
+        }
         final fallback =
             group.defaultMember.trim().isNotEmpty &&
                 members.contains(group.defaultMember.trim())
@@ -246,6 +254,7 @@ class SingBoxV114Compiler extends SingBoxCompiler {
       }
       groupTags.add(cleanTag);
       usedOutboundTags.add(cleanTag);
+      allowedCustomMemberTags.add(cleanTag);
       activeCustomRoutes.add(
         V114CustomGroupRoute(tag: cleanTag, domainSuffixes: group.domainSuffixes),
       );
@@ -301,7 +310,8 @@ class SingBoxV114Compiler extends SingBoxCompiler {
     } else {
       final proxyMembers = <String>[
         if (emitAuto) 'auto',
-        for (final custom in activeCustomRoutes) custom.tag,
+        for (final custom in activeCustomRoutes)
+          if (!customGroupsReferencingPrimary.contains(custom.tag)) custom.tag,
         ...nodeTags,
         'direct',
       ];

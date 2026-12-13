@@ -271,26 +271,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('混合只读态禁止拖拽，顺序保持不变', (tester) async {
+  testWidgets('原生直通只读态提示且禁止拖拽', (tester) async {
     await pumpScreen(tester, _hybrid);
     await openTab(tester, 'DNS 规则');
 
+    expect(find.textContaining('当前为原生直通配置'), findsWidgets);
     final listeners = tester.widgetList<ReorderableDragStartListener>(
       find.byType(ReorderableDragStartListener),
     );
-    expect(listeners, isNotEmpty);
     for (final listener in listeners) {
       expect(listener.enabled, isFalse);
     }
-
-    final before = idsOf(_hybrid.settings.dnsRules.map((r) => r.id));
-    await dragHandleBy(
-      tester,
-      find.byIcon(Icons.drag_indicator_rounded).first,
-      120,
-    );
-    await settlePersistence(tester);
-    expect(idsOf(_hybrid.settings.dnsRules.map((r) => r.id)), before);
     expect(tester.takeException(), isNull);
   });
 

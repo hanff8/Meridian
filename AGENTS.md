@@ -2,7 +2,7 @@
 
 本文件面向在本仓库工作的编码智能体（Claude Code、Codex 等）与协作者，记录项目的真实技术栈、模块边界、硬性约束和验证命令。改代码前先读本文件；它与代码冲突时以代码为准，并顺手更新本文件。
 
-最后核对：2026-12-07。本文只描述当前代码中真实存在的结构与命令；未合入的改造不写入。
+最后核对：2026-12-13。本文只描述当前代码中真实存在的结构与命令；未合入的改造不写入。
 
 ---
 
@@ -35,10 +35,11 @@
 ```
 页面 (lib/ui/screens)
   → AppController (lib/state/app_controller.dart)
-      → ConfigSynthesizer.synthesize(...)  // 运行配置的合成入口
+      → Subscription（纯节点） + KernelConfig（托管/直通） + DeviceRuntimeSettings（本机端口/TUN）
+      → SingBoxCompilerRegistry → SingBoxV114Compiler（版本隔离编译层）
       → SingBoxEngine (ffi / process / mobile)
       → ClashApiClient (状态、测速、流量、连接、日志)
-      → StorageService (JSON 持久化)
+      → StorageService（subscriptions.json / kernel_configs.json / app_settings.json + StorageMigrator 无损迁移）
 ```
 
 界面不直接持有业务状态：所有跨页面状态由 `AppController` 持有，页面通过 `ListenableBuilder` 或 `addListener` 跟随刷新。
@@ -59,8 +60,9 @@ flutter analyze                      # 提交前必须 0 error / 0 warning
 flutter test
 
 # 按领域分组跑（推荐）
+flutter test test/singbox_v114_compiler_test.dart test/storage_migrator_test.dart test/three_layer_controller_test.dart test/subscriptions_and_kernel_configs_ui_test.dart
 flutter test test/core_domain_test.dart test/dns_route_synthesizer_test.dart
-flutter test test/config_policy_test.dart test/config_importer_test.dart test/config_import_controller_test.dart
+flutter test test/config_policy_test.dart test/config_importer_test.dart
 flutter test test/template_deploy_actions_test.dart
 flutter test test/route_editor_test.dart test/routing_screen_smoke_test.dart
 flutter test test/builtin_template_test.dart
@@ -158,13 +160,14 @@ lib/
 ├── main.dart                          应用入口：桌面窗口、AppController 初始化、退出时停核/停 Sub-Store
 ├── core/                              纯领域与基础设施（不要在这里 import UI）
 │   ├── clash_api/                     Clash API HTTP/WS 客户端、批量测速
+│   ├── compiler/                      版本隔离的 sing-box 编译器（SingBoxCompiler / SingBoxCompilerRegistry / v1_14/*）
 │   ├── config/                        配置合成、共享配置策略、DNS/路由规则、模板、路由编辑
 │   ├── deploy/                        OpenWrt SSH 部署
 │   ├── engine/                        SingBoxEngine 抽象与 FFI/进程/移动端实现、核心下载
-│   ├── models/                        AppSettings、ProfileEntry、ProxyNode、自定义DNS/规则集、生成方案、遥测模型
+│   ├── models/                        Subscription、KernelConfig、AppPreferences、DeviceRuntimeSettings、AppSettingsBundle、ProxyNode、遥测模型
 │   ├── net/                           端口占用探测、进程定位与经本地代理的出站节点 IP 检测
-│   ├── parser/                        分享链接 / Base64 / 原生 JSON 订阅解析
-│   ├── storage/                       JSON 原子持久化
+│   ├── parser/                        分享链接 / Base64 / 原生 JSON 订阅解析（parseNodesOnly 纯节点提取）
+│   ├── storage/                       三层 JSON 原子持久化与首次启动无损迁移（StorageMigrator）
 │   ├── substore/                      Sub-Store Node 子进程托管
 │   ├── system_proxy/                  macOS/Windows/Linux 系统代理
 │   └── tun/                           macOS setuid 与 Windows UAC 的 TUN 助手
@@ -175,8 +178,8 @@ lib/
 │   ├── node_latency_notifier.dart     节点延迟、测速中标记与批量测速开关
 │   └── template_config_store.dart     配置生成任务、方案缓存与共享 JSON 草稿
 └── ui/
-    ├── shell/                         响应式主框架：≥820px 桌面侧边栏，<820px 移动 5 项底部导航
-    ├── screens/                       12 个页面（控制台、策略组、订阅与配置、实时连接、内核日志、DNS 查询、路由与 DNS、核心设置、模板与部署、Sub-Store、工具、核心管理（内嵌于核心设置））
+    ├── shell/                         响应式主框架：≥820px 桌面侧边栏（独立「订阅」与「内核配置」），<820px 移动 4 项底部导航（控制台/策略组/配置/工具）
+    ├── screens/                       页面：控制台、策略组、订阅、内核配置、移动端配置中心（双子页签）、实时连接、内核日志、DNS 查询、路由与 DNS、设置（本机内核运行 + 软件偏好）、模板与部署、Sub-Store、工具
     ├── widgets/                       通用组件、JSON 高亮折叠查看器、DNS/路由规则枚举编辑器、流量图、端口冲突对话框
     └── theme/                         MeridianColors 亮/暗双主题、等宽数字样式
 
@@ -215,9 +218,14 @@ native/                                各平台生成的核心动态库与 macO
 - `lib/ui/screens/template_deploy/config_workspace.dart` 与 `config_review.dart` — 载入配置、覆盖预览、本机生效结果与迁移确认。
 - `lib/core/config/generator_nodes.dart` — 选择订阅、清洗节点、按完整出站参数去重，处理名称冲突。
 - `lib/ui/screens/template_deploy/config_generator_tab.dart` — 组装方案、来源与策略组、入站与 DNS 参数和 JSON 预览。
-- `lib/state/app_controller.dart` — 编排配置、存储和内核生命周期。控制器内的运行配置统一经 `_synthesizeProfile` 传入生效端口和本地规则集路径，Windows 与 macOS 的助手切换共用 `_toggleHelperTun`。
-- `lib/ui/shell/meridian_shell.dart` — 桌面/移动两套导航的唯一入口，页面枚举为 `MeridianTab`（不要再用魔法索引）。
-- `lib/ui/screens/tools_screen.dart` — 移动端「工具」聚合页：日志、DNS 查询、路由、模板与部署、核心设置、核心版本信息。
+- `lib/core/models/subscription.dart` — 纯节点来源模型（`Subscription`），含 `enabled` 开关、流量配额、自动更新，不混装 sing-box 路由/DNS。
+- `lib/core/models/kernel_config.dart` — 多套可切换内核配置模型（`KernelConfig`：`managed` 托管配置 / `rawPassthrough` 原生直通配置、`ManagedStrategyGroup`、`InboundOverrideSpec`、`KernelConfigCatalog`）。
+- `lib/core/models/app_preferences.dart` 与 `device_runtime_settings.dart` / `app_settings_bundle.dart` — 将客户端软件偏好与本机运行时端口/TUN/日志约束解耦。
+- `lib/core/compiler/` — 版本隔离的 sing-box 编译器抽象（`SingBoxCompiler`、`SingBoxCompilerRegistry`、`v1_14/SingBoxV114Compiler` 及其 5 个职责发射器）。后续 sing-box 升版只需新增/切换对应版本 Compiler。
+- `lib/core/storage/storage_migrator.dart` — 首次启动将旧 `profiles.json` / `settings.json` / `generator_recipes.json` 无损迁入三层文件，保留旧文件不删，旧激活完整 JSON 迁出原生直通配置以防断网。
+- `lib/state/app_controller.dart` — 编排三层状态、存储与内核生命周期。所有运行配置统一经 `compileKernelConfig(...)` 走 `SingBoxCompilerRegistry`，已移除旧版反向导入同步与双覆盖开关。
+- `lib/ui/shell/meridian_shell.dart` — 桌面/移动两套导航的唯一入口，页面枚举为 `MeridianTab`（桌面拆分独立「订阅」与「内核配置」，移动端 4 Tab：`控制台`/`策略组`/`配置`/`工具`）。
+- `lib/ui/screens/tools_screen.dart` — 移动端「工具」聚合页：实时连接、内核日志、DNS 查询、路由与 DNS、模板与部署、Sub-Store、设置、核心版本信息。
 
 ---
 

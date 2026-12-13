@@ -67,13 +67,9 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
 
   AppSettings get _settings => widget.controller.settings;
 
-  /// 混合模式：没有打开「覆盖原配置的 DNS」，而当前生效配置是一份导入的
-  /// 原生 JSON。
-  ///
-  /// 只受 DNS 开关控制：路由覆盖开关与 DNS 是否只读互不影响。
+  /// 原生直通配置模式下，DNS 完全按原文运行，本页只读展示。
   bool get _isDnsHybrid =>
-      !_settings.overrideProfileDns &&
-      (widget.controller.activeProfile?.hasRawJson ?? false);
+      widget.controller.activeKernelConfig?.isRawPassthrough ?? false;
 
   Future<void> _persist(AppSettings updated) async {
     await widget.controller.updateSettings(updated, reloadCore: true);
@@ -105,20 +101,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
     return ListView(
       padding: MeridianTheme.pagePadding(context),
       children: [
-        if (locked) ...[const _HybridNotice(), const SizedBox(height: 10)],
-        _SectionCard(
-          title: '原配置的 DNS',
-          children: [
-            _ToggleRow(
-              title: '覆盖原配置的 DNS',
-              subtitle:
-                  '开启后由本页设置生成 DNS 服务器与规则；关闭时保留原配置自带 DNS（仅对 JSON / 模板有效）',
-              value: s.overrideProfileDns,
-              onChanged: (v) => _persist(s.copyWith(overrideProfileDns: v)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
+        if (locked) ...[const _HybridNotice(), const SizedBox(height: 12)],
         _SectionCard(
           title: 'DNS 解析总控',
           children: [
@@ -982,7 +965,8 @@ class _ReadOnlyField extends StatelessWidget {
 class _HybridNotice extends StatelessWidget {
   const _HybridNotice();
 
-  static const String message = '当前以配置文件为准，打开「覆盖原配置的 DNS」后才能编辑';
+  static const String message =
+      '当前为原生直通配置，DNS 完全按原文运行；如需在此编辑，请前往「内核配置」切换至托管配置';
 
   @override
   Widget build(BuildContext context) {

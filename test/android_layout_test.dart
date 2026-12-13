@@ -191,7 +191,7 @@ void main() {
   });
 
   group('移动布局不溢出', () {
-    testWidgets('412x915 底部导航恰好五项高频入口', (tester) async {
+    testWidgets('412x915 底部导航恰好四项高频入口', (tester) async {
       _setSize(tester, _phone);
       await tester.pumpWidget(_app(MeridianShell(controller: controller), dark: false));
       await tester.pumpAndSettle();
@@ -199,8 +199,8 @@ void main() {
       final bar = find.byType(NavigationBar);
       expect(bar, findsOneWidget);
 
-      // 恰好 5 个 destination：控制台/节点/订阅/连接/工具。
-      for (final label in const ['控制台', '节点', '订阅', '连接', '工具']) {
+      // 恰好 4 个 destination：控制台/策略组/配置/工具。
+      for (final label in const ['控制台', '策略组', '配置', '工具']) {
         expect(
           find.descendant(of: bar, matching: find.text(label)),
           findsWidgets,
@@ -216,7 +216,7 @@ void main() {
       }
       expect(
         tester.widget<NavigationBar>(bar).destinations.length,
-        5,
+        4,
       );
       expect(tester.takeException(), isNull);
     });
@@ -236,7 +236,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final bar = find.byType(NavigationBar);
-      for (final label in const ['节点', '订阅', '连接', '工具', '控制台']) {
+      for (final label in const ['策略组', '配置', '工具', '控制台']) {
         await tester.tap(find.descendant(of: bar, matching: find.text(label)).first);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: '切到 $label 时抛异常');
@@ -332,11 +332,12 @@ void main() {
       expect(tester.takeException(), isNull);
 
       for (final entry in const [
+        '实时连接',
         '内核日志',
         'DNS 查询',
         '路由与 DNS',
         'Sub-Store',
-        '核心设置',
+        '设置',
       ]) {
         final tile = find.text(entry).first;
         await tester.ensureVisible(tile);

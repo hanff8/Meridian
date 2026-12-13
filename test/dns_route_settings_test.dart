@@ -9,6 +9,7 @@ import 'package:meridian/core/config/config_policy.dart';
 import 'package:meridian/core/config/config_synthesizer.dart';
 import 'package:meridian/core/models/app_settings.dart';
 import 'package:meridian/core/models/dns_route_options.dart';
+import 'package:meridian/core/models/kernel_config.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/models/proxy_node.dart';
 import 'package:meridian/core/storage/storage_service.dart';
@@ -866,11 +867,9 @@ void main() {
 
     setUpAll(() async {
       editable = await buildController('merdian_dns_route_ui_editable');
-      // 导入配置会强制关闭覆盖开关，必须在 initialize 之后手动打开。
+      await editable.selectKernelConfig(KernelConfigCatalog.ruleLiteId);
       await editable.updateSettings(
         editable.settings.copyWith(
-          overrideProfileDns: true,
-          overrideProfileRoute: true,
           routeFindProcess: true,
           customDnsServers: const [
             CustomDnsServer(
@@ -978,14 +977,14 @@ void main() {
       expect(dropdown.onChanged, isNotNull);
     });
 
-    testWidgets('混合模式下自定义服务器与新增按钮只读', (tester) async {
-      expect(hybrid.settings.overrideProfileDnsRoute, isFalse);
+    testWidgets('原生直通模式下自定义服务器与新增按钮只读', (tester) async {
+      expect(hybrid.activeKernelConfig?.isRawPassthrough, isTrue);
       await pumpScreen(tester, hybrid);
 
-      expect(find.textContaining('当前以配置文件为准'), findsOneWidget);
+      expect(find.textContaining('当前为原生直通配置'), findsWidgets);
       expect(find.text('自定义 DNS 服务器'), findsOneWidget);
       expect(buttonWithText(tester, '新增 DNS 服务器').onPressed, isNull);
-      // 混合模式不展示可编辑的远程 / 直连输入框。
+      // 直通模式不展示可编辑的远程 / 直连输入框。
       expect(find.text('远程代理 DNS'), findsNothing);
       expect(find.text('远程代理 DNS（生成配置）'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -996,12 +995,7 @@ void main() {
       await tester.tap(find.text('路由策略').first);
       await tester.pumpAndSettle();
 
-      // 顶部是独立的「覆盖原配置的路由」开关卡片。
-      expect(find.text('原配置的路由'), findsOneWidget);
-      expect(find.text('覆盖原配置的路由'), findsOneWidget);
-
-      // 最终出站下拉仍可编辑（兼容既有测试的 labelText 约定）。必须在
-      // 滚动之前取，滚出视口后懒加载列表会把它回收掉。
+      // 最终出站下拉可编辑。
       final finalDropdown = tester.widget<DropdownButtonFormField<String>>(
         find.byWidgetPredicate(
           (w) =>
@@ -1020,7 +1014,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('混合模式下路由策略只读，但「覆盖原配置的路由」开关仍可点', (tester) async {
+    testWidgets('原生直通模式下路由策略只读并提示切换托管配置', (tester) async {
       await pumpScreen(tester, hybrid);
       await tester.tap(find.text('路由策略').first);
       await tester.pumpAndSettle();
@@ -1034,14 +1028,12 @@ void main() {
       );
       expect(finalDropdown.onChanged, isNull);
 
-      // 页面上开关不少，但混合模式下只有「覆盖原配置的路由」这一把钥匙可用。
       final switches = tester.widgetList<Switch>(find.byType(Switch));
       final editableSwitches =
           switches.where((widget) => widget.onChanged != null).length;
-      expect(editableSwitches, 1);
-      expect(find.text('覆盖原配置的路由'), findsOneWidget);
+      expect(editableSwitches, 0);
       expect(
-        find.textContaining('当前以配置文件为准，打开「覆盖原配置的路由」'),
+        find.textContaining('当前为原生直通配置，路由完全按原文运行'),
         findsOneWidget,
       );
 

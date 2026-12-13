@@ -687,6 +687,7 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       await tester.pumpAndSettle();
 
       final before = controller.profiles.length;
+      final beforeActiveId = controller.activeKernelConfigId;
       await tester.tap(find.widgetWithText(FilledButton, '保存'));
       var foundSnack = false;
       for (var i = 0; i < 30; i++) {
@@ -701,7 +702,7 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       }
 
       expect(controller.profiles.length, before + 1);
-      expect(controller.activeProfileId, 'p1');
+      expect(controller.activeKernelConfigId, beforeActiveId);
       expect(foundSnack, isTrue);
       expect(tester.takeException(), isNull);
       try {

@@ -43,11 +43,20 @@ class StrategyGroupResolver {
             config.selectedOutboundForGroup('connect') ??
             config.selectedOutboundForGroup('proxy') ??
             '';
-        parsed = strategyGroupsFromConfig(
+        final groups = strategyGroupsFromConfig(
           decoded,
           selectedTag: primarySelected,
           selectedByGroup: config.selectedOutboundsByGroup,
         );
+        if (groups.isEmpty || activeNodes.isEmpty) {
+          parsed = groups;
+        } else {
+          final nodeTags = activeNodes.map((n) => n.tag).toSet();
+          final hasNodeMember = groups.any(
+            (group) => group.all.any(nodeTags.contains),
+          );
+          parsed = hasNodeMember ? groups : const [];
+        }
       }
     } catch (_) {
       parsed = const [];
