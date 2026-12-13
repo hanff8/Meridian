@@ -56,56 +56,67 @@ class MeridianColors extends ThemeExtension<MeridianColors> {
   final Color dangerSoft;
 
   static const light = MeridianColors(
-    canvas: Color(0xFFF5F6F8),
+    canvas: Color(0xFFF3F6FC),
     surface: Color(0xFFFFFFFF),
     surfaceElevated: Color(0xFFFFFFFF),
-    surfaceRecessed: Color(0xFFEFF1F5),
-    surfaceHover: Color(0xFFEAECEF),
-    sidebarBg: Color(0xFFF0F2F5),
-    border: Color(0xFFE3E6EC),
-    borderSubtle: Color(0xFFECEFF4),
-    borderStrong: Color(0xFFCDD3DE),
-    cardShadow: Color(0x0A0F172A),
-    inkPrimary: Color(0xFF111318),
-    inkSecondary: Color(0xFF4B5563),
-    inkMuted: Color(0xFF6B7280),
-    accent: Color(0xFF0066CC),
-    accentEnd: Color(0xFF0066CC),
-    accentSoft: Color(0x140066CC),
-    signalUp: Color(0xFF16A34A),
-    signalUpEnd: Color(0xFF16A34A),
-    signalUpSoft: Color(0x1416A34A),
-    warning: Color(0xFFD97706),
-    warningSoft: Color(0x14D97706),
-    danger: Color(0xFFDC2626),
-    dangerSoft: Color(0x14DC2626),
+    surfaceRecessed: Color(0xFFF0F4FA),
+    surfaceHover: Color(0xFFEAF0FB),
+    sidebarBg: Color(0xFFFFFFFF),
+    border: Color(0xFFDFE6F1),
+    borderSubtle: Color(0xFFE9EEF6),
+    borderStrong: Color(0xFFBDCADE),
+    cardShadow: Color(0x090D285F),
+    inkPrimary: Color(0xFF13223E),
+    inkSecondary: Color(0xFF45546F),
+    inkMuted: Color(0xFF60708A),
+    accent: Color(0xFF2357DC),
+    accentEnd: Color(0xFF4159DA),
+    accentSoft: Color(0x142657E5),
+    signalUp: Color(0xFF00836B),
+    signalUpEnd: Color(0xFF079C89),
+    signalUpSoft: Color(0x14008A74),
+    warning: Color(0xFFB15C09),
+    warningSoft: Color(0x16DA750A),
+    danger: Color(0xFFCA334B),
+    dangerSoft: Color(0x13CF3451),
   );
 
   static const dark = MeridianColors(
-    canvas: Color(0xFF090B0E),
-    surface: Color(0xFF12151B),
-    surfaceElevated: Color(0xFF191D26),
-    surfaceRecessed: Color(0xFF0D1015),
-    surfaceHover: Color(0xFF1D222C),
-    sidebarBg: Color(0xFF0E1117),
-    border: Color(0xFF222733),
-    borderSubtle: Color(0xFF1A1E28),
-    borderStrong: Color(0xFF32394A),
-    cardShadow: Color(0x00000000),
-    inkPrimary: Color(0xFFF4F6FA),
-    inkSecondary: Color(0xFF9CA3AF),
-    inkMuted: Color(0xFF6E7687),
-    accent: Color(0xFF3B82F6),
-    accentEnd: Color(0xFF3B82F6),
-    accentSoft: Color(0x1E3B82F6),
-    signalUp: Color(0xFF22C55E),
-    signalUpEnd: Color(0xFF22C55E),
-    signalUpSoft: Color(0x1C22C55E),
-    warning: Color(0xFFF59E0B),
-    warningSoft: Color(0x1CF59E0B),
-    danger: Color(0xFFEF4444),
-    dangerSoft: Color(0x1CEF4444),
+    canvas: Color(0xFF0B1120),
+    surface: Color(0xFF141E32),
+    surfaceElevated: Color(0xFF1C2941),
+    surfaceRecessed: Color(0xFF10182A),
+    surfaceHover: Color(0xFF20314D),
+    sidebarBg: Color(0xFF10192B),
+    border: Color(0xFF27354F),
+    borderSubtle: Color(0xFF202E46),
+    borderStrong: Color(0xFF465775),
+    cardShadow: Color(0x16040710),
+    inkPrimary: Color(0xFFF0F5FF),
+    inkSecondary: Color(0xFFB5C4DD),
+    inkMuted: Color(0xFF92A5C1),
+    accent: Color(0xFF82AAFF),
+    accentEnd: Color(0xFFA9A4FF),
+    accentSoft: Color(0x26648CFF),
+    signalUp: Color(0xFF4CD9B7),
+    signalUpEnd: Color(0xFF60E0C0),
+    signalUpSoft: Color(0x194CE4BE),
+    warning: Color(0xFFFFC26C),
+    warningSoft: Color(0x1DF3AD41),
+    danger: Color(0xFFFF8091),
+    dangerSoft: Color(0x1EF45676),
   );
+
+  // 控制台的经纬网与主按钮共用高对比度的品牌色。
+  Color get ocean => canvas.computeLuminance() < .4
+      ? const Color(0xFF0D2468)
+      : const Color(0xFF153AB4);
+  Color get sky => canvas.computeLuminance() < .4
+      ? const Color(0xFF2354BC)
+      : const Color(0xFF267AEE);
+  Color get onOcean => const Color(0xFFFFFFFF);
+  Color get routeLight => const Color(0xFF8EEAFF);
+  Color get brand => const Color(0xFF204DD1);
 
   Color latencyColor(int? ms) {
     if (ms == null || ms <= 0) return inkMuted;
@@ -212,39 +223,42 @@ extension MeridianContextExt on BuildContext {
 
 class MeridianTheme {
   static List<String> get _sansFallback => <String>[
-        if (!kIsWeb && Platform.isMacOS) ...['.AppleSystemUIFont', 'PingFang SC'],
-        if (!kIsWeb && Platform.isWindows) ...['Segoe UI', 'Microsoft YaHei UI'],
-        'Noto Sans CJK SC',
-        'sans-serif',
-      ];
+    if (!kIsWeb && Platform.isMacOS) ...['.AppleSystemUIFont', 'PingFang SC'],
+    if (!kIsWeb && Platform.isWindows) ...['Segoe UI', 'Microsoft YaHei UI'],
+    'Noto Sans CJK SC',
+    'sans-serif',
+  ];
 
   static List<String> get monoFamilies => <String>[
-        if (!kIsWeb && (Platform.isMacOS || Platform.isIOS)) 'SF Mono',
-        'JetBrains Mono',
-        'Menlo',
-        'Consolas',
-        'monospace',
-      ];
+    if (!kIsWeb && (Platform.isMacOS || Platform.isIOS)) 'SF Mono',
+    'JetBrains Mono',
+    'Menlo',
+    'Consolas',
+    'monospace',
+  ];
 
   /// 窄屏（手机竖屏）判定，与各页自适应边距和紧凑布局保持统一。
   static bool isCompact(BuildContext context) =>
       MediaQuery.sizeOf(context).width < 600;
 
   /// 页面外边距：桌面 20px，窄屏 14px，为 360dp 手机释放更多横向内容空间。
-  static EdgeInsets pagePadding(BuildContext context) =>
-      EdgeInsets.all(isCompact(context) ? 14 : 20);
+  static EdgeInsets pagePadding(BuildContext context) => EdgeInsets.all(
+    isCompact(context)
+        ? 16
+        : (MediaQuery.sizeOf(context).width >= 1160 ? 26 : 18),
+  );
 
   /// 浅色模式补充极轻的 1px 质感阴影；暗色模式保持纯表层色阶 + 柔细描边。
   static List<BoxShadow> cardShadowFor(MeridianColors mc) =>
       mc.cardShadow.a == 0
-          ? const []
-          : <BoxShadow>[
-              BoxShadow(
-                color: mc.cardShadow,
-                blurRadius: 4,
-                offset: const Offset(0, 1),
-              ),
-            ];
+      ? const []
+      : <BoxShadow>[
+          BoxShadow(
+            color: mc.cardShadow,
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ];
 
   static TextStyle mono({
     double size = 12.5,
@@ -254,7 +268,7 @@ class MeridianTheme {
   }) {
     return TextStyle(
       fontFamily: monoFamilies.first,
-      fontFamilyFallback: monoFamilies,
+      fontFamilyFallback: [...monoFamilies, ..._sansFallback],
       fontSize: size,
       fontWeight: weight,
       color: color,
@@ -270,6 +284,7 @@ class MeridianTheme {
     double height = 1.25,
   }) {
     return TextStyle(
+      fontFamily: _sansFallback.first,
       fontFamilyFallback: _sansFallback,
       fontSize: size,
       fontWeight: weight,
@@ -285,11 +300,13 @@ class MeridianTheme {
     final base = ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: _sansFallback.first,
+      fontFamilyFallback: _sansFallback,
       scaffoldBackgroundColor: palette.canvas,
       colorScheme: ColorScheme(
         brightness: brightness,
         primary: palette.accent,
-        onPrimary: Colors.white,
+        onPrimary: dark ? palette.canvas : palette.onOcean,
         secondary: palette.signalUp,
         onSecondary: Colors.white,
         error: palette.danger,
@@ -300,11 +317,36 @@ class MeridianTheme {
     );
 
     final buttonRadius = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
     );
 
     return base.copyWith(
       extensions: <ThemeExtension<dynamic>>[palette],
+      navigationBarTheme: NavigationBarThemeData(
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? palette.accent : palette.inkSecondary,
+            fontFamilyFallback: _sansFallback,
+          );
+        }),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            size: 22,
+            color: states.contains(WidgetState.selected)
+                ? palette.accent
+                : palette.inkSecondary,
+          ),
+        ),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: palette.accent,
+        unselectedLabelColor: palette.inkSecondary,
+        dividerColor: palette.border,
+        indicatorColor: palette.accent,
+      ),
       dividerColor: palette.borderSubtle,
       dividerTheme: DividerThemeData(
         color: palette.borderSubtle,
@@ -316,7 +358,7 @@ class MeridianTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: palette.border, width: 1),
         ),
       ),
@@ -325,8 +367,10 @@ class MeridianTheme {
           shape: buttonRadius,
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
           minimumSize: const Size(0, 36),
-          textStyle: const TextStyle(
-            fontSize: 12.5,
+          textStyle: TextStyle(
+            fontFamily: _sansFallback.first,
+            fontFamilyFallback: _sansFallback,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -339,8 +383,10 @@ class MeridianTheme {
           shape: buttonRadius,
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
           minimumSize: const Size(0, 36),
-          textStyle: const TextStyle(
-            fontSize: 12.5,
+          textStyle: TextStyle(
+            fontFamily: _sansFallback.first,
+            fontFamilyFallback: _sansFallback,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -350,8 +396,10 @@ class MeridianTheme {
           foregroundColor: palette.accent,
           shape: buttonRadius,
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-          textStyle: const TextStyle(
-            fontSize: 12.5,
+          textStyle: TextStyle(
+            fontFamily: _sansFallback.first,
+            fontFamilyFallback: _sansFallback,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -364,18 +412,20 @@ class MeridianTheme {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         labelPadding: const EdgeInsets.symmetric(horizontal: 4),
         labelStyle: TextStyle(
+          fontFamily: _sansFallback.first,
+          fontFamilyFallback: _sansFallback,
           fontSize: 12,
           fontWeight: FontWeight.w500,
           color: palette.inkSecondary,
         ),
         secondaryLabelStyle: TextStyle(
+          fontFamily: _sansFallback.first,
+          fontFamilyFallback: _sansFallback,
           fontSize: 12,
           fontWeight: FontWeight.w600,
           color: palette.accent,
         ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         side: WidgetStateBorderSide.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return BorderSide(color: palette.accent.withValues(alpha: 0.38));
@@ -431,7 +481,7 @@ class MeridianTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 6,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(13),
           side: BorderSide(color: palette.border),
         ),
       ),
@@ -453,15 +503,15 @@ class MeridianTheme {
         labelStyle: TextStyle(color: palette.inkSecondary, fontSize: 12.5),
         hintStyle: TextStyle(color: palette.inkMuted, fontSize: 12.5),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: palette.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: palette.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: palette.accent, width: 1.4),
         ),
       ),
@@ -471,7 +521,7 @@ class MeridianTheme {
         elevation: 0,
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         titleTextStyle: TextStyle(
-          fontSize: 15,
+          fontSize: 17,
           fontWeight: FontWeight.w600,
           color: palette.inkPrimary,
         ),
@@ -481,7 +531,7 @@ class MeridianTheme {
           color: palette.inkSecondary,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: palette.border),
         ),
       ),
@@ -489,9 +539,7 @@ class MeridianTheme {
         backgroundColor: palette.inkPrimary,
         contentTextStyle: TextStyle(color: palette.surface, fontSize: 13),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
   }

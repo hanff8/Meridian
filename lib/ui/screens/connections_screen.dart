@@ -343,7 +343,8 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   }
 
   /// 从连接行 / 详情打开动态规则对话框，预填目标、进程与连接 id。
-  Future<void> _openDynamicRuleForConnection(ActiveConnection item) async {    final result = await showDynamicRuleDialog(
+  Future<void> _openDynamicRuleForConnection(ActiveConnection item) async {
+    final result = await showDynamicRuleDialog(
       context,
       controller: widget.controller,
       destination: item.destination,
@@ -441,7 +442,7 @@ class _ConnectionsToolbar extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final option in _options)
-          _FilterPill(
+          MeridianFilterChip(
             label: option.$2,
             selected: filter == option.$1,
             onSelected: () => onFilterChanged(option.$1),
@@ -459,12 +460,9 @@ class _ConnectionsToolbar extends StatelessWidget {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(
-              '出站策略',
-              style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
-            ),
+            Text('出站策略', style: TextStyle(fontSize: 10.5, color: mc.inkMuted)),
             for (final option in _policyOptions)
-              _FilterPill(
+              MeridianFilterChip(
                 label: option.$2,
                 selected: policy == option.$1,
                 onSelected: () => onPolicyChanged(option.$1),
@@ -531,10 +529,10 @@ class _ConnectionsToolbar extends StatelessWidget {
     );
 
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: mc.surface,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(15),
         border: Border.all(color: mc.border),
       ),
       child: LayoutBuilder(
@@ -1140,9 +1138,7 @@ class _ConnectionCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: view.closed ? mc.surfaceRecessed : mc.surface,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: view.closed ? mc.borderSubtle : mc.border,
-          ),
+          border: Border.all(color: view.closed ? mc.borderSubtle : mc.border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1641,54 +1637,6 @@ void _showConnectionDetailDialog(
 // -----------------------------------------------------------------------------
 // 局部交互控件
 // -----------------------------------------------------------------------------
-
-/// 筛选胶囊：基于 ChoiceChip，选中用 accentSoft，悬停用 surfaceHover。
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({
-    required this.label,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: ChoiceChip(
-        label: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: selected ? mc.accent : mc.inkSecondary,
-          ),
-        ),
-        selected: selected,
-        onSelected: (_) => onSelected(),
-        visualDensity: VisualDensity.compact,
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        mouseCursor: SystemMouseCursors.click,
-        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        color: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return mc.surfaceRecessed;
-          if (states.contains(WidgetState.selected)) return mc.accentSoft;
-          if (states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.focused)) {
-            return mc.surfaceHover;
-          }
-          return mc.surfaceRecessed;
-        }),
-      ),
-    );
-  }
-}
 
 /// 行尾小图标按钮：悬停时染上危险色并浮出柔和底色。
 class _RowAction extends StatefulWidget {

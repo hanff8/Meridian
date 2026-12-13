@@ -68,15 +68,15 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
     try {
       await widget.controller.refreshSubscription(entry.id);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('订阅「${entry.name}」已同步最新节点')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('订阅「${entry.name}」已同步最新节点')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('更新失败: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('更新失败: $e')));
       }
     } finally {
       if (mounted) {
@@ -118,7 +118,9 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
     var submitting = false;
     String? errText;
 
-    final clipboardText = prefillUrl == null ? await _readClipboardText() : null;
+    final clipboardText = prefillUrl == null
+        ? await _readClipboardText()
+        : null;
     final clipboardKind = _classifyClipboardText(clipboardText);
     var clipboardHandled = false;
 
@@ -207,10 +209,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                           _showQrImportGuide();
                         }
                       },
-                      icon: const Icon(
-                        Icons.qr_code_scanner_rounded,
-                        size: 17,
-                      ),
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
                       label: const Text('扫描二维码导入'),
                     ),
                   ),
@@ -236,7 +235,9 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                         final url = urlCtrl.text.trim();
                         if (!url.startsWith('http://') &&
                             !url.startsWith('https://')) {
-                          setModalState(() => errText = '请输入以 http:// 或 https:// 开头的订阅地址');
+                          setModalState(
+                            () => errText = '请输入以 http:// 或 https:// 开头的订阅地址',
+                          );
                           return;
                         }
                         setModalState(() {
@@ -585,9 +586,9 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                     text: showCompiled ? compiledJson : editorCtrl.text,
                   ),
                 );
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('已复制 JSON 到剪贴板')),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('已复制 JSON 到剪贴板')));
               },
             ),
             content: Column(
@@ -632,8 +633,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                           label: '编辑模式',
                           icon: Icons.edit_note_rounded,
                           selected: !foldPreview,
-                          onTap: () =>
-                              setModalState(() => foldPreview = false),
+                          onTap: () => setModalState(() => foldPreview = false),
                         ),
                       ],
                     ),
@@ -665,10 +665,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                   TextField(
                     controller: editorCtrl,
                     maxLines: 16,
-                    style: MeridianTheme.mono(
-                      size: 11.8,
-                      color: mc.inkPrimary,
-                    ),
+                    style: MeridianTheme.mono(size: 11.8, color: mc.inkPrimary),
                   ),
                 if (checkStatus != null) ...[
                   const SizedBox(height: 10),
@@ -746,42 +743,45 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
           Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 980),
-              child: MeridianPageHeader(
-                title: '订阅与配置',
-                badge: MeridianPill(text: '${profiles.length} 个配置'),
-                actions: [
-                  _HeaderActionButton(
-                    icon: Icons.code_rounded,
-                    label: '检视运行配置',
-                    onTap: () => _showConfigInspector(),
-                  ),
-                  _HeaderActionButton(
-                    icon: Icons.post_add_rounded,
-                    label: '导入链接 / JSON',
-                    onTap: _showImportContentDialog,
-                  ),
-                  _HeaderActionButton(
-                    icon: Icons.add_link_rounded,
-                    label: '添加远程订阅',
-                    primary: true,
-                    onTap: _showAddSubscriptionDialog,
-                  ),
-                ],
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: SizedBox(
+                width: double.infinity,
+                child: MeridianPageHeader(
+                  title: '订阅与配置',
+                  badge: MeridianPill(text: '${profiles.length} 个配置'),
+                  actions: [
+                    _HeaderActionButton(
+                      icon: Icons.code_rounded,
+                      label: '检视运行配置',
+                      onTap: () => _showConfigInspector(),
+                    ),
+                    _HeaderActionButton(
+                      icon: Icons.post_add_rounded,
+                      label: '导入链接 / JSON',
+                      onTap: _showImportContentDialog,
+                    ),
+                    _HeaderActionButton(
+                      icon: Icons.add_link_rounded,
+                      label: '添加远程订阅',
+                      primary: true,
+                      onTap: _showAddSubscriptionDialog,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 20),
           Expanded(
             child: ListView.separated(
               itemCount: profiles.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              separatorBuilder: (_, _) => const SizedBox(height: 16),
               itemBuilder: (context, index) {
                 final entry = profiles[index];
                 return Align(
                   alignment: Alignment.topCenter,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 980),
+                    constraints: const BoxConstraints(maxWidth: 1120),
                     child: _ProfileCard(
                       entry: entry,
                       isActive: entry.id == ctrl.activeProfile?.id,
@@ -809,9 +809,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
 // -----------------------------------------------------------------------------
 // 页头操作按钮
 // -----------------------------------------------------------------------------
-
-/// 页头操作按钮：与首页一致的圆角 9 描边/主色按钮，带 hover 强调。
-class _HeaderActionButton extends StatefulWidget {
+class _HeaderActionButton extends StatelessWidget {
   const _HeaderActionButton({
     required this.icon,
     required this.label,
@@ -825,60 +823,12 @@ class _HeaderActionButton extends StatefulWidget {
   final bool primary;
 
   @override
-  State<_HeaderActionButton> createState() => _HeaderActionButtonState();
-}
-
-class _HeaderActionButtonState extends State<_HeaderActionButton> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
-    final primary = widget.primary;
-    final fg = primary ? Colors.white : mc.inkPrimary;
-
-    final Color bg;
-    final Color border;
-    if (primary) {
-      bg = _hovered ? mc.accentEnd : mc.accent;
-      border = Colors.transparent;
-    } else {
-      bg = _hovered ? mc.surfaceHover : mc.surface;
-      border = _hovered ? mc.borderStrong : mc.border;
-    }
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: border),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(widget.icon, size: 15, color: fg),
-              const SizedBox(width: 6),
-              Text(
-                widget.label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    final glyph = Icon(icon, size: 18);
+    final text = Text(label);
+    return primary
+        ? FilledButton.icon(onPressed: onTap, icon: glyph, label: text)
+        : OutlinedButton.icon(onPressed: onTap, icon: glyph, label: text);
   }
 }
 
@@ -919,29 +869,37 @@ class _ProfileCard extends StatelessWidget {
     return MeridianCard(
       highlighted: isActive,
       highlightColor: mc.accent,
-      radius: 12,
-      padding: const EdgeInsets.all(16),
+      radius: 17,
+      padding: EdgeInsets.all(MeridianTheme.isCompact(context) ? 14 : 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Container(
-                width: 7,
-                height: 7,
+                height: 38,
+                width: 38,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: isActive ? mc.accent : mc.borderStrong,
-                  shape: BoxShape.circle,
+                  color: isActive ? mc.accentSoft : mc.surfaceRecessed,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  entry.kind == ProfileKind.subscription
+                      ? Icons.cloud_outlined
+                      : Icons.description_outlined,
+                  color: isActive ? mc.accent : mc.inkSecondary,
+                  size: 21,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   entry.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 17,
                     fontWeight: FontWeight.w700,
                     color: mc.inkPrimary,
                   ),
@@ -954,13 +912,10 @@ class _ProfileCard extends StatelessWidget {
                     : entry.kind.label,
                 fg: isActive ? mc.accent : mc.inkSecondary,
                 bg: isActive ? mc.accentSoft : mc.surfaceRecessed,
-                borderColor: isActive
-                    ? mc.accent.withValues(alpha: 0.35)
-                    : mc.borderSubtle,
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 16),
           Wrap(
             spacing: 12,
             runSpacing: 6,
@@ -971,26 +926,27 @@ class _ProfileCard extends StatelessWidget {
                 text: '节点 ${entry.nodes.length}',
               ),
               Text(
-                '更新时间: $updatedLabel',
-                style: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
+                '更新于 $updatedLabel',
+                style: MeridianTheme.tabular(size: 12.5, color: mc.inkMuted),
               ),
               if (entry.kind == ProfileKind.subscription &&
                   entry.subscriptionUrl.isNotEmpty)
                 _AutoUpdateChip(entry: entry, onTap: onAutoUpdate),
               if (entry.subscriptionUrl.isNotEmpty)
                 Text(
-                  entry.subscriptionUrl,
+                  Uri.tryParse(entry.subscriptionUrl)?.host ?? '',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
+                  style: MeridianTheme.tabular(size: 12.5, color: mc.inkMuted),
                 ),
             ],
           ),
-          if (quota != null && (quota.hasTotal || quota.expireDate != null)) ...[
-            const SizedBox(height: 10),
+          if (quota != null &&
+              (quota.hasTotal || quota.expireDate != null)) ...[
+            const SizedBox(height: 18),
             if (quota.hasTotal) ...[
               _QuotaBar(quota: quota),
-              const SizedBox(height: 7),
+              const SizedBox(height: 10),
             ],
             Wrap(
               spacing: 8,
@@ -1002,8 +958,8 @@ class _ProfileCard extends StatelessWidget {
                     '已用 ${formatBytes(quota.usedBytes)} / 总计 '
                     '${formatBytes(quota.totalBytes)} · 剩余 '
                     '${formatBytes(quota.remainingBytes)}',
-                    style: MeridianTheme.mono(
-                      size: 11.5,
+                    style: MeridianTheme.tabular(
+                      size: 13,
                       color: mc.inkSecondary,
                     ),
                   ),
@@ -1014,20 +970,22 @@ class _ProfileCard extends StatelessWidget {
                     bg: quota.usageRatio > 0.85
                         ? mc.warningSoft
                         : mc.accentSoft,
-                    borderColor: (quota.usageRatio > 0.85
-                            ? mc.warning
-                            : mc.accent)
-                        .withValues(alpha: 0.3),
+                    borderColor:
+                        (quota.usageRatio > 0.85 ? mc.warning : mc.accent)
+                            .withValues(alpha: 0.3),
                   ),
-                if (quota.expireDate != null)
-                  _QuotaExpiryLabel(quota: quota),
+                if (quota.expireDate != null) _QuotaExpiryLabel(quota: quota),
               ],
             ),
           ],
-          const SizedBox(height: 10),
+          const SizedBox(height: 16),
           Divider(height: 1, color: mc.borderSubtle),
-          const SizedBox(height: 10),
-          Row(
+          const SizedBox(height: 14),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 8,
             children: [
               if (!isActive)
                 _CardAction(
@@ -1046,29 +1004,33 @@ class _ProfileCard extends StatelessWidget {
                   borderColor: mc.signalUp.withValues(alpha: 0.3),
                   mono: false,
                 ),
-              const Spacer(),
-              if (entry.kind == ProfileKind.subscription &&
-                  entry.subscriptionUrl.isNotEmpty)
-                _CardAction(
-                  icon: Icons.sync_rounded,
-                  label: '同步订阅',
-                  onTap: onRefresh,
-                  busy: isRefreshing,
-                ),
-              _CardAction(
-                icon: Icons.edit_note_rounded,
-                label: 'JSON 编辑',
-                onTap: onInspect,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (entry.kind == ProfileKind.subscription &&
+                      entry.subscriptionUrl.isNotEmpty)
+                    _CardAction(
+                      icon: Icons.sync_rounded,
+                      label: '同步订阅',
+                      onTap: onRefresh,
+                      busy: isRefreshing,
+                    ),
+                  _CardAction(
+                    icon: Icons.edit_note_rounded,
+                    label: 'JSON 编辑',
+                    onTap: onInspect,
+                  ),
+                  if (canDelete)
+                    _CardAction(
+                      icon: Icons.delete_outline_rounded,
+                      label: '删除',
+                      tooltip: '删除配置',
+                      iconOnly: true,
+                      onTap: onDelete,
+                      tone: mc.danger,
+                    ),
+                ],
               ),
-              if (canDelete)
-                _CardAction(
-                  icon: Icons.delete_outline_rounded,
-                  label: '删除',
-                  tooltip: '删除配置',
-                  iconOnly: true,
-                  onTap: onDelete,
-                  tone: mc.danger,
-                ),
             ],
           ),
         ],
@@ -1091,7 +1053,7 @@ class _QuotaBar extends StatelessWidget {
       borderRadius: BorderRadius.circular(7),
       child: LinearProgressIndicator(
         value: quota.usageRatio,
-        minHeight: 6,
+        minHeight: 9,
         backgroundColor: mc.surfaceRecessed,
         valueColor: AlwaysStoppedAnimation<Color>(
           over ? mc.warning : mc.accent,
@@ -1238,9 +1200,7 @@ class _ClipboardHintBanner extends StatelessWidget {
           child: Row(
             children: [
               Icon(
-                isShare
-                    ? Icons.link_rounded
-                    : Icons.content_paste_go_rounded,
+                isShare ? Icons.link_rounded : Icons.content_paste_go_rounded,
                 size: 18,
                 color: mc.accent,
               ),
@@ -1250,9 +1210,7 @@ class _ClipboardHintBanner extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isShare
-                          ? '从剪贴板识别到分享链接 · 一键导入'
-                          : '从剪贴板识别并填充',
+                      isShare ? '从剪贴板识别到分享链接 · 一键导入' : '从剪贴板识别并填充',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
@@ -1430,9 +1388,7 @@ class _InspectorModeButton extends StatelessWidget {
             color: selected ? mc.accentSoft : mc.surface,
             borderRadius: BorderRadius.circular(7),
             border: Border.all(
-              color: selected
-                  ? mc.accent.withValues(alpha: 0.45)
-                  : mc.border,
+              color: selected ? mc.accent.withValues(alpha: 0.45) : mc.border,
             ),
           ),
           child: Row(

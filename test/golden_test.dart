@@ -6,7 +6,10 @@ import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/shell/meridian_shell.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 
+import 'support/ui_fonts.dart';
+
 void main() {
+  setUpAll(loadSystemFonts);
   testWidgets('render dashboard golden', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1;
@@ -35,7 +38,9 @@ void main() {
     );
   });
 
-  testWidgets('render dashboard golden in dark mode', (WidgetTester tester) async {
+  testWidgets('render dashboard golden in dark mode', (
+    WidgetTester tester,
+  ) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {

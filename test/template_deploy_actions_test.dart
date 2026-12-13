@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/config_generator_recipe.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/models/proxy_node.dart';
 import 'package:meridian/core/storage/storage_service.dart';
@@ -12,6 +13,20 @@ import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/template_deploy_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 import 'package:meridian/ui/widgets/json_code_viewer.dart';
+
+import 'support/fake_engine.dart';
+
+class _VersionedEngine extends FakeEngine {
+  String version = '1.14.6';
+  String? checked;
+  @override
+  Future<String> getCoreVersion() async => version;
+
+  @override
+  Future<void> checkConfig(String configJson, {required String workDir}) async {
+    checked = configJson;
+  }
+}
 
 ProfileEntry _profile() => ProfileEntry(
   id: 'p',
@@ -142,6 +157,130 @@ void main() {
     } catch (_) {}
   });
 
+  testWidgets('手机选择默认代理和默认直连，同时刷新两张规则表与兜底', (tester) async {
+    final draft = controller.templateConfig;
+    final original = draft.activeRecipe;
+    draft.reset();
+    draft.activeRecipe = ConfigGeneratorCatalog.tunGrouped;
+    addTearDown(() {
+      draft.reset();
+      draft.activeRecipe = original;
+    });
+    await _pumpPageAtSize(tester, controller, const Size(360, 800));
+    for (final policy in [
+      GeneratorFinalPolicy.direct,
+      GeneratorFinalPolicy.proxy,
+    ]) {
+      final current = draft.activeRecipe!.finalPolicy;
+      await tester.tap(find.text(current.label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(policy.label).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('配置预览'));
+      await tester.pumpAndSettle();
+      final preview = jsonDecode(_previewText(tester));
+      final direct = policy == GeneratorFinalPolicy.direct;
+      expect(preview['dns']['final'], direct ? 'dns-direct' : 'dns-remote');
+      expect(preview['route']['final'], direct ? 'direct' : 'connect');
+      for (final key in ['route', 'dns']) {
+        final rules = preview[key]['rules'] as List;
+        final cn = rules.indexWhere(
+          (r) => r['domain_suffix']?.contains('.cn') == true,
+        );
+        final app = rules.indexWhere(
+          (r) => r['domain_suffix']?.contains('google.com') == true,
+        );
+        expect(cn, greaterThanOrEqualTo(0));
+        expect(app, greaterThanOrEqualTo(0));
+        expect(app < cn, direct);
+      }
+      await tester.tap(find.text('方案参数'));
+      await tester.pumpAndSettle();
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('高级覆盖预览后合并，切换参数和重新生成保留覆盖', (tester) async {
+    final draft = controller.templateConfig;
+    final original = draft.activeRecipe;
+    draft.reset();
+    addTearDown(() {
+      draft.reset();
+      draft.activeRecipe = original;
+    });
+    await _pumpPage(tester, controller);
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('自动测速');
+    expect(find.text('切换容差（ms）'), findsOneWidget);
+    await tap('入站与 DNS');
+    expect(find.text('Mixed 端口'), findsOneWidget);
+    await tap('高级覆盖');
+    await tap('高级 JSON');
+    await tester.enterText(
+      find.byKey(const ValueKey('document-input')),
+      '{"log":{"level":"warn"},"future":[4,1]}',
+    );
+    await tester.tap(find.text('预览变更'));
+    await _settle(tester);
+    expect(find.textContaining('log.level'), findsOneWidget);
+    expect(jsonDecode(draft.text)['future'], isNull);
+    await tap('应用覆盖');
+    await tap('重新生成');
+    expect(jsonDecode(draft.text)['future'], [4, 1]);
+    expect(jsonDecode(draft.text)['log']['level'], 'warn');
+    expect(draft.manual, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('手机从原文载入、目标版本变更拒绝应用、迁移、回退', (tester) async {
+    final engine = _VersionedEngine();
+    final local = AppController(
+      storage: StorageService(overrideBaseDir: tempDir.path),
+      engineOverride: engine,
+    );
+    addTearDown(local.dispose);
+    await tester.runAsync(local.initialize);
+    await _pumpPageAtSize(tester, local, const Size(360, 800));
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    const source =
+        '{"dns":{"servers":[{"tag":"a","address":"local"}]},"future":[2,1]}\n';
+    await tap('载入 JSON');
+    await tester.enterText(
+      find.byKey(const ValueKey('document-input')),
+      source,
+    );
+    await tap('预览变更');
+    await tap('载入草稿');
+    expect(local.templateConfig.text, source);
+    await tap('检查与迁移');
+    await tap('迁移后');
+    engine.version = '1.15.0';
+    await tap('校验并迁移');
+    expect(find.textContaining('目标版本与当前内核不一致'), findsOneWidget);
+    expect(local.templateConfig.text, source);
+    expect(engine.checked, isNull);
+    engine.version = '1.14.6';
+    await tester.tap(find.text('校验并迁移'));
+    await _settle(tester);
+    final migrated = jsonDecode(local.templateConfig.text);
+    expect(migrated['dns']['servers'][0]['type'], 'local');
+    expect(migrated['future'], [2, 1]);
+    expect(engine.checked, local.templateConfig.text);
+    expect(engine.startedConfigs, isEmpty);
+    await tap('回退原文');
+    await tap('确认回退');
+    expect(local.templateConfig.text, source);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('三段一体化导航展示配置生成器 / 路由草稿编辑 / OpenWrt 部署', (tester) async {
     await _pumpPage(tester, controller);
 
@@ -209,6 +348,101 @@ void main() {
     expect(outbounds.any((o) => o['tag'] == '香港专线'), isTrue);
     final rules = ((decoded['route'] as Map)['rules'] as List).cast<Map>();
     expect(rules.any((r) => r['outbound'] == '香港专线'), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('手动草稿受保护，确认重新生成后采用新参数', (tester) async {
+    controller.templateConfig.reset();
+    await _pumpPage(tester, controller);
+    final draft = controller.templateConfig;
+    const edited = '{"outbounds":[{"type":"direct","tag":"custom"}]}';
+    draft.controller.text = edited;
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('当前订阅'));
+    await tester.pumpAndSettle();
+    expect(draft.text, edited);
+    await tester.tap(find.text('重新生成'));
+    await tester.pumpAndSettle();
+    expect(find.text('替换手动编辑的草稿？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(draft.text, edited);
+    await tester.tap(find.text('重新生成'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重新生成').last);
+    await tester.pumpAndSettle();
+    expect(draft.manual, isFalse);
+    expect(draft.nodeCount, 2);
+    expect(draft.text, isNot(contains('新加坡 01')));
+  });
+
+  testWidgets('重置内置方案需确认，恢复默认参数后刷新预览并保存', (tester) async {
+    final draft = controller.templateConfig;
+    draft.reset();
+    const original = ConfigGeneratorCatalog.tunGrouped;
+    final modified = original.copyWith(
+      includeKeywords: const ['香港'],
+      mixedPort: 9999,
+    );
+    await tester.runAsync(
+      () => draft.saveRecipes(controller.storage, [
+        for (final recipe in ConfigGeneratorCatalog.builtIns)
+          if (recipe.id == modified.id) modified else recipe,
+      ]),
+    );
+    draft.activeRecipe = modified;
+    await _pumpPage(tester, controller);
+    expect(draft.nodeCount, 1);
+    await tester.tap(find.text('重置设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(draft.activeRecipe, same(modified));
+    expect(draft.nodeCount, 1);
+    await tester.tap(find.text('重置设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认重置'));
+    await _settle(tester);
+    expect(draft.activeRecipe!.toJson(), original.toJson());
+    expect(draft.nodeCount, 2);
+    final recipes = await tester.runAsync(
+      controller.storage.loadGeneratorRecipes,
+    );
+    expect(
+      recipes!.firstWhere((r) => r.id == original.id).toJson(),
+      original.toJson(),
+    );
+    expect(controller.activeProfileId, 'p');
+  });
+
+  testWidgets('手机重置自定义方案恢复保存版本并保留手动草稿', (tester) async {
+    final draft = controller.templateConfig;
+    final saved = ConfigGeneratorCatalog.ruleLite.copyWith(
+      id: 'saved-copy',
+      name: '我的方案',
+      isBuiltIn: false,
+      mixedPort: 8888,
+    );
+    final previousRecipes = draft.cachedRecipes;
+    final previousRecipe = draft.activeRecipe;
+    addTearDown(() {
+      draft.reset();
+      draft.cachedRecipes = previousRecipes;
+      draft.activeRecipe = previousRecipe;
+    });
+    draft.cachedRecipes = [...ConfigGeneratorCatalog.builtIns, saved];
+    draft.activeRecipe = saved.copyWith(mixedPort: 9999);
+    const manual = '{"outbounds":[{"type":"direct","tag":"edited"}]}';
+    draft.controller.text = manual;
+    await _pumpPageAtSize(tester, controller, const Size(360, 800));
+    await tester.tap(find.text('重置设置'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('上次保存的版本'), findsOneWidget);
+    await tester.tap(find.text('确认重置'));
+    await tester.pumpAndSettle();
+    expect(draft.activeRecipe, same(saved));
+    expect(draft.manual, isTrue);
+    expect(draft.text, manual);
     expect(tester.takeException(), isNull);
   });
 

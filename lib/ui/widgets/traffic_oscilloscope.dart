@@ -54,72 +54,107 @@ class TrafficOscilloscope extends StatelessWidget {
     final mc = context.mc;
     final ceilingBps = _computeCeilingBps();
     final compact = MeridianTheme.isCompact(context);
-    final chartHeight = compact ? 140.0 : 168.0;
+    final chartHeight = compact ? 125.0 : 110.0;
+    Widget rate(String label, int bps, Color color, IconData icon) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: color),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  color: mc.inkSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              formatBytes(bps, perSecond: true),
+              style: MeridianTheme.tabular(
+                size: compact ? 21 : 25,
+                weight: FontWeight.w700,
+                color: mc.inkPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
 
     return MeridianCard(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(compact ? 16 : 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           MeridianSectionHeader(
-            icon: Icons.show_chart_rounded,
             title: '实时流量',
             badge: Text(
               '最近 60 秒',
-              style: TextStyle(fontSize: 11, color: mc.inkMuted),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _TraceLegendDot(color: mc.accent, label: '下行'),
-                const SizedBox(width: 12),
-                _TraceLegendDot(color: mc.signalUp, label: '上行'),
-              ],
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
             ),
           ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              rate('下行', currentDownBps, mc.accent, Icons.south_west_rounded),
+              rate('上行', currentUpBps, mc.signalUp, Icons.north_east_rounded),
+            ],
+          ),
           const SizedBox(height: 12),
-          Container(
-            height: chartHeight,
-            decoration: BoxDecoration(
-              color: mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: mc.borderSubtle),
-            ),
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _OscilloscopePainter(
-                      samples: samples,
-                      ceilingBps: ceilingBps,
-                      downColor: mc.accent,
-                      upColor: mc.signalUp,
-                      gridColor: mc.border,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    CustomPaint(
+                      size: Size.fromHeight(chartHeight),
+                      painter: _OscilloscopePainter(
+                        samples: samples,
+                        ceilingBps: ceilingBps,
+                        downColor: mc.accent,
+                        upColor: mc.signalUp,
+                        gridColor: mc.border,
+                      ),
                     ),
-                  ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const _ScaleLabel(text: '−60 s'),
+                        if (!compact) const _ScaleLabel(text: '−45 s'),
+                        const _ScaleLabel(text: '−30 s'),
+                        if (!compact) const _ScaleLabel(text: '−15 s'),
+                        const _ScaleLabel(text: '0 s'),
+                      ],
+                    ),
+                  ],
                 ),
-                Positioned(
-                  right: 2,
-                  top: 0,
-                  child: _ScaleLabel(
-                    text: formatBytes(ceilingBps, perSecond: true),
-                  ),
+              ),
+              const SizedBox(width: 12),
+              SizedBox(
+                height: chartHeight,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _ScaleLabel(text: formatBytes(ceilingBps, perSecond: true)),
+                    _ScaleLabel(
+                      text: formatBytes(ceilingBps ~/ 2, perSecond: true),
+                    ),
+                    const _ScaleLabel(text: '0 B/s'),
+                  ],
                 ),
-                Positioned(
-                  right: 2,
-                  top: (chartHeight - 22) / 2 - 7,
-                  child: _ScaleLabel(
-                    text: formatBytes(ceilingBps ~/ 2, perSecond: true),
-                  ),
-                ),
-                const Positioned(
-                  right: 2,
-                  bottom: 4,
-                  child: _ScaleLabel(text: '0 B/s'),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ],
       ),
@@ -137,41 +172,11 @@ class _ScaleLabel extends StatelessWidget {
     final mc = context.mc;
     return Text(
       text,
-      style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
-    );
-  }
-}
-
-class _TraceLegendDot extends StatelessWidget {
-  const _TraceLegendDot({required this.color, required this.label});
-
-  final Color color;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 7,
-          height: 7,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w500,
-            color: mc.inkSecondary,
-          ),
-        ),
-      ],
+      style: MeridianTheme.tabular(
+        size: 11,
+        weight: FontWeight.w500,
+        color: mc.inkMuted,
+      ),
     );
   }
 }
@@ -194,10 +199,10 @@ class _OscilloscopePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final hGridPaint = Paint()
-      ..color = gridColor.withValues(alpha: 0.42)
+      ..color = gridColor
       ..strokeWidth = 0.8;
     final vGridPaint = Paint()
-      ..color = gridColor.withValues(alpha: 0.26)
+      ..color = gridColor.withValues(alpha: .6)
       ..strokeWidth = 0.8;
 
     // 4 horizontal reticle lines
@@ -207,12 +212,20 @@ class _OscilloscopePainter extends CustomPainter {
     }
 
     // 6 vertical 10-second reticle lines
-    for (var i = 1; i < 6; i++) {
-      final x = size.width * (i / 6.0);
+    for (var i = 1; i < 4; i++) {
+      final x = size.width * (i / 4.0);
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), vGridPaint);
     }
 
     if (samples.length < 2 || ceilingBps <= 0) return;
+    if (samples.every((s) => s.downlinkBps == 0 && s.uplinkBps == 0)) {
+      canvas.drawLine(
+        Offset(0, size.height - 6),
+        Offset(size.width, size.height - 6),
+        hGridPaint,
+      );
+      return;
+    }
 
     _drawTrace(
       canvas: canvas,
@@ -297,11 +310,7 @@ class _OscilloscopePainter extends CustomPainter {
         5.0,
         Paint()..color = strokeColor.withValues(alpha: 0.25),
       );
-      canvas.drawCircle(
-        last,
-        2.6,
-        Paint()..color = strokeColor,
-      );
+      canvas.drawCircle(last, 2.6, Paint()..color = strokeColor);
     }
   }
 
@@ -310,6 +319,7 @@ class _OscilloscopePainter extends CustomPainter {
     return oldDelegate.samples != samples ||
         oldDelegate.ceilingBps != ceilingBps ||
         oldDelegate.downColor != downColor ||
+        oldDelegate.gridColor != gridColor ||
         oldDelegate.upColor != upColor;
   }
 }

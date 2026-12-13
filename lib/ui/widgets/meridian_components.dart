@@ -31,9 +31,7 @@ class MeridianBrandMark extends StatelessWidget {
     return SizedBox(
       width: size,
       height: size,
-      child: CustomPaint(
-        painter: _MeridianBrandMarkPainter(),
-      ),
+      child: CustomPaint(painter: _MeridianBrandMarkPainter()),
     );
   }
 }
@@ -94,24 +92,18 @@ class _MeridianBrandMarkPainter extends CustomPainter {
     );
 
     // 顶面双半盒盖
-    fillPoly(
-      const <Offset>[
-        Offset(256, 112),
-        Offset(378, 182),
-        Offset(342, 203),
-        Offset(220, 133),
-      ],
-      Paint()..color = const Color(0xFFF8FAFC),
-    );
-    fillPoly(
-      const <Offset>[
-        Offset(168, 163),
-        Offset(290, 233),
-        Offset(256, 253),
-        Offset(134, 182),
-      ],
-      Paint()..color = const Color(0xFFCBD5E1),
-    );
+    fillPoly(const <Offset>[
+      Offset(256, 112),
+      Offset(378, 182),
+      Offset(342, 203),
+      Offset(220, 133),
+    ], Paint()..color = const Color(0xFFF8FAFC));
+    fillPoly(const <Offset>[
+      Offset(168, 163),
+      Offset(290, 233),
+      Offset(256, 253),
+      Offset(134, 182),
+    ], Paint()..color = const Color(0xFFCBD5E1));
 
     // sing-box 标志性斜向封带与右侧折角
     fillPoly(
@@ -128,53 +120,38 @@ class _MeridianBrandMarkPainter extends CustomPainter {
           colors: <Color>[Color(0xFF60A5FA), Color(0xFF2563EB)],
         ).createShader(const Rect.fromLTRB(170, 130, 345, 275)),
     );
-    fillPoly(
-      const <Offset>[
-        Offset(306, 224),
-        Offset(328, 211),
-        Offset(328, 274),
-        Offset(306, 287),
-      ],
-      Paint()..color = const Color(0xFF1D4ED8),
-    );
+    fillPoly(const <Offset>[
+      Offset(306, 224),
+      Offset(328, 211),
+      Offset(328, 274),
+      Offset(306, 287),
+    ], Paint()..color = const Color(0xFF1D4ED8));
 
     // 负空间等距立体 M 前两面
-    fillPoly(
-      const <Offset>[
-        Offset(134, 196),
-        Offset(174, 219),
-        Offset(174, 352),
-        Offset(134, 329),
-      ],
-      Paint()..color = const Color(0xFF94A3B8),
-    );
-    fillPoly(
-      const <Offset>[
-        Offset(174, 219),
-        Offset(256, 267),
-        Offset(256, 315),
-        Offset(174, 267),
-      ],
-      Paint()..color = const Color(0xFFE2E8F0),
-    );
-    fillPoly(
-      const <Offset>[
-        Offset(378, 196),
-        Offset(378, 329),
-        Offset(338, 352),
-        Offset(338, 219),
-      ],
-      Paint()..color = const Color(0xFFF1F5F9),
-    );
-    fillPoly(
-      const <Offset>[
-        Offset(338, 219),
-        Offset(338, 267),
-        Offset(256, 315),
-        Offset(256, 267),
-      ],
-      Paint()..color = const Color(0xFFFFFFFF),
-    );
+    fillPoly(const <Offset>[
+      Offset(134, 196),
+      Offset(174, 219),
+      Offset(174, 352),
+      Offset(134, 329),
+    ], Paint()..color = const Color(0xFF94A3B8));
+    fillPoly(const <Offset>[
+      Offset(174, 219),
+      Offset(256, 267),
+      Offset(256, 315),
+      Offset(174, 267),
+    ], Paint()..color = const Color(0xFFE2E8F0));
+    fillPoly(const <Offset>[
+      Offset(378, 196),
+      Offset(378, 329),
+      Offset(338, 352),
+      Offset(338, 219),
+    ], Paint()..color = const Color(0xFFF1F5F9));
+    fillPoly(const <Offset>[
+      Offset(338, 219),
+      Offset(338, 267),
+      Offset(256, 315),
+      Offset(256, 267),
+    ], Paint()..color = const Color(0xFFFFFFFF));
 
     // 中央子午轴与南北极点
     canvas.drawLine(
@@ -209,7 +186,7 @@ class MeridianCard extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
-    this.radius = 10,
+    this.radius = 16,
     this.highlighted = false,
     this.highlightColor,
     this.backgroundGradient,
@@ -227,11 +204,15 @@ class MeridianCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final activeBorderColor = (highlightColor ?? mc.accent).withValues(alpha: 0.45);
+    final activeBorderColor = (highlightColor ?? mc.accent).withValues(
+      alpha: 0.45,
+    );
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: backgroundGradient == null ? (backgroundColor ?? mc.surface) : null,
+        color: backgroundGradient == null
+            ? (backgroundColor ?? mc.surface)
+            : null,
         gradient: backgroundGradient,
         borderRadius: BorderRadius.circular(radius),
         boxShadow: MeridianTheme.cardShadowFor(mc),
@@ -295,9 +276,11 @@ class MeridianPageHeader extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 17,
+                              fontSize: MeridianTheme.isCompact(context)
+                                  ? 21
+                                  : 24,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: -0.3,
+                              letterSpacing: -0.55,
                               color: mc.inkPrimary,
                             ),
                           ),
@@ -310,7 +293,7 @@ class MeridianPageHeader extends StatelessWidget {
                   if (!pushed || badge != null) const SizedBox(height: 3),
                   Text(
                     subtitle!,
-                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                    style: TextStyle(fontSize: 13, color: mc.inkMuted),
                   ),
                 ],
               ],
@@ -354,7 +337,7 @@ class MeridianSectionHeader extends StatelessWidget {
           child: Row(
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 15, color: iconColor ?? mc.inkSecondary),
+                Icon(icon, size: 18, color: iconColor ?? mc.inkSecondary),
                 const SizedBox(width: 7),
               ],
               // 窄屏（手机竖屏）下标题必须可收缩，且不与 Spacer 抢占 flex，
@@ -365,7 +348,7 @@ class MeridianSectionHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: mc.inkPrimary,
                   ),
@@ -378,10 +361,7 @@ class MeridianSectionHeader extends StatelessWidget {
             ],
           ),
         ),
-        if (trailing != null) ...[
-          const SizedBox(width: 8),
-          trailing!,
-        ],
+        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
       ],
     );
   }
@@ -397,7 +377,7 @@ class MeridianPill extends StatelessWidget {
     this.borderColor,
     this.icon,
     this.dotColor,
-    this.mono = true,
+    this.mono = false,
   });
 
   final String text;
@@ -416,8 +396,8 @@ class MeridianPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: bg ?? mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: borderColor ?? mc.borderSubtle),
+        borderRadius: BorderRadius.circular(7),
+        border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -449,7 +429,7 @@ class MeridianPill extends StatelessWidget {
                       color: resolvedFg,
                     )
                   : TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: resolvedFg,
                     ),
@@ -489,13 +469,21 @@ class MeridianEmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 30, color: tone ?? mc.inkMuted),
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: (tone ?? mc.accent).withValues(alpha: .09),
+                ),
+                child: Icon(icon, size: 28, color: tone ?? mc.accent),
+              ),
               const SizedBox(height: 12),
               Text(
                 title,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 14.5,
+                  fontSize: 17,
                   fontWeight: FontWeight.w600,
                   color: mc.inkPrimary,
                 ),
@@ -506,20 +494,62 @@ class MeridianEmptyState extends StatelessWidget {
                   subtitle!,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     height: 1.5,
                     color: mc.inkMuted,
                   ),
                 ),
               ],
-              if (action != null) ...[
-                const SizedBox(height: 16),
-                action!,
-              ],
+              if (action != null) ...[const SizedBox(height: 16), action!],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class MeridianFilterChip extends StatelessWidget {
+  const MeridianFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: selected
+              ? Theme.of(context).colorScheme.onPrimary
+              : mc.inkSecondary,
+        ),
+      ),
+      selected: selected,
+      onSelected: (_) => onSelected(),
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      mouseCursor: SystemMouseCursors.click,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      side: BorderSide.none,
+      color: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) return mc.accent;
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return mc.surfaceHover;
+        }
+        return mc.surfaceRecessed;
+      }),
     );
   }
 }

@@ -1,43 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../theme/meridian_theme.dart';
 import '../../widgets/meridian_components.dart';
-
-/// 「模板与部署」工作台的一体化步骤分段。
-///
-/// 旧实现把不可点击的四步胶囊栏和三个页签上下叠放，两者并不对应，
-/// 既占纵向空间又互相打架。这里合并成唯一一条可点击的三段切换条：
-/// 序号徽章负责线性工作流引导，选中态负责实际导航。
-class TemplateDeploySegment {
-  const TemplateDeploySegment({
-    required this.title,
-    required this.caption,
-    required this.icon,
-  });
-
-  final String title;
-  final String caption;
-  final IconData icon;
-}
-
-const List<TemplateDeploySegment> templateDeploySegments = [
-  TemplateDeploySegment(
-    title: '配置生成器',
-    caption: '选方案 · 节点/分组/入站/DNS · 实时预览',
-    icon: Icons.tune_rounded,
-  ),
-  TemplateDeploySegment(
-    title: '路由草稿编辑',
-    caption: '策略组与分流规则微调',
-    icon: Icons.alt_route_rounded,
-  ),
-  TemplateDeploySegment(
-    title: 'OpenWrt 部署',
-    caption: 'SSH 连接 · 推送与服务控制',
-    icon: Icons.router_outlined,
-  ),
-];
 
 class TemplateDeploySegmentBar extends StatelessWidget {
   const TemplateDeploySegmentBar({
@@ -45,228 +9,29 @@ class TemplateDeploySegmentBar extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelect,
   });
-
   final int selectedIndex;
   final ValueChanged<int> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 760;
-        final segments = <Widget>[
-          for (var i = 0; i < templateDeploySegments.length; i++)
-            wide
-                ? Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        right: i == templateDeploySegments.length - 1 ? 0 : 4,
-                      ),
-                      child: _SegmentButton(
-                        index: i,
-                        segment: templateDeploySegments[i],
-                        selected: selectedIndex == i,
-                        showCaption: true,
-                        onTap: () => onSelect(i),
-                      ),
-                    ),
-                  )
-                : Padding(
-                    padding: EdgeInsets.only(
-                      right: i == templateDeploySegments.length - 1 ? 0 : 4,
-                    ),
-                    child: _SegmentButton(
-                      index: i,
-                      segment: templateDeploySegments[i],
-                      selected: selectedIndex == i,
-                      showCaption: false,
-                      onTap: () => onSelect(i),
-                    ),
-                  ),
-        ];
-        final bar = Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: mc.surfaceRecessed,
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: mc.border, width: 1),
-          ),
-          child: wide
-              ? Row(children: segments)
-              : SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: segments,
-                  ),
-                ),
-        );
-        return Semantics(container: true, child: bar);
-      },
-    );
-  }
-}
-
-class _SegmentButton extends StatefulWidget {
-  const _SegmentButton({
-    required this.index,
-    required this.segment,
-    required this.selected,
-    required this.showCaption,
-    required this.onTap,
-  });
-
-  final int index;
-  final TemplateDeploySegment segment;
-  final bool selected;
-  final bool showCaption;
-  final VoidCallback onTap;
-
-  @override
-  State<_SegmentButton> createState() => _SegmentButtonState();
-}
-
-class _SegmentButtonState extends State<_SegmentButton> {
-  final FocusNode _focusNode = FocusNode();
-  bool _focused = false;
-  bool _hovered = false;
-
-  @override
-  void dispose() {
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    final selected = widget.selected;
-    final borderColor = _focused
-        ? mc.accent
-        : selected
-        ? mc.accent.withValues(alpha: 0.45)
-        : Colors.transparent;
-    final badgeColor = selected ? mc.accent : mc.surface;
-    final badgeInk = selected ? Colors.white : mc.inkMuted;
-
-    return Focus(
-      focusNode: _focusNode,
-      onFocusChange: (focused) => setState(() => _focused = focused),
-      onKeyEvent: (node, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
-        if (event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.space) {
-          widget.onTap();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: '第 ${widget.index + 1} 步，${widget.segment.title}',
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            onTap: widget.onTap,
-            behavior: HitTestBehavior.opaque,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: EdgeInsets.symmetric(
-                horizontal: 11,
-                vertical: widget.showCaption ? 8 : 7,
-              ),
-              decoration: BoxDecoration(
-                color: selected
-                    ? mc.surface
-                    : (_hovered ? mc.surfaceHover : Colors.transparent),
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(
-                  color: borderColor,
-                  width: _focused ? 1.4 : 1,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: widget.showCaption
-                    ? MainAxisSize.max
-                    : MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 22,
-                    height: 22,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: badgeColor,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: selected ? mc.accent : mc.borderStrong,
-                        width: 1,
-                      ),
-                    ),
-                    child: Text(
-                      '${widget.index + 1}',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: badgeInk,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  if (widget.showCaption)
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            widget.segment.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              color: selected
-                                  ? mc.inkPrimary
-                                  : (_hovered
-                                        ? mc.inkPrimary
-                                        : mc.inkSecondary),
-                            ),
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            widget.segment.caption,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: selected ? mc.inkSecondary : mc.inkMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    Text(
-                      widget.segment.title,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: selected
-                            ? FontWeight.w700
-                            : FontWeight.w600,
-                        color: selected ? mc.inkPrimary : mc.inkSecondary,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
+    return DefaultTabController(
+      length: 3,
+      initialIndex: selectedIndex,
+      child: TabBar(
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        indicatorColor: mc.accent,
+        dividerColor: mc.border,
+        labelColor: mc.accent,
+        unselectedLabelColor: mc.inkSecondary,
+        labelStyle: Theme.of(context).textTheme.titleSmall,
+        onTap: onSelect,
+        tabs: const [
+          Tab(text: '配置生成器'),
+          Tab(text: '路由草稿编辑'),
+          Tab(text: 'OpenWrt 部署'),
+        ],
       ),
     );
   }
@@ -489,7 +254,9 @@ class TemplateMiniSelect<T> extends StatelessWidget {
             color: mc.inkSecondary,
           ),
           dropdownColor: mc.surface,
-          style: TextStyle(fontSize: 12, color: mc.inkPrimary),
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(fontSize: 13, color: mc.inkPrimary),
           items: items,
           onChanged: onChanged,
         ),

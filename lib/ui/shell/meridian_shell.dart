@@ -135,10 +135,7 @@ class _MeridianShellState extends State<MeridianShell> {
             ? () => _openTab(MeridianTab.routing)
             : null,
       ),
-      MeridianTab.tools => ToolsScreen(
-        controller: ctrl,
-        onOpenTab: _openTab,
-      ),
+      MeridianTab.tools => ToolsScreen(controller: ctrl, onOpenTab: _openTab),
     };
   }
 
@@ -183,12 +180,18 @@ class _MeridianShellState extends State<MeridianShell> {
                                 child: ListenableBuilder(
                                   listenable: ctrl,
                                   builder: (context, _) => AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 140),
+                                    duration:
+                                        MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 180),
                                     switchInCurve: Curves.easeOutCubic,
                                     switchOutCurve: Curves.easeInCubic,
                                     child: KeyedSubtree(
                                       key: ValueKey<MeridianTab>(_selectedTab),
-                                      child: _pageFor(_selectedTab),
+                                      child: Align(
+                                        alignment: Alignment.topCenter,
+                                        child: _pageFor(_selectedTab),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -212,16 +215,16 @@ class _MeridianShellState extends State<MeridianShell> {
         return Scaffold(
           backgroundColor: mc.canvas,
           appBar: AppBar(
-            backgroundColor: mc.surface,
+            backgroundColor: mc.canvas,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
-            toolbarHeight: 52,
+            toolbarHeight: 56,
             titleSpacing: 14,
             // 360dp 窄屏下「品牌名 + 状态胶囊」会撑破 AppBar title，
             // 因此两者都可收缩，状态胶囊在极窄时省略文字。
             title: Row(
               children: [
-                const MeridianBrandMark(size: 24),
+                const MeridianBrandMark(size: 30),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
@@ -229,7 +232,7 @@ class _MeridianShellState extends State<MeridianShell> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 15.5,
+                      fontSize: 19,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.2,
                       color: mc.inkPrimary,
@@ -261,14 +264,14 @@ class _MeridianShellState extends State<MeridianShell> {
                   ctrl.settings.darkMode
                       ? Icons.light_mode_outlined
                       : Icons.dark_mode_outlined,
-                  size: 19,
+                  size: 21,
                 ),
               ),
               const SizedBox(width: 4),
             ],
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(1),
-              child: Divider(height: 1, color: mc.border),
+              child: Divider(height: 1, color: mc.canvas),
             ),
           ),
           body: ListenableBuilder(
@@ -287,12 +290,11 @@ class _MeridianShellState extends State<MeridianShell> {
               backgroundColor: mc.surface,
               surfaceTintColor: Colors.transparent,
               indicatorColor: mc.accentSoft,
-              height: 60,
-              onDestinationSelected: (idx) =>
-                  _openTab(_mobilePrimaryTabs[idx]),
+              height: 68,
+              onDestinationSelected: (idx) => _openTab(_mobilePrimaryTabs[idx]),
               destinations: const [
                 NavigationDestination(
-                  icon: Icon(Icons.tune_rounded),
+                  icon: Icon(Icons.grid_view_rounded),
                   label: '控制台',
                 ),
                 NavigationDestination(
@@ -348,12 +350,12 @@ class _DesktopSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final topInset = (!kIsWeb && Platform.isMacOS) ? 28.0 : 18.0;
+    final topInset = (!kIsWeb && Platform.isMacOS) ? 28.0 : 24.0;
 
     return Container(
-      width: 216,
+      width: MediaQuery.sizeOf(context).width >= 1200 ? 218 : 196,
       color: mc.sidebarBg,
-      padding: EdgeInsets.fromLTRB(10, topInset, 10, 12),
+      padding: EdgeInsets.fromLTRB(14, topInset, 14, 16),
       child: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
@@ -408,18 +410,18 @@ class _DesktopSidebar extends StatelessWidget {
                           final monitorItems = <_NavItemSpec>[
                             const _NavItemSpec(
                               tab: MeridianTab.dashboard,
-                              icon: Icons.tune_rounded,
+                              icon: Icons.grid_view_rounded,
                               label: '控制台',
                             ),
                             _NavItemSpec(
                               tab: MeridianTab.nodes,
-                              icon: Icons.hub_outlined,
+                              icon: Icons.account_tree_outlined,
                               label: '策略组',
                               badge: '${controller.activeNodes.length}',
                             ),
                             _NavItemSpec(
                               tab: MeridianTab.connections,
-                              icon: Icons.swap_horiz_rounded,
+                              icon: Icons.swap_vert_rounded,
                               label: '实时连接',
                               badge: controller.connections.isNotEmpty
                                   ? '${controller.connections.length}'
@@ -453,7 +455,7 @@ class _DesktopSidebar extends StatelessWidget {
                           );
                         },
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 20),
                       const _SidebarSectionLabel(label: '配置与工具'),
                       const SizedBox(height: 6),
                       for (final item in configItems) ...[
@@ -466,7 +468,7 @@ class _DesktopSidebar extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                       ],
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 20),
                       const _SidebarSectionLabel(label: '系统'),
                       const SizedBox(height: 6),
                       for (final item in systemItems) ...[
@@ -506,13 +508,10 @@ class _SidebarStatusDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.all(11),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
       decoration: BoxDecoration(
-        color: mc.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: connected ? mc.signalUp.withValues(alpha: 0.35) : mc.border,
-        ),
+        color: mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -538,59 +537,55 @@ class _SidebarStatusDock extends StatelessWidget {
                   ),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: mc.surfaceRecessed,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: mc.borderSubtle),
-                ),
-                child: Text(
-                  ':${controller.effectiveMixedPort}',
-                  style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
-                ),
+              Text(
+                ': ${controller.effectiveMixedPort}',
+                style: MeridianTheme.tabular(size: 12, color: mc.inkSecondary),
               ),
             ],
           ),
           const SizedBox(height: 9),
           Divider(height: 1, color: mc.borderSubtle),
           const SizedBox(height: 9),
-          ListenableBuilder(
-            listenable: controller.telemetry,
-            builder: (context, _) => Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.south_rounded, size: 12, color: mc.accent),
-                    const SizedBox(width: 4),
-                    Text(
-                      formatBytes(controller.currentDownBps, perSecond: true),
-                      style: MeridianTheme.mono(
-                        size: 11,
-                        weight: FontWeight.w600,
-                        color: mc.accent,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: ListenableBuilder(
+              listenable: controller.telemetry,
+              builder: (context, _) => Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.south_rounded, size: 12, color: mc.accent),
+                      const SizedBox(width: 4),
+                      Text(
+                        formatBytes(controller.currentDownBps, perSecond: true),
+                        style: MeridianTheme.mono(
+                          size: 11,
+                          weight: FontWeight.w600,
+                          color: mc.accent,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.north_rounded, size: 12, color: mc.signalUp),
-                    const SizedBox(width: 4),
-                    Text(
-                      formatBytes(controller.currentUpBps, perSecond: true),
-                      style: MeridianTheme.mono(
-                        size: 11,
-                        weight: FontWeight.w600,
-                        color: mc.signalUp,
+                    ],
+                  ),
+                  const SizedBox(width: 14),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.north_rounded, size: 12, color: mc.signalUp),
+                      const SizedBox(width: 4),
+                      Text(
+                        formatBytes(controller.currentUpBps, perSecond: true),
+                        style: MeridianTheme.mono(
+                          size: 11,
+                          weight: FontWeight.w600,
+                          color: mc.signalUp,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -612,9 +607,9 @@ class _SidebarSectionLabel extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.4,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.6,
           color: mc.inkMuted,
         ),
       ),
@@ -622,7 +617,7 @@ class _SidebarSectionLabel extends StatelessWidget {
   }
 }
 
-class _SidebarNavButton extends StatefulWidget {
+class _SidebarNavButton extends StatelessWidget {
   const _SidebarNavButton({
     required this.icon,
     required this.label,
@@ -638,81 +633,47 @@ class _SidebarNavButton extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_SidebarNavButton> createState() => _SidebarNavButtonState();
-}
-
-class _SidebarNavButtonState extends State<_SidebarNavButton> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final selected = widget.selected;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          curve: Curves.easeOut,
-          padding: const EdgeInsets.fromLTRB(8, 7, 10, 7),
-          decoration: BoxDecoration(
-            color: selected
-                ? mc.accentSoft
-                : (_hovered ? mc.surfaceHover : Colors.transparent),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected
-                  ? mc.accent.withValues(alpha: 0.24)
-                  : Colors.transparent,
+    final ink = selected ? mc.accent : mc.inkSecondary;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? mc.accentSoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: mc.surfaceHover,
+          borderRadius: BorderRadius.circular(11),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            child: Row(
+              children: [
+                Icon(icon, size: 19, color: ink),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: ink,
+                    ),
+                  ),
+                ),
+                if (badge != null)
+                  Text(
+                    badge!,
+                    style: MeridianTheme.tabular(
+                      size: 12,
+                      color: selected ? mc.accent : mc.inkMuted,
+                    ),
+                  ),
+              ],
             ),
-          ),
-          child: Row(
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                width: 3,
-                height: selected ? 14 : 0,
-                decoration: BoxDecoration(
-                  color: selected ? mc.accent : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(
-                widget.icon,
-                size: 16,
-                color: selected
-                    ? mc.accent
-                    : (_hovered ? mc.inkPrimary : mc.inkSecondary),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected
-                        ? mc.inkPrimary
-                        : (_hovered ? mc.inkPrimary : mc.inkSecondary),
-                  ),
-                ),
-              ),
-              if (widget.badge != null)
-                Text(
-                  widget.badge!,
-                  style: MeridianTheme.mono(
-                    size: 11,
-                    weight: FontWeight.w500,
-                    color: selected ? mc.accent : mc.inkMuted,
-                  ),
-                ),
-            ],
           ),
         ),
       ),

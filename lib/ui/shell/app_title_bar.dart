@@ -22,7 +22,7 @@ class AppTitleBar extends StatelessWidget {
     return Material(
       color: mc.sidebarBg,
       child: Container(
-        height: 38,
+        height: 48,
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: mc.border, width: 1)),
         ),
@@ -36,13 +36,16 @@ class AppTitleBar extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    const MeridianBrandMark(size: 20),
-                    const SizedBox(width: 8),
+                    const MeridianBrandMark(size: 28),
+                    const SizedBox(width: 10),
                     Text(
                       title,
                       style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontFamily: Theme.of(
+                          context,
+                        ).textTheme.titleMedium?.fontFamily,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.2,
                         color: mc.inkPrimary,
                       ),
@@ -68,13 +71,13 @@ class AppTitleBar extends StatelessWidget {
                             borderRadius: BorderRadius.circular(6),
                             onTap: ctrl.toggleDarkMode,
                             child: SizedBox(
-                              width: 28,
-                              height: 26,
+                              width: 38,
+                              height: 36,
                               child: Icon(
                                 ctrl.settings.darkMode
                                     ? Icons.light_mode_outlined
                                     : Icons.dark_mode_outlined,
-                                size: 15,
+                                size: 19,
                                 color: mc.inkSecondary,
                               ),
                             ),

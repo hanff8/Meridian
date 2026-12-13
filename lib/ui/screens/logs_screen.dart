@@ -193,8 +193,7 @@ class _LogsScreenState extends State<LogsScreen> {
             behavior: SnackBarBehavior.floating,
             action: SnackBarAction(
               label: '复制路径',
-              onPressed: () =>
-                  Clipboard.setData(ClipboardData(text: path)),
+              onPressed: () => Clipboard.setData(ClipboardData(text: path)),
             ),
           ),
         );
@@ -342,9 +341,7 @@ class _LogsScreenState extends State<LogsScreen> {
                                       itemBuilder: (context, index) {
                                         final log = entries[index];
                                         return _LogLine(
-                                          time: _timeFmt.format(
-                                            log.timestamp,
-                                          ),
+                                          time: _timeFmt.format(log.timestamp),
                                           level: log.level.toUpperCase(),
                                           levelColor: _colorForLevel(
                                             log.level,
@@ -414,7 +411,7 @@ class _LogToolbar extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final option in _LogLevelFilter.values)
-          _FilterPill(
+          MeridianFilterChip(
             label: option.label,
             selected: levelFilter == option,
             onSelected: () => onLevelFilterChanged(option),
@@ -427,10 +424,7 @@ class _LogToolbar extends StatelessWidget {
       children: [
         Icon(Icons.tune_rounded, size: 13, color: mc.inkMuted),
         const SizedBox(width: 6),
-        Text(
-          '内核日志级别',
-          style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-        ),
+        Text('内核日志级别', style: TextStyle(fontSize: 11.5, color: mc.inkMuted)),
         const SizedBox(width: 6),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -451,6 +445,7 @@ class _LogToolbar extends StatelessWidget {
                 color: mc.inkMuted,
               ),
               style: TextStyle(
+                fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: mc.inkPrimary,
@@ -488,10 +483,10 @@ class _LogToolbar extends StatelessWidget {
     );
 
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: mc.surface,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(15),
         border: Border.all(color: mc.border),
       ),
       child: LayoutBuilder(
@@ -500,10 +495,7 @@ class _LogToolbar extends StatelessWidget {
             return Row(
               children: [
                 Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: filters,
-                  ),
+                  child: Align(alignment: Alignment.centerLeft, child: filters),
                 ),
                 const SizedBox(width: _kColGap),
                 levelSwitcher,
@@ -523,54 +515,6 @@ class _LogToolbar extends StatelessWidget {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-/// 级别筛选胶囊。
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({
-    required this.label,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: ChoiceChip(
-        label: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: selected ? mc.accent : mc.inkSecondary,
-          ),
-        ),
-        selected: selected,
-        onSelected: (_) => onSelected(),
-        visualDensity: VisualDensity.compact,
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        mouseCursor: SystemMouseCursors.click,
-        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        color: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return mc.surfaceRecessed;
-          if (states.contains(WidgetState.selected)) return mc.accentSoft;
-          if (states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.focused)) {
-            return mc.surfaceHover;
-          }
-          return mc.surfaceRecessed;
-        }),
       ),
     );
   }
@@ -607,7 +551,11 @@ class _BackToLatestButton extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.vertical_align_bottom_rounded, size: 15, color: mc.accent),
+              Icon(
+                Icons.vertical_align_bottom_rounded,
+                size: 15,
+                color: mc.accent,
+              ),
               const SizedBox(width: 6),
               Text(
                 '回到最新（恢复实时跟随）',

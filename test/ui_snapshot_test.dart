@@ -9,6 +9,7 @@ import 'package:meridian/core/engine/subprocess_engine.dart';
 import 'package:meridian/core/models/app_settings.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/models/proxy_node.dart';
+import 'package:meridian/core/models/telemetry_snapshot.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/connections_screen.dart';
@@ -21,7 +22,10 @@ import 'package:meridian/ui/screens/routing_screen.dart';
 import 'package:meridian/ui/screens/settings_screen.dart';
 import 'package:meridian/ui/screens/substore_screen.dart';
 import 'package:meridian/ui/screens/template_deploy_screen.dart';
+import 'package:meridian/ui/shell/meridian_shell.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
+
+import 'support/ui_fonts.dart';
 
 /// 页面视觉回归测试。
 ///
@@ -31,14 +35,6 @@ import 'package:meridian/ui/theme/meridian_theme.dart';
 ///
 /// 有意改动 UI 后重建基准图：
 ///   flutter test test/ui_snapshot_test.dart --update-goldens
-
-/// flutter test 环境只有测量用的测试字体，汉字会画成方块。
-/// 这里把系统字体注册到主题实际引用的家族名下，让基准图可读。
-const _cjkFonts = <String>[
-  r'C:\Windows\Fonts\NotoSansSC-VF.ttf',
-  r'C:\Windows\Fonts\msyh.ttc',
-  r'C:\Windows\Fonts\Deng.ttf',
-];
 
 /// 每个页面在两种主题下各用一份独立目录，避免互相污染。
 const _caseDirs = <String>[
@@ -62,14 +58,10 @@ const _caseDirs = <String>[
   'substore_dark',
   'core_download_light',
   'core_download_dark',
+  'connected_light',
   'narrow_light',
   'android_light',
   'android_dark',
-];
-
-const _monoFonts = <String>[
-  r'C:\Windows\Fonts\consola.ttf',
-  r'C:\Windows\Fonts\consolab.ttf',
 ];
 
 /// 日志页的每一行都带 `HH:mm:ss` 时间戳，而 controller 初始化时会写入
@@ -94,62 +86,6 @@ class _TolerantGoldenComparator extends LocalFileComparator {
       'Golden "$golden": ${(result.diffPercent * 100).toStringAsFixed(2)}% '
       'pixels differ, above the 0.5% tolerance for log timestamps.',
     );
-  }
-}
-
-/// 图标字体来自 Flutter SDK 自带的 MaterialIcons 文件。
-/// 不注册的话所有 Icon 都会画成方块。
-List<String> _iconFontPaths() {
-  final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? '';
-  final candidates = <String>[
-    if (flutterRoot.isNotEmpty)
-      '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-    if (flutterRoot.isNotEmpty)
-      '$flutterRoot/bin/cache/dart-sdk/bin/resources/devtools/assets/fonts/MaterialIcons-Regular.otf',
-    r'E:\MyDevEnv\flutter\bin\cache\artifacts\material_fonts\MaterialIcons-Regular.otf',
-    r'E:\MyDevEnv\flutter\bin\cache\dart-sdk\bin\resources\devtools\assets\fonts\MaterialIcons-Regular.otf',
-  ];
-  return candidates.where((p) => File(p).existsSync()).toList();
-}
-
-/// 主题里 sans 家族会回退到这些名字，正文则走默认家族，
-/// 所以全部注册同一份中文字体。
-const _sansFamilies = <String>[
-  'Roboto',
-  'Segoe UI',
-  'Microsoft YaHei UI',
-  'Microsoft YaHei',
-  'Noto Sans CJK SC',
-  'Noto Sans SC',
-  'sans-serif',
-];
-
-const _monoFamilies = <String>[
-  'Consolas',
-  'JetBrains Mono',
-  'Menlo',
-  'monospace',
-];
-
-Future<void> _register(List<String> families, List<String> paths) async {
-  for (final path in paths) {
-    final file = File(path);
-    if (!file.existsSync()) continue;
-    final bytes = await file.readAsBytes();
-    for (final family in families) {
-      final loader = FontLoader(family)
-        ..addFont(Future.value(ByteData.sublistView(bytes)));
-      await loader.load();
-    }
-  }
-}
-
-Future<void> _loadSystemFonts() async {
-  await _register(_sansFamilies, _cjkFonts);
-  await _register(_monoFamilies, _monoFonts);
-  final icons = _iconFontPaths();
-  if (icons.isNotEmpty) {
-    await _register(const ['MaterialIcons'], icons);
   }
 }
 
@@ -280,13 +216,51 @@ void main() {
     goldenFileComparator = _TolerantGoldenComparator(
       Uri.file('${Directory.current.path}/test/ui_snapshot_test.dart'),
     );
-    await _loadSystemFonts();
+    await loadSystemFonts();
     // 文件 IO 与 initialize 必须在测试体外完成：
     // testWidgets 的 fake-async 不推进真实 IO / Isolate。
     for (final name in _caseDirs) {
       final dir = _tmpDir(name);
-      await _ensureSeeded(dir);
-      _controllers[name] = await _buildController(dir);
+      final generator = name.startsWith('template_deploy_');
+      if (generator) {
+        final storage = StorageService(overrideBaseDir: dir);
+        final profile = _demoProfile();
+        await storage.saveProfiles([
+          profile.copyWith(
+            nodes: [
+              for (final node in profile.nodes)
+                node.copyWith(
+                  protocol: 'trojan',
+                  outboundConfig: {
+                    'tag': node.tag,
+                    'type': 'trojan',
+                    'server': node.server,
+                    'server_port': node.serverPort,
+                    'password': 'demo',
+                  },
+                ),
+            ],
+          ),
+        ]);
+        await storage.saveActiveProfileId(profile.id);
+      } else {
+        await _ensureSeeded(dir);
+      }
+      try {
+        if (name.startsWith('android_')) {
+          AppSettings.debugPlatformOverride = TargetPlatform.android;
+        }
+        _controllers[name] = await _buildController(dir);
+        if (generator) {
+          final controller = _controllers[name]!;
+          controller.templateConfig
+            ..cachedRecipes = await controller.storage.loadGeneratorRecipes()
+            ..cachedDeploySettings = await controller.storage
+                .loadDeploySettings();
+        }
+      } finally {
+        AppSettings.debugPlatformOverride = null;
+      }
     }
   });
 
@@ -302,10 +276,10 @@ void main() {
 
   final pages = <String, Widget Function(AppController)>{
     'dashboard': (c) => DashboardScreen(
-          controller: c,
-          onOpenNodes: () {},
-          onOpenProfiles: () {},
-        ),
+      controller: c,
+      onOpenNodes: () {},
+      onOpenProfiles: () {},
+    ),
     'nodes': (c) => NodesScreen(controller: c),
     'profiles': (c) => ProfilesScreen(controller: c),
     'connections': (c) => ConnectionsScreen(controller: c),
@@ -343,6 +317,9 @@ void main() {
         await tester.pumpWidget(_wrap(entry.value(controller), dark: dark));
         await tester.pumpAndSettle();
 
+        if (entry.key == 'template_deploy') {
+          expect(controller.templateConfig.nodeCount, 6);
+        }
         expect(tester.takeException(), isNull);
         await expectLater(
           find.byType(MaterialApp),
@@ -352,8 +329,67 @@ void main() {
     }
   }
 
-  testWidgets('narrow viewport keeps dashboard stacked without overflow',
-      (tester) async {
+  testWidgets('template_deploy mobile switches to JSON preview', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = _controllers['template_deploy_light']!;
+    await tester.pumpWidget(
+      _wrap(TemplateDeployScreen(controller: controller), dark: false),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('golden/pages/generator_mobile.png'),
+    );
+    await tester.tap(find.text('配置预览'));
+    await tester.pumpAndSettle();
+    expect(find.text('config.json'), findsOneWidget);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('golden/pages/generator_preview_mobile.png'),
+    );
+  });
+
+  testWidgets('template_deploy advanced override and migration review', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = _controllers['template_deploy_dark']!;
+    await tester.pumpWidget(
+      _wrap(TemplateDeployScreen(controller: controller), dark: true),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('高级覆盖'));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('golden/pages/generator_advanced.png'),
+    );
+    await tester.tap(find.byTooltip('关闭').last);
+    await tester.pumpAndSettle();
+    controller.templateConfig.loadDocument(
+      '{"dns":{"servers":[{"tag":"local","address":"local"}]},"outbounds":[{"type":"direct","tag":"direct"},{"type":"block","tag":"deny"}],"route":{"rules":[{"domain_suffix":["example.org"],"outbound":"deny"}],"final":"direct"}}',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('检查与迁移'));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('golden/pages/generator_migration.png'),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('narrow viewport keeps dashboard stacked without overflow', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(760, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
@@ -363,20 +399,119 @@ void main() {
 
     final controller = _controllers['narrow_light']!;
 
-    await tester.pumpWidget(_wrap(
-      DashboardScreen(
-        controller: controller,
-        onOpenNodes: () {},
-        onOpenProfiles: () {},
+    await tester.pumpWidget(
+      _wrap(
+        DashboardScreen(
+          controller: controller,
+          onOpenNodes: () {},
+          onOpenProfiles: () {},
+        ),
+        dark: false,
       ),
-      dark: false,
-    ));
+    );
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('golden/pages/dashboard_narrow_light.png'),
+    );
+  });
+
+  testWidgets('桌面已连接时展示流量与会话统计', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final controller = _controllers['connected_light']!;
+    controller.debugSetLifecycleState(TunnelLifecycleState.connected);
+    // 固定样本同时覆盖下载高峰与上行曲线，无需启动外部进程。
+    final now = DateTime(2026, 12, 3, 9, 35);
+    const down = [
+      34,
+      48,
+      39,
+      55,
+      128,
+      146,
+      104,
+      111,
+      90,
+      74,
+      80,
+      98,
+      94,
+      86,
+      62,
+      59,
+      49,
+      53,
+      76,
+      84,
+    ];
+    const up = [
+      9,
+      14,
+      11,
+      10,
+      16,
+      25,
+      24,
+      17,
+      16,
+      21,
+      16,
+      14,
+      12,
+      11,
+      10,
+      9,
+      13,
+      12,
+      16,
+      18,
+    ];
+    for (int i = 0; i < 60; i++) {
+      final j = i ~/ 3;
+      final next = (j + 1).clamp(0, 19);
+      int sample(List<int> values) =>
+          (values[j] * (3 - i % 3) + values[next] * (i % 3)) * 32768;
+      controller.debugRecordTrafficSample(sample(up), sample(down));
+    }
+    for (int i = 0; i < 123; i++) {
+      controller.telemetry.noteDnsContext('dns-$i');
+    }
+    controller.telemetry.applyPollingSnapshot(
+      connections: [
+        for (int i = 0; i < 16; i++)
+          ActiveConnection(
+            id: 'demo-$i',
+            network: 'TCP',
+            type: 'mixed',
+            destination: 'example.com:443',
+            rule: 'Match',
+            chains: const ['proxy'],
+            uploadBytes: 0,
+            downloadBytes: 0,
+            startTime: now,
+          ),
+      ],
+      sessionUploadBytes: 84934656,
+      sessionDownloadBytes: 1476395008,
+      coreMemoryBytes: 44171264,
+      appMemoryBytes: 100663296,
+    );
+    await tester.pumpWidget(
+      _wrap(MeridianShell(controller: controller), dark: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('断开连接'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('golden/pages/connected_light.png'),
     );
   });
 
@@ -394,14 +529,11 @@ void main() {
 
       final controller = _controllers['android_$themeName']!;
 
-      await tester.pumpWidget(_wrap(
-        Scaffold(body: DashboardScreen(
-          controller: controller,
-          onOpenNodes: () {},
-          onOpenProfiles: () {},
-        )),
-        dark: dark,
-      ));
+      AppSettings.debugPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppSettings.debugPlatformOverride = null);
+      await tester.pumpWidget(
+        _wrap(MeridianShell(controller: controller), dark: dark),
+      );
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);

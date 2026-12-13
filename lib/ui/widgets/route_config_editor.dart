@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../core/config/config_document.dart';
 import '../../core/config/route_editor.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_components.dart';
@@ -66,14 +66,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
     String? error;
     if (text.isNotEmpty) {
       try {
-        final decoded = jsonDecode(text);
-        if (decoded is Map<String, dynamic>) {
-          parsed = decoded;
-        } else if (decoded is Map) {
-          parsed = decoded.cast<String, dynamic>();
-        } else {
-          error = '配置根节点不是对象';
-        }
+        parsed = ConfigDocument.parse(text).root;
       } catch (_) {
         error = 'JSON 解析失败';
       }
@@ -413,13 +406,29 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
     if (config == null) return;
     final tags = outboundTags(config);
     final ruleSetTags = _draftRuleSetTags(config);
+    final complex =
+        rule != null &&
+        (rule['type'] == 'logical' ||
+            rule.keys.where(addableMatchKeys.contains).length != 1 ||
+            (rule.containsKey('action') &&
+                !_RuleDialogState._actions.contains(rule['action'])) ||
+            (rule.containsKey('outbound') &&
+                !tags.contains(rule['outbound'])) ||
+            rule.values.any(
+              (value) =>
+                  value is Map ||
+                  value is String && value.contains(',') ||
+                  value is List &&
+                      value.any(
+                        (item) => item is Map || item.toString().contains(','),
+                      ),
+            ) ||
+            (rule['action'] == 'bypass' && !rule.containsKey('outbound')));
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => _RuleDialog(
-        tags: tags,
-        ruleSetTags: ruleSetTags,
-        rule: rule,
-      ),
+      builder: (_) => complex
+          ? _RawRuleDialog(rule: rule)
+          : _RuleDialog(tags: tags, ruleSetTags: ruleSetTags, rule: rule),
     );
     if (result == null) return;
     if (index < 0) {
@@ -729,6 +738,52 @@ class _GroupDialogState extends State<_GroupDialog> {
 }
 
 /// 路由规则新增/编辑对话框。
+/// 对无法用单个匹配条件表示的规则，保留整个对象和动作参数。
+class _RawRuleDialog extends StatefulWidget {
+  const _RawRuleDialog({required this.rule});
+  final Map<String, dynamic> rule;
+  @override
+  State<_RawRuleDialog> createState() => _RawRuleDialogState();
+}
+
+class _RawRuleDialogState extends State<_RawRuleDialog> {
+  late String _value = ConfigDocument.encoder.convert(widget.rule);
+  String? _error;
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('编辑完整路由规则'),
+    scrollable: true,
+    content: SizedBox(
+      width: 520,
+      child: TextFormField(
+        initialValue: _value,
+        onChanged: (value) => _value = value,
+        minLines: 5,
+        maxLines: 18,
+        decoration: InputDecoration(errorText: _error),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: () {
+          try {
+            final rule = ConfigDocument.parse(_value).root;
+            if (rule.isEmpty) throw const FormatException('规则不能为空');
+            Navigator.pop(context, rule);
+          } on FormatException catch (e) {
+            setState(() => _error = e.message);
+          }
+        },
+        child: const Text('保存'),
+      ),
+    ],
+  );
+}
+
 class _RuleDialog extends StatefulWidget {
   const _RuleDialog({
     required this.tags,
@@ -769,21 +824,20 @@ class _RuleDialogState extends State<_RuleDialog> {
     final conditions = rule == null
         ? <String, dynamic>{}
         : ruleMatchConditions(rule);
-    final existingKey = conditions.keys.isNotEmpty
-        ? conditions.keys.first
-        : addableMatchKeys.first;
-    _matchKey = addableMatchKeys.contains(existingKey)
-        ? existingKey
-        : addableMatchKeys.first;
-    final existingValue = conditions.isNotEmpty
-        ? conditions[existingKey]
-        : null;
+    final existingKey = conditions.keys
+        .where(addableMatchKeys.contains)
+        .firstOrNull;
+    _matchKey = existingKey ?? addableMatchKeys.first;
+    final existingValue = conditions[existingKey];
     if (_matchKey == 'rule_set') {
       _selectedRuleSets = existingValue is List
-          ? existingValue.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+          ? existingValue
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty)
+                .toList()
           : existingValue is String && existingValue.trim().isNotEmpty
-              ? [existingValue.trim()]
-              : [];
+          ? [existingValue.trim()]
+          : [];
     }
     _valueController = TextEditingController(
       text: existingValue == null
@@ -915,20 +969,34 @@ class _RuleDialogState extends State<_RuleDialog> {
         ),
         FilledButton(
           onPressed: () {
-            final rule = <String, dynamic>{};
+            final rule = <String, dynamic>{...?widget.rule};
+            final oldKey = rule.keys
+                .where(addableMatchKeys.contains)
+                .firstOrNull;
             final values = _splitValues();
-            if (values.isNotEmpty) {
-              const scalarKeys = {
-                'port',
-                'clash_mode',
-                'inbound',
-                'protocol',
-                'process_name',
-              };
-              rule[_matchKey] = scalarKeys.contains(_matchKey)
-                  ? values.first
-                  : values;
+            final previous = rule[oldKey];
+            final original = previous is List
+                ? previous.join(', ')
+                : previous?.toString() ?? '';
+            if (oldKey != _matchKey || original != values.join(', ')) {
+              if (oldKey != null) rule.remove(oldKey);
+              if (values.isNotEmpty) {
+                final parsed = _matchKey == 'port'
+                    ? values.map(int.tryParse).toList()
+                    : values;
+                if (parsed.contains(null)) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('请输入有效端口')));
+                  return;
+                }
+                rule[_matchKey] = parsed.length == 1 && previous is! List
+                    ? parsed.first
+                    : parsed;
+              }
             }
+            rule.remove('action');
+            rule.remove('outbound');
             // `route` 用 outbound 表达（sing-box 默认省略 action 字段）；
             // 其余动作写出官方英文 action，bypass 可附带 outbound。
             if (_action == 'route') {

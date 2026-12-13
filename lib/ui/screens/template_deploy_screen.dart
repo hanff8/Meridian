@@ -1,17 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../core/config/config_generator.dart';
+import '../../core/config/config_document.dart';
+import '../../state/template_config_store.dart';
 import '../../core/deploy/deploy_config_sanitizer.dart';
 import '../../core/deploy/openwrt_deployer.dart';
-import '../../core/models/app_settings.dart';
 import '../../core/models/config_generator_recipe.dart';
 import '../../core/models/deploy_settings.dart';
-import '../../core/models/profile_entry.dart';
 import '../../core/storage/storage_service.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
@@ -19,32 +17,10 @@ import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
 import '../widgets/route_config_editor.dart';
 import 'template_deploy/config_generator_tab.dart';
+import 'template_deploy/config_workspace.dart';
 import 'template_deploy/openwrt_deploy_tab.dart';
 import 'template_deploy/template_deploy_chrome.dart';
 import 'template_deploy/template_deploy_dialogs.dart';
-
-class _GeneratorRequest {
-  const _GeneratorRequest({
-    required this.recipe,
-    required this.profiles,
-    required this.activeProfile,
-    required this.settings,
-  });
-
-  final ConfigGeneratorRecipe recipe;
-  final List<ProfileEntry> profiles;
-  final ProfileEntry? activeProfile;
-  final AppSettings settings;
-}
-
-ConfigGenerateResult _runConfigGenerator(_GeneratorRequest request) {
-  return const ConfigGenerator().generate(
-    recipe: request.recipe,
-    profiles: request.profiles,
-    activeProfile: request.activeProfile,
-    settings: request.settings,
-  );
-}
 
 /// 配置生成与 OpenWrt 部署工作台。
 ///
@@ -84,12 +60,11 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     text: 'sing-box',
   );
 
-  List<ConfigGeneratorRecipe> _recipes = ConfigGeneratorCatalog.builtIns;
-  ConfigGeneratorRecipe _activeRecipe = ConfigGeneratorCatalog.tunGrouped;
-  int _nodeCount = 0;
-  int _filteredOutCount = 0;
-  List<String> _groupTags = const [];
-  List<String> _warnings = const [];
+  TemplateConfigStore get _draft => widget.controller.templateConfig;
+  List<ConfigGeneratorRecipe> get _recipes =>
+      _draft.cachedRecipes ?? ConfigGeneratorCatalog.builtIns;
+  ConfigGeneratorRecipe get _activeRecipe =>
+      _draft.activeRecipe ?? _recipes.first;
   int _timeoutSeconds = 30;
   int _selectedTab = 0;
 
@@ -99,22 +74,18 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
   bool _autoBackup = true;
 
   bool _loadingRecipes = true;
-  bool _generating = false;
   bool _deploying = false;
   bool _foldPreview = false;
   bool _deployTabMounted = false;
   bool _copied = false;
   Timer? _copyResetTimer;
   TemplateDeployOutcome? _outcome;
-  int _generationToken = 0;
-
-  /// 节点总数超过阈值时改走后台 Isolate，避免阻塞切页与动画帧。
-  static const int _isolateNodeThreshold = 60;
-
   @override
   void initState() {
     super.initState();
-    if (widget.controller.templateConfig.hasCachedResources) {
+    _draft.addListener(_updateView);
+    widget.controller.addListener(_sourcesChanged);
+    if (_draft.hasCachedResources) {
       _hydrateFromStoreCache();
     } else {
       _loadInitialData();
@@ -125,32 +96,13 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     required List<ConfigGeneratorRecipe> recipes,
     required OpenWrtDeploySettings settings,
   }) {
-    _recipes = recipes.isEmpty ? ConfigGeneratorCatalog.builtIns : recipes;
-    final draft = widget.controller.templateConfig;
-    final hasDraft = draft.hasConfig;
-
-    if (draft.activeRecipe != null) {
-      _activeRecipe = draft.activeRecipe!;
-    } else if (draft.selectedRecipeId != null &&
-        _recipes.any((r) => r.id == draft.selectedRecipeId)) {
-      _activeRecipe = _recipes.firstWhere(
-        (r) => r.id == draft.selectedRecipeId,
-      );
-    } else {
-      _activeRecipe = _recipes.first;
-    }
-
-    if (hasDraft) {
-      _nodeCount = draft.nodeCount;
-      _filteredOutCount = draft.filteredOutCount;
-      _groupTags = draft.groupTags;
-      _warnings = draft.warnings;
-    } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _generateConfig(silent: true);
-      });
-    }
-
+    _draft.cachedRecipes = recipes.isEmpty
+        ? ConfigGeneratorCatalog.builtIns
+        : recipes;
+    _draft.activeRecipe ??= _recipes.first;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _sourcesChanged();
+    });
     _hostController.text = settings.host;
     _userController.text = settings.user;
     _passwordController.text = settings.password;
@@ -177,6 +129,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
 
   @override
   void dispose() {
+    widget.controller.removeListener(_sourcesChanged);
+    _draft.removeListener(_updateView);
     _copyResetTimer?.cancel();
     _hostController.dispose();
     _userController.dispose();
@@ -202,6 +156,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       setState(() {
         _applyLoadedResources(recipes: recipes, settings: settings);
       });
+      final warning = _storage.recipeReadError;
+      if (warning != null) _showError(warning);
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingRecipes = false);
@@ -221,46 +177,59 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
 
   void _showInfo(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _updateView() {
+    if (mounted) setState(() {});
+  }
+
+  GeneratorRequest _request(ConfigGeneratorRecipe recipe) => GeneratorRequest(
+    recipe: recipe,
+    profiles: widget.controller.profiles,
+    activeProfile: widget.controller.activeProfile,
+    settings: widget.controller.settings,
+  );
+
+  void _sourcesChanged() {
+    if (!_loadingRecipes) _draft.refresh(_request(_activeRecipe));
   }
 
   void _selectRecipe(String id) {
-    final match = _recipes.where((r) => r.id == id).toList(growable: false);
-    if (match.isEmpty) return;
-    final next = match.first;
-    setState(() => _activeRecipe = next);
-    widget.controller.templateConfig
-      ..selectedRecipeId = next.id
-      ..activeRecipe = next;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _generateConfig(silent: true);
-    });
+    _updateRecipe(_recipes.firstWhere((recipe) => recipe.id == id));
   }
 
   void _updateRecipe(ConfigGeneratorRecipe next) {
-    setState(() => _activeRecipe = next);
-    widget.controller.templateConfig
-      ..selectedRecipeId = next.id
-      ..activeRecipe = next;
-    _generateConfig(silent: true);
+    setState(() => _draft.activeRecipe = next);
+    _draft.refresh(_request(next), force: _draft.manual && !_draft.hasConfig);
   }
 
-  Future<void> _saveCurrentRecipe() async {
-    final updated = <ConfigGeneratorRecipe>[
-      for (final item in _recipes)
-        if (item.id == _activeRecipe.id) _activeRecipe else item,
-      if (!_recipes.any((item) => item.id == _activeRecipe.id)) _activeRecipe,
-    ];
+  Future<void> _persistRecipes(
+    List<ConfigGeneratorRecipe> recipes,
+    String message, {
+    ConfigGeneratorRecipe? select,
+  }) async {
+    final original = _activeRecipe;
     try {
-      await _storage.saveGeneratorRecipes(updated);
-      widget.controller.templateConfig.cachedRecipes = updated;
+      await _draft.saveRecipes(_storage, recipes);
       if (!mounted) return;
-      setState(() => _recipes = updated);
-      _showInfo('方案「${_activeRecipe.name}」已保存');
+      if (select != null &&
+          (identical(original, _activeRecipe) ||
+              !recipes.any((r) => r.id == _activeRecipe.id))) {
+        _updateRecipe(select);
+      }
+      _showInfo(message);
     } catch (e) {
       _showError('保存方案失败：$e');
     }
   }
+
+  Future<void> _saveCurrentRecipe() => _persistRecipes([
+    for (final recipe in _recipes)
+      recipe.id == _activeRecipe.id ? _activeRecipe : recipe,
+  ], '方案「${_activeRecipe.name}」已保存');
 
   Future<void> _saveRecipeAs() async {
     final res = await showSaveRecipeDialog(
@@ -276,46 +245,37 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       isBuiltIn: false,
     );
     final updated = <ConfigGeneratorRecipe>[..._recipes, created];
-    try {
-      await _storage.saveGeneratorRecipes(updated);
-      widget.controller.templateConfig
-        ..cachedRecipes = updated
-        ..selectedRecipeId = created.id
-        ..activeRecipe = created;
-      if (!mounted) return;
-      setState(() {
-        _recipes = updated;
-        _activeRecipe = created;
-      });
-      _showInfo('已另存方案「${created.name}」');
-    } catch (e) {
-      _showError('另存方案失败：$e');
-    }
+    await _persistRecipes(updated, '已另存方案「${created.name}」', select: created);
   }
 
-  Future<void> _resetBuiltInRecipe() async {
-    final builtIn = ConfigGeneratorCatalog.byId(_activeRecipe.id);
-    if (builtIn == null) return;
+  Future<void> _resetRecipe() async {
+    final current = _activeRecipe;
+    final builtIn = ConfigGeneratorCatalog.byId(current.id);
+    final target = builtIn ?? _recipes.firstWhere((r) => r.id == current.id);
+    final scope = builtIn == null
+        ? '将放弃未保存的参数修改，恢复到上次保存的版本。'
+        : '将恢复内置默认参数，覆盖这个方案已保存和未保存的修改。';
+    final preview = _draft.manual ? '手动编辑的 JSON 和路由草稿会保留。' : '配置预览会自动更新。';
+    final confirmed = await showMeridianConfirmDialog(
+      context,
+      title: '重置「${current.name}」的设置？',
+      message: '$scope$preview\n其他方案和当前运行配置不受影响。',
+      confirmLabel: '确认重置',
+      destructive: true,
+    );
+    if (!mounted || confirmed != true || !identical(current, _activeRecipe)) {
+      return;
+    }
+    if (builtIn == null) {
+      _updateRecipe(target);
+      _showInfo('已恢复「${target.name}」上次保存的设置');
+      return;
+    }
     final updated = <ConfigGeneratorRecipe>[
       for (final item in _recipes)
         if (item.id == builtIn.id) builtIn else item,
     ];
-    try {
-      await _storage.saveGeneratorRecipes(updated);
-      widget.controller.templateConfig
-        ..cachedRecipes = updated
-        ..selectedRecipeId = builtIn.id
-        ..activeRecipe = builtIn;
-      if (!mounted) return;
-      setState(() {
-        _recipes = updated;
-        _activeRecipe = builtIn;
-      });
-      _generateConfig(silent: true);
-      _showInfo('已恢复「${builtIn.name}」默认参数');
-    } catch (e) {
-      _showError('重置方案失败：$e');
-    }
+    await _persistRecipes(updated, '已恢复「${builtIn.name}」默认参数', select: builtIn);
   }
 
   Future<void> _deleteCurrentRecipe() async {
@@ -335,22 +295,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
         ? ConfigGeneratorCatalog.builtIns
         : remaining;
     final nextActive = nextRecipes.first;
-    try {
-      await _storage.saveGeneratorRecipes(nextRecipes);
-      widget.controller.templateConfig
-        ..cachedRecipes = nextRecipes
-        ..selectedRecipeId = nextActive.id
-        ..activeRecipe = nextActive;
-      if (!mounted) return;
-      setState(() {
-        _recipes = nextRecipes;
-        _activeRecipe = nextActive;
-      });
-      _generateConfig(silent: true);
-      _showInfo('方案已删除');
-    } catch (e) {
-      _showError('删除方案失败：$e');
-    }
+    await _persistRecipes(nextRecipes, '方案已删除', select: nextActive);
   }
 
   Future<void> _addCustomGroup() async {
@@ -403,62 +348,55 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     );
   }
 
-  Future<void> _generateConfig({bool silent = false}) async {
-    final profiles = widget.controller.profiles;
-    final activeProfile = widget.controller.activeProfile;
-    if (profiles.isEmpty && activeProfile == null) {
-      if (!silent) _showError('当前没有可用订阅配置，请先在订阅页导入节点');
-      return;
+  Future<void> _undoReplacement() async {
+    final revision = _draft.revision;
+    final confirmed = await showMeridianConfirmDialog(
+      context,
+      title: '回退到替换前的原文？',
+      message: '当前草稿及后续编辑将被替换。已保存的方案、订阅和运行配置不会变化。',
+      confirmLabel: '确认回退',
+      destructive: true,
+    );
+    if (!mounted || confirmed != true || revision != _draft.revision) return;
+    _draft.undoReplacement();
+    setState(() => _foldPreview = false);
+  }
+
+  Future<void> _generateConfig() async {
+    if (_draft.manual && _draft.hasConfig) {
+      final confirmed = await showMeridianConfirmDialog(
+        context,
+        title: '替换手动编辑的草稿？',
+        message: '将按当前参数重新生成配置，JSON 和路由草稿中的手动修改都会被替换。',
+        confirmLabel: '重新生成',
+        destructive: true,
+      );
+      if (!mounted || confirmed != true) return;
     }
+    await _draft.refresh(_request(_activeRecipe), force: true);
+  }
 
-    final token = ++_generationToken;
-    setState(() => _generating = true);
+  String? _readOutput() {
+    if (!_draft.canUse) {
+      _showError(_draft.generating ? '正在生成配置，请稍候' : '请先成功生成配置或填写 JSON 草稿');
+      return null;
+    }
     try {
-      final totalNodes = profiles.fold<int>(
-        0,
-        (sum, item) => sum + item.nodes.length,
-      );
-      final request = _GeneratorRequest(
-        recipe: _activeRecipe,
-        profiles: List<ProfileEntry>.from(profiles),
-        activeProfile: activeProfile,
-        settings: widget.controller.settings,
-      );
-      final result = totalNodes >= _isolateNodeThreshold
-          ? await compute(_runConfigGenerator, request)
-          : _runConfigGenerator(request);
-
-      if (!mounted || token != _generationToken) return;
-      _jsonController.text = result.configJson;
-      widget.controller.templateConfig
-        ..selectedRecipeId = _activeRecipe.id
-        ..activeRecipe = _activeRecipe
-        ..nodeCount = result.nodeCount
-        ..filteredOutCount = result.filteredOutCount
-        ..groupTags = result.groupTags
-        ..warnings = result.warnings;
-      setState(() {
-        _nodeCount = result.nodeCount;
-        _filteredOutCount = result.filteredOutCount;
-        _groupTags = result.groupTags;
-        _warnings = result.warnings;
-      });
-      if (!silent) {
-        _showInfo(
-          '配置已生成（${result.nodeCount} 节点，${result.groupTags.length} 组）',
-        );
-      }
-    } catch (e) {
-      if (!mounted || token != _generationToken) return;
-      if (!silent) _showError('生成配置失败：$e');
-    } finally {
-      if (mounted && token == _generationToken) {
-        setState(() => _generating = false);
-      }
+      final document = ConfigDocument.parse(_draft.text);
+      if (document.root.isEmpty) throw const FormatException('配置不能为空');
+      document.validate();
+      return document.source;
+    } on FormatException catch (e) {
+      _showError('配置检查失败 · ${e.message}');
+      return null;
     }
   }
 
   Future<void> _copyJson() async {
+    if (_draft.generating || _draft.error != null) {
+      _showError('当前配置尚未生成成功，请检查参数后重试');
+      return;
+    }
     final text = _jsonController.text.trim();
     if (text.isEmpty) {
       _showError('没有可复制的配置内容');
@@ -482,32 +420,30 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       return;
     }
     try {
-      final decoded = jsonDecode(text);
-      _jsonController.text = const JsonEncoder.withIndent('  ').convert(
-        decoded,
-      );
+      _draft.format();
       _showInfo('JSON 已格式化');
     } catch (e) {
       _showError('JSON 格式无效：$e');
     }
   }
 
-  void _clearJson() {
-    widget.controller.templateConfig.reset();
-    setState(() {
-      _nodeCount = 0;
-      _filteredOutCount = 0;
-      _groupTags = const [];
-      _warnings = const [];
-    });
+  Future<void> _clearJson() async {
+    if (_draft.manual && _draft.hasConfig) {
+      final confirmed = await showMeridianConfirmDialog(
+        context,
+        title: '清空手动草稿？',
+        message: 'JSON 编辑和路由微调将一并清空。',
+        confirmLabel: '清空',
+        destructive: true,
+      );
+      if (!mounted || confirmed != true) return;
+    }
+    _draft.reset();
   }
 
   Future<void> _previewConfig() async {
-    final text = _jsonController.text.trim();
-    if (text.isEmpty) {
-      _showError('请先在配置生成器产出配置 JSON');
-      return;
-    }
+    final text = _readOutput();
+    if (text == null) return;
     String formatted = text;
     var isValidJson = false;
     try {
@@ -533,11 +469,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
 
   /// 把当前生成（或手动编辑过）的配置导入「订阅与配置」并设为当前配置。
   Future<void> _importGeneratedConfig() async {
-    final raw = _jsonController.text.trim();
-    if (raw.isEmpty) {
-      _showError('请先生成配置');
-      return;
-    }
+    final raw = _readOutput();
+    if (raw == null) return;
     final name = '生成配置 · ${_activeRecipe.name}';
     try {
       await widget.controller.importLocalContent(name: name, content: raw);
@@ -549,32 +482,23 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
 
   /// 「保存为本地配置文件」：名称可改，并可选择是否立即设为当前配置。
   Future<void> _saveAsLocalProfile() async {
-    final raw = _jsonController.text.trim();
-    if (raw.isEmpty) {
-      _showError('请先生成配置');
-      return;
-    }
+    final raw = _readOutput();
+    if (raw == null) return;
     final result = await showSaveLocalProfileDialog(
       context,
       initialName: '生成配置 · ${_activeRecipe.name}',
     );
     if (result == null) return;
 
-    final previousActiveId = widget.controller.activeProfileId;
+    final activate = result.activate || widget.controller.activeProfile == null;
     try {
       await widget.controller.importLocalContent(
         name: result.name,
         content: raw,
+        activate: activate,
       );
-      if (!result.activate &&
-          previousActiveId.isNotEmpty &&
-          previousActiveId != widget.controller.activeProfileId) {
-        await widget.controller.selectProfile(previousActiveId);
-      }
       _showInfo(
-        result.activate
-            ? '已保存「${result.name}」并设为当前配置'
-            : '已保存「${result.name}」，未切换当前配置',
+        activate ? '已保存「${result.name}」并设为当前配置' : '已保存「${result.name}」，未切换当前配置',
       );
     } catch (e) {
       _showError('保存为本地配置文件失败：$e');
@@ -810,11 +734,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     )
     action,
   }) {
-    final configJson = _jsonController.text;
-    if (configJson.trim().isEmpty) {
-      _showError('请先在配置生成器产出配置 JSON');
-      return;
-    }
+    final configJson = _readOutput();
+    if (configJson == null) return;
     final deploySettings = _readDeploySettings();
     if (deploySettings == null) return;
     final sanitized = applyDeployClashApiOverride(
@@ -826,11 +747,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
   }
 
   Future<void> _pushAndStartWithFeedback() async {
-    final configJson = _jsonController.text;
-    if (configJson.trim().isEmpty) {
-      _showError('请先在配置生成器产出配置 JSON');
-      return;
-    }
+    final configJson = _readOutput();
+    if (configJson == null) return;
     final deploySettings = _readDeploySettings();
     if (deploySettings == null) return;
     final sanitized = applyDeployClashApiOverride(
@@ -891,13 +809,20 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
           padding: EdgeInsets.fromLTRB(hPad, hPad, hPad, 0),
           child: MeridianPageHeader(
             title: '模板与部署',
-            badge: MeridianPill(
-              text: _nodeCount > 0
-                  ? '$_nodeCount 节点 · ${_groupTags.length} 组'
-                  : '未生成配置',
-              icon: Icons.description_outlined,
-              mono: false,
-            ),
+            actions: [
+              if (!_loadingRecipes && _selectedTab == 0)
+                ConfigWorkspace(
+                  controller: widget.controller,
+                  request: _request(_activeRecipe),
+                  onPatch: (patch) =>
+                      _updateRecipe(_activeRecipe.copyWith(overrides: patch)),
+                  onLoaded: () => setState(() => _foldPreview = false),
+                  onUndo: _undoReplacement,
+                ),
+            ],
+            badge: _draft.manual
+                ? const MeridianPill(text: '手动草稿', mono: false)
+                : null,
           ),
         ),
         const SizedBox(height: 10),
@@ -918,17 +843,10 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
             children: [
               ConfigGeneratorTab(
                 loading: _loadingRecipes,
-                generating: _generating,
+                draft: _draft,
                 copied: _copied,
-                recipes: _recipes,
-                recipe: _activeRecipe,
                 profiles: widget.controller.profiles,
                 activeProfile: widget.controller.activeProfile,
-                nodeCount: _nodeCount,
-                filteredOutCount: _filteredOutCount,
-                groupTags: _groupTags,
-                warnings: _warnings,
-                jsonController: _jsonController,
                 foldPreview: _foldPreview,
                 onFoldPreviewChanged: (value) =>
                     setState(() => _foldPreview = value),
@@ -937,7 +855,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                 onSaveRecipe: _saveCurrentRecipe,
                 onSaveRecipeAs: _saveRecipeAs,
                 onDeleteRecipe: _deleteCurrentRecipe,
-                onResetBuiltInRecipe: _resetBuiltInRecipe,
+                onResetRecipe: _resetRecipe,
                 onAddCustomGroup: _addCustomGroup,
                 onEditCustomGroup: _editCustomGroup,
                 onDeleteCustomGroup: _deleteCustomGroup,

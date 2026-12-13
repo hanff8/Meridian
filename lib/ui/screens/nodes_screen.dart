@@ -197,11 +197,7 @@ class _NodesScreenState extends State<NodesScreen> {
                 ? '确定删除策略组「${group.tag}」？'
                 : '策略组「${group.tag}」仍被 ${refs.join('、')} 引用，'
                       '删除后这些引用会回退到默认代理出站。确定继续？',
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.5,
-              color: mc.inkSecondary,
-            ),
+            style: TextStyle(fontSize: 13, height: 1.5, color: mc.inkSecondary),
           ),
           actions: [
             TextButton(
@@ -298,10 +294,28 @@ class _NodesScreenState extends State<NodesScreen> {
                       ? '${groups.length} 个策略组'
                       : '${visibleGroups.length}/${groups.length} 组命中',
                 ),
+                actions: [
+                  FilledButton.icon(
+                    key: const ValueKey('add-strategy-group'),
+                    onPressed: _openCreateGroup,
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text(
+                      '新增策略组',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 18),
               _buildToolbar(mc, groups, query, groupNames),
-              const SizedBox(height: 12),
+              const SizedBox(height: 18),
               Expanded(
                 child: visibleGroups.isEmpty
                     ? const MeridianEmptyState(
@@ -309,72 +323,45 @@ class _NodesScreenState extends State<NodesScreen> {
                         title: '没有匹配的节点',
                         subtitle: '尝试清空搜索关键词，节点名称、协议与域名都会参与匹配',
                       )
-                    : LayoutBuilder(
-                        builder: (context, constraints) {
-                          // 卡片按窗口宽度分 3 / 2 / 1 列，组数少于最大列数时收紧列数，
-                          // 避免 2 个策略组在宽屏下右侧留出大片空列并提前截断主机名。
-                          final maxCols = constraints.maxWidth >= 1200
-                              ? 3
-                              : (constraints.maxWidth >= 760 ? 2 : 1);
-                          final cols = visibleGroups.length < maxCols
-                              ? visibleGroups.length
-                              : maxCols;
-                          const gap = 12.0;
-                          final cardWidth = cols == 1
-                              ? constraints.maxWidth
-                              : (constraints.maxWidth - gap * (cols - 1)) /
-                                    cols;
-
-                          return SingleChildScrollView(
-                            child: Wrap(
-                              spacing: gap,
-                              runSpacing: gap,
-                              crossAxisAlignment: WrapCrossAlignment.start,
-                              children: [
-                                for (final entry in visibleGroups)
-                                  SizedBox(
-                                    width: cardWidth,
-                                    child: _GroupCard(
-                                      key: ValueKey(
-                                        'group-card-${entry.group.name}',
-                                      ),
-                                      controller: ctrl,
-                                      group: entry.group,
-                                      members: entry.members,
-                                      groupNames: groupNames,
-                                      customGroup:
-                                          ctrl.findCustomStrategyGroupByTag(
-                                            entry.group.name,
-                                          ),
-                                      onEdit: () {
-                                        final group =
-                                            ctrl.findCustomStrategyGroupByTag(
-                                              entry.group.name,
-                                            );
-                                        if (group != null) _openEditGroup(group);
-                                      },
-                                      onDelete: () {
-                                        final group =
-                                            ctrl.findCustomStrategyGroupByTag(
-                                              entry.group.name,
-                                            );
-                                        if (group != null) {
-                                          _confirmDeleteGroup(group);
-                                        }
-                                      },
-                                      expanded:
-                                          query.isNotEmpty ||
-                                          _expandedGroups.contains(
-                                            entry.group.name,
-                                          ),
-                                      onToggle: () =>
-                                          _toggleGroup(entry.group.name),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
+                    : SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final entry in visibleGroups) ...[
+                              _GroupCard(
+                                key: ValueKey('group-card-${entry.group.name}'),
+                                controller: ctrl,
+                                group: entry.group,
+                                members: entry.members,
+                                groupNames: groupNames,
+                                customGroup: ctrl.findCustomStrategyGroupByTag(
+                                  entry.group.name,
+                                ),
+                                onEdit: () {
+                                  final group = ctrl
+                                      .findCustomStrategyGroupByTag(
+                                        entry.group.name,
+                                      );
+                                  if (group != null) _openEditGroup(group);
+                                },
+                                onDelete: () {
+                                  final group = ctrl
+                                      .findCustomStrategyGroupByTag(
+                                        entry.group.name,
+                                      );
+                                  if (group != null) {
+                                    _confirmDeleteGroup(group);
+                                  }
+                                },
+                                expanded:
+                                    query.isNotEmpty ||
+                                    _expandedGroups.contains(entry.group.name),
+                                onToggle: () => _toggleGroup(entry.group.name),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+                          ],
+                        ),
                       ),
               ),
             ],
@@ -398,16 +385,16 @@ class _NodesScreenState extends State<NodesScreen> {
     return Wrap(
       spacing: 10,
       runSpacing: 10,
-      alignment: WrapAlignment.spaceBetween,
+      alignment: WrapAlignment.start,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         SizedBox(
-          width: 300,
+          width: 320,
           child: TextField(
             onChanged: (v) => setState(() => _searchQuery = v),
             style: TextStyle(fontSize: 13, color: mc.inkPrimary),
             decoration: InputDecoration(
-              hintText: '搜索节点名称、协议或域名...',
+              hintText: '搜索节点名称、协议或域名',
               hintStyle: TextStyle(fontSize: 13, color: mc.inkMuted),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 12,
@@ -415,7 +402,7 @@ class _NodesScreenState extends State<NodesScreen> {
               ),
               prefixIcon: Icon(
                 Icons.search_rounded,
-                size: 16,
+                size: 19,
                 color: mc.inkMuted,
               ),
               prefixIconConstraints: const BoxConstraints(
@@ -439,20 +426,6 @@ class _NodesScreenState extends State<NodesScreen> {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            FilledButton.icon(
-              key: const ValueKey('add-strategy-group'),
-              onPressed: _openCreateGroup,
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text(
-                '新增策略组',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-              ),
-            ),
             _LatencyTestButton(
               key: const ValueKey('latency-test-all'),
               icon: Icons.speed_rounded,
@@ -777,8 +750,8 @@ class _GroupLatencyBadge extends StatelessWidget {
             )
           : Text(
               hasDelay ? '$delay ms' : '未测速',
-              style: MeridianTheme.mono(
-                size: 10.5,
+              style: MeridianTheme.tabular(
+                size: 11.5,
                 weight: FontWeight.w600,
                 color: mc.latencyColor(delay),
               ),
@@ -802,7 +775,7 @@ class _NodeBadgeStrip extends StatelessWidget {
       children: [
         for (final badge in badges)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
               color: switch (badge.kind) {
                 NodeBadgeKind.protocol => mc.accentSoft,
@@ -810,18 +783,11 @@ class _NodeBadgeStrip extends StatelessWidget {
                 NodeBadgeKind.transport => mc.surface,
               },
               borderRadius: BorderRadius.circular(4),
-              border: Border.all(
-                color: switch (badge.kind) {
-                  NodeBadgeKind.protocol => mc.accent.withValues(alpha: 0.3),
-                  NodeBadgeKind.security => mc.signalUp.withValues(alpha: 0.3),
-                  NodeBadgeKind.transport => mc.borderSubtle,
-                },
-              ),
             ),
             child: Text(
               badge.label,
-              style: MeridianTheme.mono(
-                size: 8.5,
+              style: MeridianTheme.tabular(
+                size: 10.5,
                 weight: FontWeight.w600,
                 color: switch (badge.kind) {
                   NodeBadgeKind.protocol => mc.accent,
@@ -883,7 +849,7 @@ class _GroupCardState extends State<_GroupCard> {
         duration: const Duration(milliseconds: 140),
         decoration: BoxDecoration(
           color: mc.surface,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: _hovered ? mc.borderStrong : mc.border),
           boxShadow: MeridianTheme.cardShadowFor(mc),
         ),
@@ -894,7 +860,7 @@ class _GroupCardState extends State<_GroupCard> {
             if (widget.expanded) ...[
               Divider(height: 1, thickness: 1, color: mc.borderSubtle),
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -964,7 +930,7 @@ class _GroupCardState extends State<_GroupCard> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 14,
+                                  fontSize: 16,
                                   fontWeight: FontWeight.w700,
                                   color: mc.inkPrimary,
                                 ),
@@ -1008,9 +974,7 @@ class _GroupCardState extends State<_GroupCard> {
                                   group.now,
                                 );
                                 return _GroupLatencyBadge(
-                                  key: ValueKey(
-                                    'group-latency-${group.name}',
-                                  ),
+                                  key: ValueKey('group-latency-${group.name}'),
                                   delay: delay,
                                   testing: widget.controller.isTestingTag(
                                     group.now,
@@ -1077,8 +1041,8 @@ class _GroupCardState extends State<_GroupCard> {
                       ),
                       child: Text(
                         group.type,
-                        style: MeridianTheme.mono(
-                          size: 10.5,
+                        style: MeridianTheme.tabular(
+                          size: 12,
                           weight: FontWeight.w600,
                           color: mc.inkSecondary,
                         ),
@@ -1106,13 +1070,17 @@ class _GroupCardState extends State<_GroupCard> {
   Widget _buildMembers(MeridianColors mc) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        // 卡片够宽时成员排两列，窄卡片单列，避免标签被挤成省略号。
-        final tileWidth = constraints.maxWidth >= 380
-            ? (constraints.maxWidth - 8) / 2
-            : constraints.maxWidth;
+        // 让成员随可用空间换列，展开组时不在旁边留下整列空白。
+        const gap = 12.0;
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final columns = ((constraints.maxWidth + gap) / (252 * scale + gap))
+            .floor()
+            .clamp(1, 5);
+        final tileWidth =
+            (constraints.maxWidth - gap * (columns - 1)) / columns;
         return Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: gap,
+          runSpacing: gap,
           children: [
             for (final tag in widget.members)
               SizedBox(
@@ -1144,7 +1112,7 @@ class _GroupCardState extends State<_GroupCard> {
       children: [
         Text(
           '共 ${widget.group.all.length} 个成员',
-          style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
+          style: MeridianTheme.tabular(size: 12, color: mc.inkMuted),
         ),
         const Spacer(),
         Material(
@@ -1183,7 +1151,7 @@ class _GroupCardState extends State<_GroupCard> {
                   Text(
                     testing ? '测速中...' : '测速本组',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w500,
                       color: mc.inkSecondary,
                     ),
@@ -1254,117 +1222,136 @@ class _MemberTileState extends State<_MemberTile> {
       cursor: selectable ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: selectable
-            ? () => ctrl.selectOutbound(
-                groupName: widget.group.name,
-                outboundTag: tag,
-              )
-            : null,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          padding: const EdgeInsets.fromLTRB(9, 7, 7, 7),
-          decoration: BoxDecoration(
-            color: selected
-                ? Color.alphaBlend(
-                    mc.accent.withValues(alpha: 0.08),
-                    mc.surface,
+      child: Semantics(
+        selected: selected,
+        button: selectable,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: selectable
+                ? () => ctrl.selectOutbound(
+                    groupName: widget.group.name,
+                    outboundTag: tag,
                   )
-                : (_hovered && selectable
-                      ? mc.surfaceHover
-                      : mc.surfaceRecessed),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(
-              color: selected
-                  ? mc.accent.withValues(alpha: 0.55)
-                  : (_hovered && selectable
-                        ? mc.borderStrong
-                        : mc.borderSubtle),
-              width: selected ? 1.15 : 1.0,
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      tag,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: selected
-                            ? FontWeight.w700
-                            : FontWeight.w600,
-                        color: mc.inkPrimary,
-                      ),
+                : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              constraints: const BoxConstraints(minHeight: 94),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: selected
+                    ? Color.alphaBlend(
+                        mc.accent.withValues(alpha: 0.08),
+                        mc.surface,
+                      )
+                    : (_hovered && selectable ? mc.surfaceHover : mc.surface),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: selected
+                      ? mc.accent
+                      : (_hovered && selectable ? mc.borderStrong : mc.border),
+                  width: selected ? 1.15 : 1.0,
+                ),
+              ),
+              child: Row(
+                children: [
+                  if (selectable) ...[
+                    Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 18,
+                      color: selected ? mc.accent : mc.borderStrong,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _subtitle(hasBadges: badges.isNotEmpty),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
-                    ),
-                    if (badges.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      _NodeBadgeStrip(badges: badges),
-                    ],
+                    const SizedBox(width: 10),
                   ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              MouseRegion(
-                cursor: SystemMouseCursors.click,
-                onEnter: (_) => setState(() => _badgeHovered = true),
-                onExit: (_) => setState(() => _badgeHovered = false),
-                child: GestureDetector(
-                  onTap: () => ctrl.testNodeDelay(tag),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 140),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2.5,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          tag,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                            color: mc.inkPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _subtitle(hasBadges: badges.isNotEmpty),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: MeridianTheme.tabular(
+                            size: 11.5,
+                            color: mc.inkMuted,
+                          ),
+                        ),
+                        if (badges.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          _NodeBadgeStrip(badges: badges),
+                        ],
+                      ],
                     ),
-                    decoration: BoxDecoration(
-                      color: mc.latencyBg(delay),
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(
-                        color: _badgeHovered
-                            ? mc.borderStrong
-                            : (delay != null
-                                  ? mc
-                                        .latencyColor(delay)
-                                        .withValues(alpha: 0.3)
-                                  : mc.borderSubtle),
+                  ),
+                  const SizedBox(width: 6),
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    onEnter: (_) => setState(() => _badgeHovered = true),
+                    onExit: (_) => setState(() => _badgeHovered = false),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => ctrl.testNodeDelay(tag),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: mc.latencyBg(delay),
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(
+                            color: _badgeHovered
+                                ? mc.borderStrong
+                                : (delay != null
+                                      ? mc
+                                            .latencyColor(delay)
+                                            .withValues(alpha: 0.3)
+                                      : mc.borderSubtle),
+                          ),
+                        ),
+                        child: testing
+                            ? SizedBox(
+                                width: 11,
+                                height: 11,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.6,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    mc.accent,
+                                  ),
+                                ),
+                              )
+                            : Text(
+                                delay != null ? '$delay ms' : '测速',
+                                style: MeridianTheme.tabular(
+                                  size: 12,
+                                  weight: FontWeight.w600,
+                                  color: mc.latencyColor(delay),
+                                ),
+                              ),
                       ),
                     ),
-                    child: testing
-                        ? SizedBox(
-                            width: 11,
-                            height: 11,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.6,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                mc.accent,
-                              ),
-                            ),
-                          )
-                        : Text(
-                            delay != null ? '$delay ms' : '测速',
-                            style: MeridianTheme.mono(
-                              size: 10,
-                              weight: FontWeight.w600,
-                              color: mc.latencyColor(delay),
-                            ),
-                          ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

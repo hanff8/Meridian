@@ -64,11 +64,12 @@ flutter test test/config_policy_test.dart test/config_importer_test.dart test/co
 flutter test test/template_deploy_actions_test.dart
 flutter test test/route_editor_test.dart test/routing_screen_smoke_test.dart
 flutter test test/builtin_template_test.dart
-flutter test test/subscribe_template_synthesizer_test.dart test/grouped_template_synthesis_test.dart
-flutter test test/template_fetcher_test.dart test/template_deploy_grouped_test.dart
+flutter test test/config_generator_test.dart test/generator_routing_test.dart test/template_config_store_test.dart test/config_document_test.dart
 flutter test test/openwrt_deployer_test.dart test/port_inspector_test.dart
 flutter test test/core_download_test.dart test/core_download_screen_test.dart
 flutter test test/clash_api_client_test.dart
+flutter test test/strategy_group_domain_test.dart test/strategy_group_persistence_test.dart test/custom_strategy_group_test.dart
+flutter test test/state_breakdown_test.dart test/telemetry_polling_test.dart test/tunnel_lifecycle_test.dart
 flutter test test/widget_test.dart test/android_layout_test.dart
 
 # 有意修改 UI 后才更新基准图，并检查 diff
@@ -76,7 +77,7 @@ flutter test test/golden_test.dart --update-goldens
 flutter test test/ui_snapshot_test.dart --update-goldens
 ```
 
-`test/builtin_template_test.dart` 中的「真实内核校验」会调用已构建的 `boxcore.dll` / `libboxcore.*`；没有本地核心时先构建（见 2.3）。注意：无内核时该组会静默跳过，测试全绿不等于配置被真实内核验证过。
+`test/builtin_template_test.dart` 中的「真实内核校验」会断言 `engine.isAvailable()` 并调用已构建的 `boxcore.dll` / `libboxcore.*`。没有本地核心时先构建（见 2.3）。
 
 ### 2.2 Go 内核测试
 
@@ -160,19 +161,19 @@ lib/
 │   ├── config/                        配置合成、共享配置策略、DNS/路由规则、模板、路由编辑
 │   ├── deploy/                        OpenWrt SSH 部署
 │   ├── engine/                        SingBoxEngine 抽象与 FFI/进程/移动端实现、核心下载
-│   ├── models/                        AppSettings、ProfileEntry、ProxyNode、自定义DNS/规则集、模板变量、遥测模型
+│   ├── models/                        AppSettings、ProfileEntry、ProxyNode、自定义DNS/规则集、生成方案、遥测模型
 │   ├── net/                           端口占用探测、进程定位与经本地代理的出站节点 IP 检测
 │   ├── parser/                        分享链接 / Base64 / 原生 JSON 订阅解析
 │   ├── storage/                       JSON 原子持久化
 │   ├── substore/                      Sub-Store Node 子进程托管
 │   ├── system_proxy/                  macOS/Windows/Linux 系统代理
-│   └── tun/                           macOS setuid TUN 助手安装与启停
+│   └── tun/                           macOS setuid 与 Windows UAC 的 TUN 助手
 ├── state/
 │   ├── app_controller.dart            全局低频状态编排（ChangeNotifier）
-│   ├── telemetry_notifier.dart        高频遥测：流量/连接/请求计数/内存
+│   ├── telemetry_notifier.dart        高频遥测、连接速率差分、日志计数与 DNS 记录合并
 │   ├── core_log_notifier.dart         内核日志流（600 条上限）
 │   ├── node_latency_notifier.dart     节点延迟、测速中标记与批量测速开关
-│   └── template_config_store.dart     模板生成与路由编辑共享的配置草稿
+│   └── template_config_store.dart     配置生成任务、方案缓存与共享 JSON 草稿
 └── ui/
     ├── shell/                         响应式主框架：≥820px 桌面侧边栏，<820px 移动 5 项底部导航
     ├── screens/                       12 个页面（控制台、策略组、订阅与配置、实时连接、内核日志、DNS 查询、路由与 DNS、核心设置、模板与部署、Sub-Store、工具、核心管理（内嵌于核心设置））
@@ -193,7 +194,9 @@ native/                                各平台生成的核心动态库与 macO
 - `lib/core/config/config_importer.dart` — 反方向的「sing-box 配置 → 设置」：应用配置文件时反向生成五个页签的设置，并收集界面无法编辑的规则。
 - `lib/core/config/builtin_template.dart` — 分组增强模板（应用组 / connect / final / 地区组 / auto）。
 - `lib/core/config/outbound_graph.dart` — 出站引用图校验（悬空引用、urltest 嵌套、引用方向、环、route.final）。
-- `lib/core/config/strategy_groups.dart` — 从生效配置提取策略组（未连接时策略组页的数据源）。
+- `lib/core/config/strategy_groups.dart` — 从生效配置提取策略组，提供预览与配置注入共用的节点关键词匹配。
+- `lib/core/config/strategy_group_resolver.dart` — 运行时组过滤、离线配置解析缓存与节点回退。
+- `lib/core/config/strategy_group_editor.dart` — 候选成员、草稿校验、循环引用检查、保存归一化与删除时的引用清理。
 - `lib/core/config/node_grouper.dart` — 17 个地区的关键字/缩写识别。
 - `lib/core/config/app_grouper.dart` — 8 类应用的域名分组表。
 - `lib/core/config/dns_route_builder.dart` — `DnsRule` / `RouteRule` 模型（sing-box v1.14 全量匹配字段与官方英文 `action` 枚举）、默认规则与规则构建。
@@ -201,14 +204,18 @@ native/                                各平台生成的核心动态库与 macO
 - `lib/core/config/rule_set_service.dart` — `.srs` 多源回退下载、魔数校验、原子落盘与本地缓存扫描（纯 Dart）。
 - `lib/core/models/dns_route_options.dart` — 自定义 DNS 服务器 (`CustomDnsServer`)、路由规则集 (`RouteRuleSetEntry`) 与规则集源/缓存状态模型与构建。
 - `lib/ui/widgets/rule_set_panel.dart` — 「路由与 DNS · 规则集」页签：缓存状态、规则集中心模板、多源管理与规则集定义编辑。
-- `lib/core/models/template_variable.dart` — 模板生成页自定义占位符变量（订阅节点组绑定 / 文本替换）模型。
+- `lib/core/models/config_generator_recipe.dart` — 配置生成方案与内置预设目录。
 - `lib/core/net/outbound_ip_detector.dart` — 经本地 Mixed 入站代理多源回退探测出站出口 IP 与归属地。
 - `lib/ui/widgets/json_code_viewer.dart` — 纯 Flutter JSON 语法高亮与代码折叠预览/编辑组件。
 - `lib/core/config/route_editor.dart` — 纯 Dart 的配置编辑器（策略组/路由规则增删改排序）。
-- `lib/core/config/subscribe_template.dart` — 内置模板目录（`tun-full`、`grouped`、`rule-lite`）。
-- `lib/core/config/subscribe_template_synthesizer.dart` — 模板占位符、过滤、字段归一化。
-- `lib/core/config/template_fetcher.dart` — 远程模板拉取与多格式解析。
-- `lib/state/app_controller.dart` — 全局状态的唯一持有者。
+- `lib/core/config/config_generator.dart` — 通过结构化方案合成入站、出站、DNS 与路由。
+- `lib/core/config/generator_routing.dart` — 生成器共用的 DNS 与路由分流顺序。默认代理及独立 final 先匹配直连例外，默认直连先匹配代理例外。保留用户数组顺序，勿对完整规则表排序。`test/generator_routing_test.dart` 以回环 DNS 查询和 HTTP 请求验证真实内核的实际选择。
+- `lib/core/config/config_document.dart` — 保存 JSON 原文，合并高级覆盖，比较字段路径，检查常用引用。数组按原序整体替换，null 删除对象键。
+- `lib/core/config/config_compatibility.dart` — 版本识别、迁移计划、冲突和需人工确认的行为。更新内置内核时同步核对上游迁移文档及真实内核启动测试。
+- `lib/ui/screens/template_deploy/config_workspace.dart` 与 `config_review.dart` — 载入配置、覆盖预览、本机生效结果与迁移确认。
+- `lib/core/config/generator_nodes.dart` — 选择订阅、清洗节点、按完整出站参数去重，处理名称冲突。
+- `lib/ui/screens/template_deploy/config_generator_tab.dart` — 组装方案、来源与策略组、入站与 DNS 参数和 JSON 预览。
+- `lib/state/app_controller.dart` — 编排配置、存储和内核生命周期。控制器内的运行配置统一经 `_synthesizeProfile` 传入生效端口和本地规则集路径，Windows 与 macOS 的助手切换共用 `_toggleHelperTun`。
 - `lib/ui/shell/meridian_shell.dart` — 桌面/移动两套导航的唯一入口，页面枚举为 `MeridianTab`（不要再用魔法索引）。
 - `lib/ui/screens/tools_screen.dart` — 移动端「工具」聚合页：日志、DNS 查询、路由、模板与部署、核心设置、核心版本信息。
 
@@ -218,17 +225,19 @@ native/                                各平台生成的核心动态库与 macO
 
 ### 4.1 运行配置只有一个合成入口
 
-启动、热重载、检视运行配置、模板预览/导入/部署，都必须走 `ConfigSynthesizer.synthesize(...)`，不要另写一套拼装逻辑。模板页的生成最终由 `SubscribeTemplateSynthesizer` 完成，统一入口通过 `ConfigSynthesizer.synthesizeTemplate` 转发。
+运行配置走 `ConfigSynthesizer.synthesize(...)`。配置生成器使用同一入口的方案分支 `ConfigSynthesizer.generateFromRecipe` 获取完整结果和统计数据。
 
 `ConfigSynthesizer.synthesize` 的分支顺序是固定的：
 
-1. `template != null` → `ConfigSynthesizer.synthesizeTemplate`（最高优先级）：模板页的预览、导入运行配置与 OpenWrt 部署使用同一份结果。
+1. `recipe != null` → `ConfigSynthesizer.generateFromRecipe` → `ConfigGenerator.generate`。
 2. `profile.hasRawJson` → `_patchRawConfig`：保留用户/订阅自带配置，再做设置覆盖与安全清理。
 3. 其他 → `buildConfigMap`：标准精简配置。
 
-分组增强模板（`lib/core/config/builtin_template.dart`）只是「模板与部署」页的内置模板，**不是**核心设置里的运行时开关：它只能经分支 1 生效，`AppSettings` 里没有对应字段。旧版 `settings.json` 残留的 `groupedTemplate` 键在 `AppSettings.fromJson` 中被忽略。
+方案包括本机 TUN 分流、OpenWrt 网关、轻量规则和用户保存的方案。`TemplateConfigStore` 管理后台生成与共享草稿。手动编辑 JSON 或路由草稿后暂停自动生成，只有明确重新生成才会覆盖手动内容。预览、导入和部署使用同一份草稿，部署前仍按设备设置替换控制面参数。已有活动配置时，`importLocalContent(activate: false)` 只保存副本，保留当前设置和隧道。
 
 `lib/core/config/config_policy.dart` 是所有路径共用的「设置 → sing-box 配置」规则，不要在某个合成器里再复制一份。
+
+方案的 `overrides` 在生成末尾应用。导入原生 JSON 时保留原始文本，解析节点及运行时清理只操作副本。迁移必须显式发起，`TemplateConfigStore.migrate` 要确认草稿版本未变且所选内核通过校验才替换草稿，保留一次内存回退。切勿在读取或保存时静默迁移。iOS Runner 未链接内核，不能把 JSON 解析成功作为真实内核校验成功。
 
 `_patchRawConfig` 不再只是清理 TLS：它先调用 `ProxyNode.sanitizeOutbound` 清理 outbound 的非法 `tls` 字段，再调用 `applySettingsOverlay(root, settings, origin: ConfigOrigin.raw)`。覆盖层会：
 
@@ -244,12 +253,12 @@ native/                                各平台生成的核心动态库与 macO
 **「覆盖原配置」双开关**（`AppSettings.overrideProfileDns` / `AppSettings.overrideProfileRoute`，默认均为 false，入口分别在「路由与 DNS · DNS 设置」与「路由策略」页签顶部）各自独立改变上面第 4 条的行为：
 
 - 两者都关闭（默认）：即上面的混合模式。
-- 仅 `overrideProfileDns == true`（且 `origin != ConfigOrigin.generated`）：`dns` 块整体替换为按设置生成的结果，原配置自带的 DNS 服务器与 DNS 规则丢弃；`route` 仍走 `_overlayRoute` 混合模式。替换 DNS 后必须同步校准原配置 `route.default_domain_resolver` 与 `route.rules` 中 `action == 'resolve'` 的 `server`，并用 `_dropStaleDomainResolvers` 清掉 outbounds / inbounds / endpoints 上悬空的 `domain_resolver`。
+- 仅 `overrideProfileDns == true`（且 `origin != ConfigOrigin.generated`）：`dns` 块整体替换为按设置生成的结果，原配置自带的 DNS 服务器与 DNS 规则丢弃；`route` 仍走 `_overlayRoute` 混合模式。替换 DNS 后必须同步校准原配置 `route.default_domain_resolver` 与 `route.rules` 中 `action == 'resolve'` 的 `server`，并用 `dropStaleDomainResolvers` 清掉 outbounds / inbounds / endpoints 上悬空的 `domain_resolver`。
 - 仅 `overrideProfileRoute == true`（且 `origin != ConfigOrigin.generated`）：`route.rules` / `route.final` 整体替换为按设置生成的结果，原配置自带的路由规则丢弃；`dns` 仍走 `_overlayDns` 混合模式。`route.default_domain_resolver` 必须基于原配置实际保留的 `dns.servers` tags 校验，避免写出不存在的 tag。
 - 两者都打开：`dns` 与路由均整体替换。
 - 旧键 `overrideProfileDnsRoute` 只做向后兼容：`fromJson` 时同时迁移到两个新字段，只读 getter 为 `overrideProfileDns && overrideProfileRoute`；`toJson` 同时写新旧键。新代码不要再依赖旧键控制行为。
 - 导入配置的出站 tag 不受 App 控制，逻辑出站 `proxy` / `direct` 经 `resolveProfileProxyOutbound` / `resolveProfileDirectOutbound` 映射到真实出站（优先 `proxy` → `connect` → 第一个 selector/urltest → 第一个非直连类出站）。找不到代理出站就不生成 `dns-remote`，`dns.final` 退回 `dns-direct`，指向 `proxy` 的规则丢弃。
-- 原 DNS 服务器被整体替换后，出站/入站/端点上残留的 `domain_resolver` 会悬空，必须由 `_dropStaleDomainResolvers` 清掉（见 4.2 与第 8 节）。
+- 原 DNS 服务器被整体替换后，出站/入站/端点上残留的 `domain_resolver` 会悬空，必须由 `dropStaleDomainResolvers` 清掉（见 4.2 与第 8 节）。
 - 精简合成 `ConfigSynthesizer.buildConfigMap` 与它共用 `buildGeneratedDnsBlock` / `buildGeneratedRouteBlock`（`config_policy.dart`）；改动这两个函数等于同时改动精简合成的输出。
 
 **「不覆盖」时配置文件是唯一真源**（`lib/core/config/config_importer.dart`）。开关关闭时，配置文件被应用为当前配置的那一刻，`importDnsRouteFromConfig(config, base)` 会把它反向推导成「路由与 DNS」页五个页签（DNS 设置、DNS 规则、路由策略、路由规则、规则集）的内容：
@@ -285,7 +294,7 @@ native/                                各平台生成的核心动态库与 macO
 - 高频数据（流量波形、活动连接、请求 / DNS 计数、内存）归 `TelemetryNotifier`，内核日志归 `CoreLogNotifier`，节点延迟归 `NodeLatencyNotifier`。`AppController` 只保留门面 getter（`trafficHistory`、`connections`、`logs`、`latencyForTag` 等）。轮询、日志追加、测速**不得**调用 `AppController.notifyListeners()`；新增页面需要实时数据时监听对应子 Notifier，而不是扩大 `AppController` 的通知范围。
 - 高频读数必须放在最小 `ListenableBuilder` 内，并在 `builder` 内部读取数据；在外层 build 读完再套监听会捕获旧值。列表 / 波形等大块再加 `RepaintBoundary`，把重绘限制在局部。
 - 页面不要直接 `StorageService()`。必须用 `controller.storage`，否则会丢掉测试注入的 `overrideBaseDir`，读写宿主机真实用户目录。`TemplateDeployScreen` 已按这个方式实现。
-- 持久化文件位于应用数据目录（macOS `~/Library/Application Support/dev.meridian.singbox`、Windows `%APPDATA%\dev.meridian.singbox`、Linux `$XDG_DATA_HOME/dev.meridian.singbox`、移动端由原生 `getDataDir` 提供）：`settings.json`、`profiles.json`、`active_profile.txt`、`templates.json`、`template_variables.json`、`deploy_settings.json`、`system_proxy_journal.json`，运行目录为 `<base>/runtime`。
+- 持久化文件位于应用数据目录（macOS `~/Library/Application Support/dev.meridian.singbox`、Windows `%APPDATA%\dev.meridian.singbox`、Linux `$XDG_DATA_HOME/dev.meridian.singbox`、移动端由原生 `getDataDir` 提供）：`settings.json`、`profiles.json`、`active_profile.txt`、`generator_recipes.json`、`deploy_settings.json`、`system_proxy_journal.json`，运行目录为 `<base>/runtime`。
 - 写 JSON 用「临时文件 + rename」的原子写法（`*.tmp`），新增持久化文件时沿用。
 - 落盘失败不再向上抛：`StorageService` 的目录创建与所有 `save*` 只记录 `lastWriteError`（受管环境/杀软会拦截未签名程序写 `%APPDATA%`）。`main` 用 try/catch 兜住 `initialize`，异常时仍 `runApp` 并在主界面顶部显示可关闭的启动告警条，避免白屏。
 - 会缓存表单或预览的 `StatefulWidget`（路由、模板部署、设置等）要在 `initState` 里 `controller.addListener(...)`、`dispose` 里移除，保证跨页面修改后立即同步。
@@ -341,10 +350,12 @@ native/                                各平台生成的核心动态库与 macO
 - 颜色/边框/阴影一律取 `MeridianColors`（`context.mc`）的 token，不要硬编码颜色；亮暗主题都要成立。
 - 数字使用等宽 tabular figures；主强调色是信号蓝，绿色/橙色/红色只用于状态语义（延迟、告警、错误）。
 - 桌面断点 `820px`：以上是侧边栏布局，以下是移动底部导航。移动端底部导航**固定 5 项**（控制台、节点、订阅、连接、工具），二级页面一律 `Navigator.push` 成带返回键的路由，不要恢复 7 项导航或越界索引回退。改动顶栏、导航或卡片后，确保 `360×800`（`test/android_layout_test.dart`）无溢出。
+- 控制台按内容区可用宽度与文字缩放决定是否并排展示连接区和常用开关，窄屏优先显示当前出口。点击出口进入策略组，点击配置名进入订阅与配置。布局、字体缩放和快捷入口由 `test/dashboard_layout_test.dart` 覆盖。
+- 截图测试共用 `test/support/ui_fonts.dart` 加载系统字体和 Material 图标。`test/golden/pages/connected_light.png` 使用模拟流量展示已连接状态，Android 截图在初始化控制器和渲染时均使用移动平台判定。
 - 桌面侧边栏分组：运行监控（控制台、策略组、实时连接、内核日志、DNS 查询）、配置与工具（订阅与配置、路由与 DNS、模板与部署、Sub-Store）、系统（核心设置）。**核心管理不再是独立入口**，已内嵌在「核心设置 · 界面与内核驱动」里（移动端只显示只读内核版本 / ABI 卡片）。
 - 页面标题与导航名称统一为：控制台、策略组、实时连接、内核日志、DNS 查询、订阅与配置、路由与 DNS、核心设置、模板与部署、Sub-Store、工具。不要在不同页面给同一功能起不同名字。
 - 统一流量文案：实时流量图标题用「实时流量」，徽章用「最近 60 秒」；节点页与导航用「策略组」；不要恢复旧的「节点矩阵」「实时吞吐示波器」「出站节点快速矩阵」。
-- 「路由与 DNS」页有 5 个页签：DNS 设置、DNS 规则、路由策略、路由规则、规则集；DNS 与路由覆盖开关彼此独立，DNS 规则只受前者锁定，路由策略与路由规则只受后者锁定；远程/直连 DNS 与绕过大陆只在「路由与 DNS」编辑，核心设置里只保留跳转说明。「模板与部署」页有 3 个页签：模板生成、路由草稿编辑、OpenWrt 部署。改页签结构时同步更新测试和本文件。
+- 「路由与 DNS」页有 5 个页签：DNS 设置、DNS 规则、路由策略、路由规则、规则集；DNS 与路由覆盖开关彼此独立，DNS 规则只受前者锁定，路由策略与路由规则只受后者锁定；远程/直连 DNS 与绕过大陆只在「路由与 DNS」编辑，核心设置里只保留跳转说明。「模板与部署」页有 3 个页签：配置生成器、路由草稿编辑、OpenWrt 部署。改页签结构时同步更新测试和本文件。
 
 ### 5.3 依赖与打包
 

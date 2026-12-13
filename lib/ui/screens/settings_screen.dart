@@ -107,7 +107,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_syncField(_clashSecretCtrl, s.clashApiSecret)) changed = true;
     if (_syncField(_tunMtuCtrl, '${s.tunMtu}')) changed = true;
     if (_syncField(_testUrlCtrl, s.latencyTestUrl)) changed = true;
-    if (_syncField(_latencyTimeoutCtrl, '${s.latencyTimeoutMs}')) changed = true;
+    if (_syncField(_latencyTimeoutCtrl, '${s.latencyTimeoutMs}')) {
+      changed = true;
+    }
     if (_syncField(_externalBinCtrl, s.externalBinaryPath)) changed = true;
     if (_syncField(_customLibCtrl, s.customLibraryPath)) changed = true;
 
@@ -186,7 +188,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         int.tryParse(_clashPortCtrl.text.trim()) ?? current.clashApiPort;
     final mtu = int.tryParse(_tunMtuCtrl.text.trim()) ?? current.tunMtu;
     final latencyTimeout =
-        int.tryParse(_latencyTimeoutCtrl.text.trim()) ?? current.latencyTimeoutMs;
+        int.tryParse(_latencyTimeoutCtrl.text.trim()) ??
+        current.latencyTimeoutMs;
 
     final updated = current.copyWith(
       mixedPort: mixedPort.clamp(1024, 65535),
@@ -220,15 +223,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
     }
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('核心与网络参数已保存')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('核心与网络参数已保存')));
     }
   }
 
   Future<void> _loadBatteryStatus() async {
-    final ignoring =
-        await widget.controller.mobileEngine.getBatteryOptimizationStatus();
+    final ignoring = await widget.controller.mobileEngine
+        .getBatteryOptimizationStatus();
     if (!mounted) return;
     setState(() {
       _batteryIgnoring = ignoring;
@@ -237,16 +240,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _requestBatteryExemption() async {
-    final ok =
-        await widget.controller.mobileEngine.requestIgnoreBatteryOptimizations();
+    final ok = await widget.controller.mobileEngine
+        .requestIgnoreBatteryOptimizations();
     await _loadBatteryStatus();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok ? '已请求忽略电池优化授权' : '未能自动申请，请在系统设置中手动允许',
-        ),
-      ),
+      SnackBar(content: Text(ok ? '已请求忽略电池优化授权' : '未能自动申请，请在系统设置中手动允许')),
     );
   }
 
@@ -309,7 +308,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
+          constraints: const BoxConstraints(maxWidth: 1060),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -323,356 +322,369 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 20),
 
-          // 1. 基础网络：DNS / 绕过大陆只保留跳转入口，避免两个可编辑位置。
-          _SettingsSectionCard(
-            title: '基础网络',
-            icon: Icons.settings_input_component_rounded,
-            children: [
-              _SettingRow(
-                title: '远程 / 直连 DNS、绕过局域网与中国大陆',
-                subtitle: '统一在「路由与 DNS」中配置，作为客户端全局覆写作用于当前激活配置',
-                trailing: OutlinedButton.icon(
-                  onPressed: _openRouting,
-                  icon: const Icon(Icons.alt_route_rounded, size: 17),
-                  label: const Text('前往路由与 DNS 设置'),
-                ),
-              ),
-              const SizedBox(height: 14),
-              _responsiveFields(
-                isMobile: isMobile,
+              // 1. 基础网络：DNS / 绕过大陆只保留跳转入口，避免两个可编辑位置。
+              _SettingsSectionCard(
+                title: '基础网络',
+                icon: Icons.settings_input_component_rounded,
                 children: [
-                  _portField(
-                    controller: _mixedPortCtrl,
-                    label: 'Mixed 混合代理端口 (HTTP + SOCKS5)',
+                  _SettingRow(
+                    title: '远程 / 直连 DNS、绕过局域网与中国大陆',
+                    subtitle: '统一在「路由与 DNS」中配置，作为客户端全局覆写作用于当前激活配置',
+                    trailing: OutlinedButton.icon(
+                      onPressed: _openRouting,
+                      icon: const Icon(Icons.alt_route_rounded, size: 17),
+                      label: const Text('前往路由与 DNS 设置'),
+                    ),
                   ),
-                  _portField(
-                    controller: _clashPortCtrl,
-                    label: 'Clash API 本地控制端口',
+                  const SizedBox(height: 14),
+                  _responsiveFields(
+                    isMobile: isMobile,
+                    children: [
+                      _portField(
+                        controller: _mixedPortCtrl,
+                        label: 'Mixed 混合代理端口 (HTTP + SOCKS5)',
+                      ),
+                      _portField(
+                        controller: _clashPortCtrl,
+                        label: 'Clash API 本地控制端口',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _clashSecretCtrl,
+                    focusNode: _focusOf(_clashSecretCtrl),
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Clash API 凭据（留空则下次启动自动生成）',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _SettingRow(
+                    title: '允许局域网设备接入 (0.0.0.0)',
+                    subtitle: '开启后同一局域网下的手机或终端可共享当前设备代理端口',
+                    trailing: Switch.adaptive(
+                      value: _allowLan,
+                      mouseCursor: SystemMouseCursors.click,
+                      onChanged: (v) => setState(() => _allowLan = v),
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: _clashSecretCtrl,
-                focusNode: _focusOf(_clashSecretCtrl),
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Clash API 凭据（留空则下次启动自动生成）',
-                ),
-              ),
-              const SizedBox(height: 12),
-              _SettingRow(
-                title: '允许局域网设备接入 (0.0.0.0)',
-                subtitle: '开启后同一局域网下的手机或终端可共享当前设备代理端口',
-                trailing: Switch.adaptive(
-                  value: _allowLan,
-                  mouseCursor: SystemMouseCursors.click,
-                  onChanged: (v) => setState(() => _allowLan = v),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
 
-          // 2. TUN 模式
-          _SettingsSectionCard(
-            title: 'TUN 模式',
-            icon: Icons.vpn_lock_rounded,
-            children: [
-              _SettingRow(
-                title: '启用 TUN 虚拟网卡',
-                subtitle: '通过系统虚拟网卡接管全局流量；移动端为系统 VPN 隧道',
-                trailing: Switch.adaptive(
-                  value: _tunEnabled,
-                  mouseCursor: SystemMouseCursors.click,
-                  onChanged: (v) => setState(() => _tunEnabled = v),
-                ),
+              // 2. TUN 模式
+              _SettingsSectionCard(
+                title: 'TUN 模式',
+                icon: Icons.vpn_lock_rounded,
+                children: [
+                  _SettingRow(
+                    title: '启用 TUN 虚拟网卡',
+                    subtitle: '通过系统虚拟网卡接管全局流量；移动端为系统 VPN 隧道',
+                    trailing: Switch.adaptive(
+                      value: _tunEnabled,
+                      mouseCursor: SystemMouseCursors.click,
+                      onChanged: (v) => setState(() => _tunEnabled = v),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _responsiveFields(
+                    isMobile: isMobile,
+                    children: [
+                      DropdownButtonFormField<TunStack>(
+                        isExpanded: true,
+                        initialValue: _tunStack,
+                        decoration: const InputDecoration(
+                          labelText: 'TUN TCP/IP 协议栈',
+                        ),
+                        items: TunStack.values
+                            .map(
+                              (s) => DropdownMenuItem(
+                                value: s,
+                                child: Text(s.label),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _tunStack = v);
+                        },
+                      ),
+                      _portField(controller: _tunMtuCtrl, label: 'TUN MTU'),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingRow(
+                    title: '严格路由防泄漏 (strict_route)',
+                    subtitle: '防止开启 TUN 时系统多网卡环境产生 DNS 或 UDP 旁路泄漏',
+                    trailing: Switch.adaptive(
+                      value: _tunStrictRoute,
+                      mouseCursor: SystemMouseCursors.click,
+                      onChanged: (v) => setState(() => _tunStrictRoute = v),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
-              _responsiveFields(
-                isMobile: isMobile,
+
+              // 3. 内核与驱动
+              _SettingsSectionCard(
+                title: '内核与驱动',
+                icon: Icons.memory_rounded,
                 children: [
-                  DropdownButtonFormField<TunStack>(
-                    isExpanded: true,
-                    initialValue: _tunStack,
-                    decoration:
-                        const InputDecoration(labelText: 'TUN TCP/IP 协议栈'),
-                    items: TunStack.values
-                        .map(
-                          (s) => DropdownMenuItem(
-                            value: s,
-                            child: Text(s.label),
+                  if (!isMobile) ...[
+                    Text(
+                      '桌面端核心运行模式',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: mc.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '运行中切换需断开重连后生效',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.5,
+                        color: mc.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final pref in const [
+                          EngineDriverPreference.auto,
+                          EngineDriverPreference.embeddedFfi,
+                          EngineDriverPreference.externalProcess,
+                        ])
+                          ChoiceChip(
+                            label: Text(
+                              pref.label,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                            selected: _enginePref == pref,
+                            onSelected: (_) =>
+                                setState(() => _enginePref = pref),
                           ),
-                        )
-                        .toList(),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    _DetectionStatusRow(
+                      label: '内嵌动态库',
+                      detected: detectedFfi != null,
+                      detail:
+                          _displayPath(detectedFfi) ??
+                          '未找到 (可通过 ./scripts/build_core.sh 构建)',
+                    ),
+                    const SizedBox(height: 10),
+                    _DetectionStatusRow(
+                      label: '外部可执行文件',
+                      detected: detectedBin != null,
+                      detail:
+                          _displayPath(detectedBin) ??
+                          '未找到核心，请在下方「核心版本管理」下载，或在此指定路径',
+                    ),
+                    const SizedBox(height: 12),
+                    _responsiveFields(
+                      isMobile: isMobile,
+                      children: [
+                        TextField(
+                          controller: _customLibCtrl,
+                          focusNode: _focusOf(_customLibCtrl),
+                          decoration: const InputDecoration(
+                            labelText: '自定义 libboxcore 动态库路径 (可选，重启后生效)',
+                          ),
+                        ),
+                        TextField(
+                          controller: _externalBinCtrl,
+                          focusNode: _focusOf(_externalBinCtrl),
+                          decoration: const InputDecoration(
+                            labelText: '自定义外部 sing-box 可执行路径 (可选)',
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Divider(height: 1, color: mc.borderSubtle),
+                    const SizedBox(height: 12),
+                    // 原侧边栏「核心管理」并入此处：桌面端直接下载 / 替换核心。
+                    _SettingRow(
+                      title: '核心版本管理',
+                      subtitle:
+                          '下载或替换托管目录中的 sing-box 核心，支持 Release / Alpha 双通道',
+                      trailing: OutlinedButton.icon(
+                        onPressed: () => setState(
+                          () => _coreManagerExpanded = !_coreManagerExpanded,
+                        ),
+                        icon: Icon(
+                          _coreManagerExpanded
+                              ? Icons.expand_less_rounded
+                              : Icons.memory_rounded,
+                          size: 17,
+                        ),
+                        label: Text(_coreManagerExpanded ? '收起' : '管理内核版本'),
+                      ),
+                    ),
+                    if (_coreManagerExpanded) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: mc.surfaceRecessed,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: mc.border),
+                          ),
+                          child: SizedBox(
+                            height: 560,
+                            child: CoreDownloadScreen(
+                              controller: widget.controller,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ] else
+                    _MobileKernelInfoCard(controller: widget.controller),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // 4. 测速与常规
+              _SettingsSectionCard(
+                title: '测速与常规',
+                icon: Icons.tune_rounded,
+                children: [
+                  _responsiveFields(
+                    isMobile: isMobile,
+                    children: [
+                      TextField(
+                        controller: _testUrlCtrl,
+                        focusNode: _focusOf(_testUrlCtrl),
+                        decoration: const InputDecoration(
+                          labelText: '延迟测速基准 URL (HTTP 204)',
+                        ),
+                      ),
+                      _portField(
+                        controller: _latencyTimeoutCtrl,
+                        label: '延迟测速超时 (ms)',
+                        hint: '1000 - 30000',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _logLevel,
+                    decoration: const InputDecoration(labelText: '内核日志级别'),
+                    items: const [
+                      DropdownMenuItem(value: 'debug', child: Text('Debug')),
+                      DropdownMenuItem(value: 'info', child: Text('Info')),
+                      DropdownMenuItem(value: 'warn', child: Text('Warn')),
+                      DropdownMenuItem(value: 'error', child: Text('Error')),
+                    ],
                     onChanged: (v) {
-                      if (v != null) setState(() => _tunStack = v);
+                      if (v != null) setState(() => _logLevel = v);
                     },
                   ),
-                  _portField(
-                    controller: _tunMtuCtrl,
-                    label: 'TUN MTU',
+                  const SizedBox(height: 12),
+                  _SettingRow(
+                    title: '深色模式',
+                    subtitle: widget.controller.settings.darkMode
+                        ? '已使用深色外观'
+                        : '已使用浅色外观',
+                    trailing: Switch.adaptive(
+                      value: widget.controller.settings.darkMode,
+                      mouseCursor: SystemMouseCursors.click,
+                      onChanged: (_) => widget.controller.toggleDarkMode(),
+                    ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              _SettingRow(
-                title: '严格路由防泄漏 (strict_route)',
-                subtitle: '防止开启 TUN 时系统多网卡环境产生 DNS 或 UDP 旁路泄漏',
-                trailing: Switch.adaptive(
-                  value: _tunStrictRoute,
-                  mouseCursor: SystemMouseCursors.click,
-                  onChanged: (v) => setState(() => _tunStrictRoute = v),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // 3. 内核与驱动
-          _SettingsSectionCard(
-            title: '内核与驱动',
-            icon: Icons.memory_rounded,
-            children: [
-              if (!isMobile) ...[
-                Text(
-                  '桌面端核心运行模式',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: mc.inkPrimary,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '运行中切换需断开重连后生效',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.5,
-                    color: mc.inkSecondary,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final pref in const [
-                      EngineDriverPreference.auto,
-                      EngineDriverPreference.embeddedFfi,
-                      EngineDriverPreference.externalProcess,
-                    ])
-                      ChoiceChip(
-                        label: Text(
-                          pref.label,
-                          style: const TextStyle(fontSize: 13),
+                  if (isWindowsDesktop) ...[
+                    const SizedBox(height: 12),
+                    Divider(height: 1, color: mc.borderSubtle),
+                    const SizedBox(height: 12),
+                    _SettingRow(
+                      title: '开机自启动',
+                      subtitle: '写入当前用户注册表 Run 项，登录 Windows 后自动启动 Meridian',
+                      trailing: Switch.adaptive(
+                        value: _launchAtStartup,
+                        mouseCursor: SystemMouseCursors.click,
+                        onChanged: (v) => setState(() => _launchAtStartup = v),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _SettingRow(
+                      title: '关闭窗口时最小化到系统托盘',
+                      subtitle: '关闭主窗口不退出进程，代理与内核继续运行',
+                      trailing: Switch.adaptive(
+                        value: _minimizeToTrayOnClose,
+                        mouseCursor: SystemMouseCursors.click,
+                        onChanged: (v) =>
+                            setState(() => _minimizeToTrayOnClose = v),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _SettingRow(
+                      title: '退出程序时自动还原系统代理',
+                      subtitle: '退出前恢复接管前的系统代理设置，避免断网',
+                      trailing: Switch.adaptive(
+                        value: _restoreSystemProxyOnExit,
+                        mouseCursor: SystemMouseCursors.click,
+                        onChanged: (v) =>
+                            setState(() => _restoreSystemProxyOnExit = v),
+                      ),
+                    ),
+                  ],
+                  if (isMobile) ...[
+                    const SizedBox(height: 12),
+                    Divider(height: 1, color: mc.borderSubtle),
+                    const SizedBox(height: 12),
+                    _SettingRow(
+                      title: '忽略电池优化',
+                      subtitle: _batteryLoaded
+                          ? (_batteryIgnoring
+                                ? '当前已允许后台运行（已忽略电池优化）'
+                                : '当前未忽略电池优化，系统可能在后台终止 VPN 服务')
+                          : '正在读取系统电池优化状态…',
+                      trailing: OutlinedButton.icon(
+                        onPressed: _batteryIgnoring
+                            ? null
+                            : _requestBatteryExemption,
+                        icon: const Icon(
+                          Icons.battery_saver_outlined,
+                          size: 17,
                         ),
-                        selected: _enginePref == pref,
-                        onSelected: (_) => setState(() => _enginePref = pref),
+                        label: Text(_batteryIgnoring ? '已允许' : '前往设置'),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _DetectionStatusRow(
-                  label: '内嵌动态库',
-                  detected: detectedFfi != null,
-                  detail: _displayPath(detectedFfi) ??
-                      '未找到 (可通过 ./scripts/build_core.sh 构建)',
-                ),
-                const SizedBox(height: 10),
-                _DetectionStatusRow(
-                  label: '外部可执行文件',
-                  detected: detectedBin != null,
-                  detail: _displayPath(detectedBin) ??
-                      '未找到核心，请在下方「核心版本管理」下载，或在此指定路径',
-                ),
-                const SizedBox(height: 12),
-                _responsiveFields(
-                  isMobile: isMobile,
-                  children: [
-                    TextField(
-                      controller: _customLibCtrl,
-                      focusNode: _focusOf(_customLibCtrl),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _androidNetworkSwitchBehavior,
                       decoration: const InputDecoration(
-                        labelText: '自定义 libboxcore 动态库路径 (可选，重启后生效)',
+                        labelText: '网络切换（Wi-Fi / 移动数据）行为',
                       ),
-                    ),
-                    TextField(
-                      controller: _externalBinCtrl,
-                      focusNode: _focusOf(_externalBinCtrl),
-                      decoration: const InputDecoration(
-                        labelText: '自定义外部 sing-box 可执行路径 (可选)',
-                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'auto', child: Text('自动平滑切换')),
+                        DropdownMenuItem(
+                          value: 'reconnect',
+                          child: Text('自动重连隧道'),
+                        ),
+                        DropdownMenuItem(value: 'keep', child: Text('保持当前连接')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => _androidNetworkSwitchBehavior = v);
+                        }
+                      },
                     ),
                   ],
-                ),
-                const SizedBox(height: 14),
-                Divider(height: 1, color: mc.borderSubtle),
-                const SizedBox(height: 12),
-                // 原侧边栏「核心管理」并入此处：桌面端直接下载 / 替换核心。
-                _SettingRow(
-                  title: '核心版本管理',
-                  subtitle: '下载或替换托管目录中的 sing-box 核心，支持 Release / Alpha 双通道',
-                  trailing: OutlinedButton.icon(
-                    onPressed: () => setState(
-                      () => _coreManagerExpanded = !_coreManagerExpanded,
-                    ),
-                    icon: Icon(
-                      _coreManagerExpanded
-                          ? Icons.expand_less_rounded
-                          : Icons.memory_rounded,
-                      size: 17,
-                    ),
-                    label: Text(_coreManagerExpanded ? '收起' : '管理内核版本'),
-                  ),
-                ),
-                if (_coreManagerExpanded) ...[
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: mc.surfaceRecessed,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: mc.border),
-                      ),
-                      child: SizedBox(
-                        height: 560,
-                        child: CoreDownloadScreen(controller: widget.controller),
-                      ),
-                    ),
-                  ),
-                ],
-              ] else
-                _MobileKernelInfoCard(controller: widget.controller),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // 4. 测速与常规
-          _SettingsSectionCard(
-            title: '测速与常规',
-            icon: Icons.tune_rounded,
-            children: [
-              _responsiveFields(
-                isMobile: isMobile,
-                children: [
-                  TextField(
-                    controller: _testUrlCtrl,
-                    focusNode: _focusOf(_testUrlCtrl),
-                    decoration: const InputDecoration(
-                      labelText: '延迟测速基准 URL (HTTP 204)',
-                    ),
-                  ),
-                  _portField(
-                    controller: _latencyTimeoutCtrl,
-                    label: '延迟测速超时 (ms)',
-                    hint: '1000 - 30000',
-                  ),
                 ],
               ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: _logLevel,
-                decoration: const InputDecoration(labelText: '内核日志级别'),
-                items: const [
-                  DropdownMenuItem(value: 'debug', child: Text('Debug')),
-                  DropdownMenuItem(value: 'info', child: Text('Info')),
-                  DropdownMenuItem(value: 'warn', child: Text('Warn')),
-                  DropdownMenuItem(value: 'error', child: Text('Error')),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _logLevel = v);
-                },
-              ),
-              const SizedBox(height: 12),
-              _SettingRow(
-                title: '深海仪器盘暗色主题',
-                subtitle: widget.controller.settings.darkMode
-                    ? '当前：深海暗色高对比面板'
-                    : '当前：冷调阳极铝浅色面板',
-                trailing: Switch.adaptive(
-                  value: widget.controller.settings.darkMode,
-                  mouseCursor: SystemMouseCursors.click,
-                  onChanged: (_) => widget.controller.toggleDarkMode(),
-                ),
-              ),
-              if (isWindowsDesktop) ...[
-                const SizedBox(height: 12),
-                Divider(height: 1, color: mc.borderSubtle),
-                const SizedBox(height: 12),
-                _SettingRow(
-                  title: '开机自启动',
-                  subtitle: '写入当前用户注册表 Run 项，登录 Windows 后自动启动 Meridian',
-                  trailing: Switch.adaptive(
-                    value: _launchAtStartup,
-                    mouseCursor: SystemMouseCursors.click,
-                    onChanged: (v) => setState(() => _launchAtStartup = v),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                _SettingRow(
-                  title: '关闭窗口时最小化到系统托盘',
-                  subtitle: '关闭主窗口不退出进程，代理与内核继续运行',
-                  trailing: Switch.adaptive(
-                    value: _minimizeToTrayOnClose,
-                    mouseCursor: SystemMouseCursors.click,
-                    onChanged: (v) =>
-                        setState(() => _minimizeToTrayOnClose = v),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                _SettingRow(
-                  title: '退出程序时自动还原系统代理',
-                  subtitle: '退出前恢复接管前的系统代理设置，避免断网',
-                  trailing: Switch.adaptive(
-                    value: _restoreSystemProxyOnExit,
-                    mouseCursor: SystemMouseCursors.click,
-                    onChanged: (v) =>
-                        setState(() => _restoreSystemProxyOnExit = v),
-                  ),
-                ),
-              ],
-              if (isMobile) ...[
-                const SizedBox(height: 12),
-                Divider(height: 1, color: mc.borderSubtle),
-                const SizedBox(height: 12),
-                _SettingRow(
-                  title: '忽略电池优化',
-                  subtitle: _batteryLoaded
-                      ? (_batteryIgnoring
-                          ? '当前已允许后台运行（已忽略电池优化）'
-                          : '当前未忽略电池优化，系统可能在后台终止 VPN 服务')
-                      : '正在读取系统电池优化状态…',
-                  trailing: OutlinedButton.icon(
-                    onPressed: _batteryIgnoring ? null : _requestBatteryExemption,
-                    icon: const Icon(Icons.battery_saver_outlined, size: 17),
-                    label: Text(_batteryIgnoring ? '已允许' : '前往设置'),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: _androidNetworkSwitchBehavior,
-                  decoration:
-                      const InputDecoration(labelText: '网络切换（Wi-Fi / 移动数据）行为'),
-                  items: const [
-                    DropdownMenuItem(value: 'auto', child: Text('自动平滑切换')),
-                    DropdownMenuItem(value: 'reconnect', child: Text('自动重连隧道')),
-                    DropdownMenuItem(value: 'keep', child: Text('保持当前连接')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() => _androidNetworkSwitchBehavior = v);
-                    }
-                  },
-                ),
-              ],
-            ],
-          ),
             ],
           ),
         ),
@@ -737,8 +749,7 @@ class _MobileKernelInfoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final status = controller.engineStatus;
-    final version =
-        status.coreVersion.isEmpty ? '随应用打包' : status.coreVersion;
+    final version = status.coreVersion.isEmpty ? '随应用打包' : status.coreVersion;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -764,7 +775,10 @@ class _MobileKernelInfoCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          _KernelInfoLine(label: '驱动', value: controller.mobileEngine.driverLabel),
+          _KernelInfoLine(
+            label: '驱动',
+            value: controller.mobileEngine.driverLabel,
+          ),
           const SizedBox(height: 5),
           _KernelInfoLine(label: 'sing-box', value: version),
           const SizedBox(height: 5),
@@ -896,8 +910,8 @@ class _SettingsSectionCardState extends State<_SettingsSectionCard> {
   @override
   Widget build(BuildContext context) {
     return MeridianCard(
-      radius: 12,
-      padding: const EdgeInsets.all(16),
+      radius: 16,
+      padding: EdgeInsets.all(MeridianTheme.isCompact(context) ? 16 : 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -909,6 +923,7 @@ class _SettingsSectionCardState extends State<_SettingsSectionCard> {
               child: MeridianSectionHeader(
                 title: widget.title,
                 icon: widget.icon,
+                iconColor: context.mc.accent,
                 trailing: Icon(
                   _expanded
                       ? Icons.expand_less_rounded
@@ -920,7 +935,9 @@ class _SettingsSectionCardState extends State<_SettingsSectionCard> {
             ),
           ),
           if (_expanded) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
+            const Divider(),
+            const SizedBox(height: 16),
             ...widget.children,
           ],
         ],
@@ -954,7 +971,7 @@ class _SettingRow extends StatelessWidget {
               Text(
                 title,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: mc.inkPrimary,
                 ),

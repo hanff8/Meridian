@@ -75,7 +75,8 @@ class _RoutingScreenState extends State<RoutingScreen>
 
   AppSettings get _settings => widget.controller.settings;
 
-  bool get _hasRawProfile => widget.controller.activeProfile?.hasRawJson ?? false;
+  bool get _hasRawProfile =>
+      widget.controller.activeProfile?.hasRawJson ?? false;
 
   /// DNS 混合模式：未打开「覆盖原配置的 DNS」，且当前配置是导入的原生 JSON。
   ///
@@ -136,10 +137,7 @@ class _RoutingScreenState extends State<RoutingScreen>
   }
 
   Future<void> _editDnsRule(DnsRule rule) async {
-    final updated = await _showDnsRuleDialog(
-      title: '编辑 DNS 规则',
-      initial: rule,
-    );
+    final updated = await _showDnsRuleDialog(title: '编辑 DNS 规则', initial: rule);
     if (updated == null) return;
     final rules = [
       for (final r in _settings.dnsRules) r.id == rule.id ? updated : r,
@@ -156,8 +154,9 @@ class _RoutingScreenState extends State<RoutingScreen>
   }
 
   Future<void> _deleteDnsRule(DnsRule rule) async {
-    final rules =
-        _settings.dnsRules.where((r) => r.id != rule.id).toList(growable: false);
+    final rules = _settings.dnsRules
+        .where((r) => r.id != rule.id)
+        .toList(growable: false);
     await _persist(_settings.copyWith(dnsRules: rules));
   }
 
@@ -173,9 +172,9 @@ class _RoutingScreenState extends State<RoutingScreen>
     final rules = DnsRouteDefaults.dnsRules();
     await _persist(_settings.copyWith(dnsRules: rules));
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已恢复默认 DNS 规则')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已恢复默认 DNS 规则')));
     }
   }
 
@@ -211,10 +210,7 @@ class _RoutingScreenState extends State<RoutingScreen>
   }
 
   Future<void> _editRouteRule(RouteRule rule) async {
-    final updated = await _showRouteRuleDialog(
-      title: '编辑路由规则',
-      initial: rule,
-    );
+    final updated = await _showRouteRuleDialog(title: '编辑路由规则', initial: rule);
     if (updated == null) return;
     final rules = [
       for (final r in _settings.routeRules) r.id == rule.id ? updated : r,
@@ -249,34 +245,39 @@ class _RoutingScreenState extends State<RoutingScreen>
     final rules = DnsRouteDefaults.routeRules();
     await _persist(_settings.copyWith(routeRules: rules));
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已恢复默认路由规则')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已恢复默认路由规则')));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final hPad = MeridianTheme.isCompact(context) ? 14.0 : 20.0;
+    final hPad = MeridianTheme.pagePadding(context).left;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(hPad, hPad, hPad, 0),
           child: const MeridianPageHeader(
-            title: 'DNS 与路由',
+            title: '路由与 DNS',
             subtitle: '客户端全局覆写（Override）· DNS 与路由可分别独立覆盖',
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 16),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: hPad),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: _SegmentedTabBar(
-              controller: _tabController,
-              labels: _tabLabels,
-            ),
+          child: TabBar(
+            controller: _tabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            indicatorSize: TabBarIndicatorSize.label,
+            labelStyle: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            unselectedLabelStyle: Theme.of(context).textTheme.titleSmall,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+            tabs: [for (final label in _tabLabels) Tab(text: label)],
           ),
         ),
         Expanded(
@@ -367,8 +368,7 @@ class _RoutingScreenState extends State<RoutingScreen>
         onEdit: () => _editDnsRule(rules[i]),
         onDelete: () => _deleteDnsRule(rules[i]),
         onMoveUp: i == 0 ? null : () => _moveDnsRule(i, i - 1),
-        onMoveDown:
-            i == rules.length - 1 ? null : () => _moveDnsRule(i, i + 1),
+        onMoveDown: i == rules.length - 1 ? null : () => _moveDnsRule(i, i + 1),
         accentColor: mc.accent,
       ),
       onReorder: (oldIndex, newIndex) {
@@ -495,9 +495,7 @@ class _RoutingScreenState extends State<RoutingScreen>
             child: Icon(
               Icons.drag_indicator_rounded,
               size: 18,
-              color: locked
-                  ? mc.inkMuted.withValues(alpha: 0.4)
-                  : mc.inkMuted,
+              color: locked ? mc.inkMuted.withValues(alpha: 0.4) : mc.inkMuted,
             ),
           ),
         ),
@@ -683,93 +681,6 @@ class _RoutingScreenState extends State<RoutingScreen>
 // 共用小组件
 // -----------------------------------------------------------------------------
 
-/// 紧凑分段控件：与首页工具栏保持一致的圆角与密度，仅做视觉分页。
-class _SegmentedTabBar extends StatefulWidget {
-  const _SegmentedTabBar({required this.controller, required this.labels});
-
-  final TabController controller;
-  final List<String> labels;
-
-  @override
-  State<_SegmentedTabBar> createState() => _SegmentedTabBarState();
-}
-
-class _SegmentedTabBarState extends State<_SegmentedTabBar> {
-  int? _hovered;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: mc.border),
-      ),
-      child: AnimatedBuilder(
-        animation: widget.controller,
-        builder: (context, _) {
-          final active = widget.controller.index;
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < widget.labels.length; i++) ...[
-                if (i > 0) const SizedBox(width: 3),
-                _tab(mc, i, i == active),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _tab(MeridianColors mc, int index, bool selected) {
-    final hovered = _hovered == index;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = index),
-        onExit: (_) {
-          if (_hovered == index) setState(() => _hovered = null);
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => widget.controller.animateTo(index),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            height: 26,
-            padding: const EdgeInsets.symmetric(horizontal: 13),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: selected
-                  ? mc.surface
-                  : hovered
-                      ? mc.surfaceHover
-                      : Colors.transparent,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: selected ? mc.border : Colors.transparent,
-              ),
-            ),
-            child: Text(
-              widget.labels[index],
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                color: selected || hovered ? mc.inkPrimary : mc.inkSecondary,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _RulesToolbar extends StatelessWidget {
   const _RulesToolbar({
     required this.count,
@@ -832,9 +743,7 @@ class _RulesToolbar extends StatelessWidget {
 
 /// 混合只读提示的作用域：DNS 与路由分别指向各自的覆盖开关。
 enum _HybridScope {
-  dns(
-    '当前以配置文件为准，打开「覆盖原配置的 DNS」后才能编辑',
-  ),
+  dns('当前以配置文件为准，打开「覆盖原配置的 DNS」后才能编辑'),
   route(
     '当前以配置文件为准，打开「覆盖原配置的路由」后才能编辑原有规则；'
     '仍可直接点击「新增路由规则」（将置顶优先于原配置规则）',
@@ -868,7 +777,11 @@ class _HybridModeNotice extends StatelessWidget {
           Expanded(
             child: Text(
               scope.message,
-              style: TextStyle(fontSize: 11.5, height: 1.5, color: mc.inkSecondary),
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.5,
+                color: mc.inkSecondary,
+              ),
             ),
           ),
         ],
@@ -904,7 +817,11 @@ class _UnsupportedRulesNotice extends StatelessWidget {
           Expanded(
             child: Text(
               '有 $count 条配置文件自带的规则无法在界面中编辑，运行时仍按原配置生效',
-              style: TextStyle(fontSize: 11.5, height: 1.5, color: mc.inkSecondary),
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.5,
+                color: mc.inkSecondary,
+              ),
             ),
           ),
         ],
@@ -923,10 +840,7 @@ class _EmptyHint extends StatelessWidget {
     return MeridianCard(
       radius: 12,
       padding: const EdgeInsets.all(16),
-      child: MeridianEmptyState(
-        icon: Icons.alt_route_rounded,
-        title: text,
-      ),
+      child: MeridianEmptyState(icon: Icons.alt_route_rounded, title: text),
     );
   }
 }
@@ -983,9 +897,7 @@ class _RuleCard extends StatelessWidget {
             : mc.surfaceRecessed,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: active
-              ? accentColor.withValues(alpha: 0.26)
-              : mc.borderSubtle,
+          color: active ? accentColor.withValues(alpha: 0.26) : mc.borderSubtle,
         ),
       ),
       alignment: Alignment.center,
@@ -1025,9 +937,7 @@ class _RuleCard extends StatelessWidget {
       return MeridianPill(
         text: target,
         fg: tint,
-        bg: active
-            ? accentColor.withValues(alpha: 0.12)
-            : mc.surfaceRecessed,
+        bg: active ? accentColor.withValues(alpha: 0.12) : mc.surfaceRecessed,
         borderColor: active
             ? accentColor.withValues(alpha: 0.3)
             : mc.borderSubtle,

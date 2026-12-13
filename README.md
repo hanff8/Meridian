@@ -41,7 +41,8 @@ Meridian 是一个基于 **Flutter 3.38 + Go 1.27** 的 sing-box v1.14.6 图形�
 ```
 core/                 Go 桥接层（bridge/manager.go、cmd/ffi、mobile）
 lib/core/             Dart 领域层（models、parser、config、clash_api、engine、system_proxy、storage）
-lib/state/            AppController 全局状态编排
+lib/core/config/      运行配置合成、策略组解析与编辑、DNS 和路由策略
+lib/state/            AppController 编排配置与内核生命周期，独立管理遥测、日志和节点延迟
 lib/ui/              主题、Shell、Dashboard、节点、订阅、连接、日志、设置页面
 macos/ windows/ linux/ android/ ios/   Flutter 原生工程
 scripts/build_core.sh 各平台内核构建脚本
@@ -190,11 +191,29 @@ push 到 `main` 与每个 PR 都会跑：
 > `Boxcore.xcframework` 不入库（需先跑 `scripts/build_core.sh ios`）。
 > 本地可执行 `flutter build ios --release --no-codesign` 验证编译。
 
-## 订阅模板与 OpenWrt 一键部署（sing-box-subscribe / Sub-Store）
+## 配置生成器与版本迁移
 
-Meridian 已整合 sing-box-subscribe 的「配置模板 → config.json」能力与 Sub-Store 的多订阅分组思路：
+在「模板与部署 → 配置生成器」选择一个方案，设置节点与分组、入站与 DNS、自动测速。窄屏可以在「方案参数」和「配置预览」之间切换。
 
-- **模板生成**：在「模板与部署」页选择内置或导入自定义模板，按 `{all}` / `{订阅标签}` 占位符展开当前配置节点；支持 `filter.include / exlude / for` 节点过滤、`auto_set_outbounds_dns` 自动 DNS 规则适配与 clash_api 参数注入。内置模板已按 sing-box v1.14 校正；导入旧版模板时会归一化 `dns.servers[].address → server` 等字段并在警告区提示。
+在方案顶部选择「默认出站」。规则模式下，DNS 和路由共用下列域名优先级。遇到重叠时，以第一条终止匹配的规则为准。
+
+| 默认出站 | 自动域名规则从先到后 | 未匹配时的路由与 DNS |
+| --- | --- | --- |
+| 默认代理 | 国内直连 → 自定义代理组 → 应用组 → 境外规则集 | `connect` 或 `proxy`，远程 DNS |
+| 默认直连 | 自定义代理组 → 应用组 → 境外规则集 → 国内直连 | `direct`，直连 DNS |
+| 独立兜底选择器 | 与默认代理相同 | 分组方案的 `final` 初始选择 `connect`，远程 DNS |
+
+例如 `video.example.cn` 同时命中国内列表和自定义代理组，默认代理时直连，默认直连时走自定义代理组。只对启用且可用的规则分组。国内 IP 规则在域名规则之后处理，无可用节点时退回直连。开启 FakeIP 时，它只接管代理方向且已启用地址族的地址查询。运行时手动切换选择器不会重写 DNS 规则。
+
+路由先执行嗅探和 DNS 劫持，再检查私网 IP、Clash 模式、局域网域名及广告。DNS 先精确匹配节点服务器域名并用直连 DNS 解析，再检查 Clash 模式、局域网和广告。局域网域名在规则模式下使用本地 DNS 和直连。开启「合并自定义规则」后，设置中手排的 DNS 和路由规则各自保序，优先于上表中的自动域名规则。高级 JSON 覆盖最后应用。
+
+- **高级覆盖** 可调整日志、缓存等常用字段。切到「高级 JSON」可写任意配置片段，预览后再应用。例如 `{"log":{"level":"warn"},"ntp":{"enabled":false}}` 只覆盖两处设置。对象按键递归合并，数组整体替换并保留顺序，`null` 删除对应键。提供 `route.rules` 会替换整组规则，提供 `outbounds` 会替换订阅生成的全部出站。点击「保存方案」后，重新打开仍会应用覆盖。含密码或密钥的覆盖也会保存在本地方案文件中。
+- **载入 JSON** 可粘贴完整原文，或选择已有的原生 JSON 配置。载入、手写或编辑路由后进入手动草稿模式，方案自动更新暂停。「编辑字段」仅修改草稿，「重新生成」需要确认。内置方案的「重置设置」恢复出厂参数和覆盖，自建方案恢复上次保存的版本。手动草稿独立保留。
+- **检查与迁移** 可查看原始 JSON、迁移候选和本机应用后的结果。自动转换面向 sing-box 1.14.x 稳定版，覆盖可判定的旧 TUN 地址、DNS 地址、缓存字段及部分 block、dns 出站。请先核对 DNS 出站路径、缓存范围和路由顺序。版本未知、字段冲突、引用错误或内核校验失败时不会应用迁移。其他版本请参考 [sing-box 迁移指南](https://sing-box.sagernet.org/migration/) 手动处理。
+- **回退原文** 在当前会话中保留最近一次替换前的草稿。迁移不会覆盖订阅、切换活动配置或启动隧道。需要长期保留时，请先保存副本。应用到本机时端口、TUN、控制接口等仍受本机设置管理。结构校验通过不能保证资源、网络和权限满足实际启动要求。iOS 主应用目前仅能检查 JSON 和引用，暂不支持自动应用迁移。
+
+## OpenWrt 部署与 Sub-Store
+
 - **一键部署**：通过 SSH 把生成的 `singbox.json` 推送到局域网 OpenWrt（默认 `root@192.168.31.1:/etc/sing-box/config.json`），支持连接测试、备份旧配置、远端 JSON 校验、启动 / 停止 / 重启 / 状态查询。密码仅保存在本机 `deploy_settings.json`，不写入日志。
 - **平台适配**：macOS / Linux 优先使用 `sshpass`；Windows 使用 OpenSSH 的 `SSH_ASKPASS` 临时脚本（密码只经环境变量传递，不落盘）；两者缺失时回退到密钥认证并给出明确提示。
 
