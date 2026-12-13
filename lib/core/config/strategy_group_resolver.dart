@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../models/kernel_config.dart';
 import '../models/profile_entry.dart';
 import '../models/proxy_node.dart';
 import '../models/strategy_group_config.dart';
@@ -13,6 +14,93 @@ class StrategyGroupResolver {
   void invalidate() {
     _cached = null;
     _cacheKey = '';
+  }
+
+  /// 基于新版 [KernelConfig] 与编译产物解析离线策略组。
+  List<ProxyGroup> resolveForKernelConfig({
+    required List<ProxyGroup> runtimeGroups,
+    required KernelConfig? config,
+    required List<ProxyNode> activeNodes,
+    required String Function(KernelConfig) compile,
+  }) {
+    if (runtimeGroups.isNotEmpty) {
+      final userGroups = runtimeGroups
+          .where((g) => g.name != 'GLOBAL')
+          .toList();
+      return userGroups.isEmpty ? runtimeGroups : userGroups;
+    }
+    if (config == null) return const [];
+
+    final key = _keyForKernelConfig(config, activeNodes);
+    final cached = _cached;
+    if (cached != null && _cacheKey == key) return cached;
+
+    List<ProxyGroup> parsed = const [];
+    try {
+      final decoded = jsonDecode(compile(config));
+      if (decoded is Map<String, dynamic>) {
+        final primarySelected =
+            config.selectedOutboundForGroup('connect') ??
+            config.selectedOutboundForGroup('proxy') ??
+            '';
+        parsed = strategyGroupsFromConfig(
+          decoded,
+          selectedTag: primarySelected,
+          selectedByGroup: config.selectedOutboundsByGroup,
+        );
+      }
+    } catch (_) {
+      parsed = const [];
+    }
+
+    _cacheKey = key;
+    final resolved = parsed.isEmpty
+        ? _fallbackForNodes(config, activeNodes)
+        : parsed;
+    _cached = resolved;
+    return resolved;
+  }
+
+  String _keyForKernelConfig(
+    KernelConfig config,
+    List<ProxyNode> activeNodes,
+  ) {
+    final selectedByGroup = config.selectedOutboundsByGroup.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return 'kc|${config.id}|${config.mode.id}'
+        '|${config.updatedAt.millisecondsSinceEpoch}'
+        '|${jsonEncode([for (final e in selectedByGroup) [e.key, e.value]])}'
+        '|${jsonEncode(config.managed.strategyGroups.toJson())}'
+        '|${activeNodes.map((n) => n.tag).join(',')}';
+  }
+
+  List<ProxyGroup> _fallbackForNodes(
+    KernelConfig config,
+    List<ProxyNode> activeNodes,
+  ) {
+    final tags = activeNodes.map((n) => n.tag).toList();
+    final selectorMembers = <String>[
+      if (tags.isNotEmpty) 'auto',
+      ...tags,
+      'direct',
+    ];
+    final saved =
+        config.selectedOutboundForGroup('proxy') ??
+        config.selectedOutboundForGroup('connect');
+    final currentSelected =
+        (saved != null && selectorMembers.contains(saved))
+        ? saved
+        : (tags.isNotEmpty ? tags.first : 'direct');
+    return <ProxyGroup>[
+      ProxyGroup(
+        name: 'proxy',
+        type: 'Selector',
+        now: currentSelected,
+        all: selectorMembers,
+      ),
+      if (tags.isNotEmpty)
+        ProxyGroup(name: 'auto', type: 'URLTest', now: tags.first, all: tags),
+    ];
   }
 
   List<ProxyGroup> resolve({

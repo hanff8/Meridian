@@ -6,11 +6,12 @@ import 'package:flutter/foundation.dart';
 
 import '../core/clash_api/clash_api_client.dart';
 import '../core/clash_api/clash_api_secret.dart';
+import '../core/compiler/singbox_compile_input.dart';
+import '../core/compiler/singbox_compile_result.dart';
+import '../core/compiler/singbox_compiler.dart';
+import '../core/compiler/singbox_target_version.dart';
 import '../core/config/config_compatibility.dart';
 import '../core/config/config_document.dart';
-import '../core/config/config_importer.dart';
-import '../core/config/config_policy.dart';
-import '../core/config/config_synthesizer.dart';
 import '../core/config/dns_route_builder.dart';
 import '../core/config/dynamic_rule_parser.dart';
 import '../core/config/outbound_graph.dart';
@@ -25,12 +26,17 @@ import '../core/engine/sing_box_engine.dart';
 import '../core/engine/core_download_service.dart';
 import '../core/engine/core_watchdog.dart';
 import '../core/engine/subprocess_engine.dart';
+import '../core/models/app_preferences.dart';
 import '../core/models/app_settings.dart';
+import '../core/models/app_settings_bundle.dart';
+import '../core/models/device_runtime_settings.dart';
 import '../core/models/dns_connection_record.dart';
 import '../core/models/dns_route_options.dart';
+import '../core/models/kernel_config.dart';
 import '../core/models/profile_entry.dart';
 import '../core/models/proxy_node.dart';
 import '../core/models/strategy_group_config.dart';
+import '../core/models/subscription.dart';
 import '../core/models/dns_query_result.dart';
 import '../core/models/telemetry_snapshot.dart';
 import '../core/util/log_level.dart';
@@ -150,8 +156,133 @@ class AppController extends ChangeNotifier {
   bool _initialized = false;
   bool get initialized => _initialized;
 
+  AppPreferences _preferences = const AppPreferences();
+  AppPreferences get preferences => _preferences;
+
+  DeviceRuntimeSettings _runtimeSettings = const DeviceRuntimeSettings();
+  DeviceRuntimeSettings get runtimeSettings => _runtimeSettings;
+
   AppSettings _settings = const AppSettings();
   AppSettings get settings => _settings;
+
+  void _syncProjectedSettings() {
+    final active = activeKernelConfig;
+    final managed = active?.managed ?? const ManagedKernelSpec();
+    final isManaged = active == null || active.isManaged;
+    final dns = managed.dns;
+    final route = managed.route;
+    _settings = AppSettings(
+      mixedPort: _runtimeSettings.mixedPort,
+      clashApiPort: _runtimeSettings.clashApiPort,
+      clashApiSecret: _runtimeSettings.clashApiSecret,
+      routingMode: _runtimeSettings.routingMode,
+      systemProxyEnabled: _preferences.systemProxyEnabled,
+      tunEnabled: _runtimeSettings.tunEnabled,
+      tunStack: _runtimeSettings.tunStack,
+      tunMtu: _runtimeSettings.tunMtu,
+      tunStrictRoute: _runtimeSettings.tunStrictRoute,
+      bypassLanAndChina: isManaged ? route.bypassLanAndChina : true,
+      allowLan: _runtimeSettings.allowLan,
+      remoteDns: isManaged ? dns.remoteUpstream : 'https://1.1.1.1/dns-query',
+      directDns: isManaged ? dns.directUpstream : '223.5.5.5',
+      latencyTestUrl: _preferences.latencyTestUrl,
+      latencyTimeoutMs: _preferences.latencyTimeoutMs,
+      enginePreference: _preferences.enginePreference,
+      externalBinaryPath: _preferences.externalBinaryPath,
+      customLibraryPath: _preferences.customLibraryPath,
+      logLevel: _runtimeSettings.logLevel,
+      darkMode: _preferences.darkMode,
+      dnsEnabled: isManaged ? dns.enabled : true,
+      dnsFinal: isManaged && dns.finalServer.isNotEmpty
+          ? dns.finalServer
+          : 'dns-remote',
+      dnsIndependentCache: isManaged ? dns.independentCache : true,
+      dnsRules: isManaged ? dns.rules : const <DnsRule>[],
+      routeFinal: isManaged && route.finalOutbound.isNotEmpty
+          ? route.finalOutbound
+          : 'proxy',
+      routeAutoDetectInterface: isManaged ? route.autoDetectInterface : true,
+      routeFindProcess: isManaged ? route.findProcess : false,
+      routeOverrideAndroidVpn: isManaged ? route.overrideAndroidVpn : false,
+      routeDefaultInterface: isManaged ? route.defaultInterface : '',
+      routeDefaultMark: isManaged ? route.defaultMark : 0,
+      routeDefaultDomainResolver: isManaged ? route.defaultDomainResolver : '',
+      routeDefaultNetworkStrategy: isManaged
+          ? route.defaultNetworkStrategy
+          : '',
+      routeDefaultNetworkType: isManaged
+          ? route.defaultNetworkType
+          : const <String>[],
+      routeDefaultFallbackNetworkType: isManaged
+          ? route.defaultFallbackNetworkType
+          : const <String>[],
+      routeDefaultFallbackDelay: isManaged ? route.defaultFallbackDelay : '',
+      customDnsServers: isManaged
+          ? dns.customServers
+          : const <CustomDnsServer>[],
+      routeRuleSets: isManaged ? route.ruleSets : const <RouteRuleSetEntry>[],
+      ruleSetHubTemplate: _preferences.ruleSetHubTemplate,
+      ruleSetSources: _preferences.ruleSetSources,
+      ruleSetDownloadViaProxy: _preferences.ruleSetDownloadViaProxy,
+      routeRules: isManaged ? route.rules : const <RouteRule>[],
+      customStrategyGroups: isManaged
+          ? [
+              for (final g in managed.strategyGroups.customGroups)
+                CustomStrategyGroup(
+                  id: g.id,
+                  tag: g.tag,
+                  type: g.type,
+                  members: g.members,
+                  filterKeywords: g.includeKeywords,
+                  defaultMember: g.defaultMember,
+                  interruptExistConnections: g.interruptExistConnections,
+                  url: g.url,
+                  interval: g.interval,
+                  tolerance: g.tolerance,
+                  enabled: g.enabled,
+                ),
+            ]
+          : const <CustomStrategyGroup>[],
+      substoreEnabled: _preferences.substoreEnabled,
+      substorePort: _preferences.substorePort,
+      substoreAutoStart: _preferences.substoreAutoStart,
+      substoreDataDir: _preferences.substoreDataDir,
+      substoreNodeBinary: _preferences.substoreNodeBinary,
+      substoreRemoteUrl: _preferences.substoreRemoteUrl,
+      substoreRemoteUseOfficialUi: _preferences.substoreRemoteUseOfficialUi,
+      coreRepo: _preferences.coreRepo,
+      launchAtStartup: _preferences.launchAtStartup,
+      minimizeToTrayOnClose: _preferences.minimizeToTrayOnClose,
+      restoreSystemProxyOnExit: _preferences.restoreSystemProxyOnExit,
+      coreDownloadViaProxy: _preferences.coreDownloadViaProxy,
+      coreDownloadMirrorPrefix: _preferences.coreDownloadMirrorPrefix,
+      perAppProxyMode: _runtimeSettings.perAppProxyMode,
+      perAppProxyPackages: _runtimeSettings.perAppProxyPackages,
+      androidNetworkSwitchBehavior:
+          _runtimeSettings.androidNetworkSwitchBehavior,
+    );
+  }
+
+  Future<void> _persistAppSettingsBundle() async {
+    _syncProjectedSettings();
+    await _storage.saveAppSettingsBundle(
+      AppSettingsBundle(preferences: _preferences, runtime: _runtimeSettings),
+    );
+  }
+
+  Future<void> _persistSubscriptions() async {
+    _groupResolver.invalidate();
+    await _storage.saveSubscriptions(_subscriptions);
+  }
+
+  Future<void> _persistKernelConfigs() async {
+    _groupResolver.invalidate();
+    _syncProjectedSettings();
+    await _storage.saveKernelConfigs(
+      _kernelConfigs,
+      activeConfigId: _activeKernelConfigId,
+    );
+  }
 
   /// 仅承载主题明暗的 [ValueListenable]。
   ///
@@ -252,27 +383,75 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  List<ProfileEntry> _profiles = const [];
-  List<ProfileEntry> get profiles => List.unmodifiable(_profiles);
+  List<Subscription> _subscriptions = const <Subscription>[];
+  List<Subscription> get subscriptions => List.unmodifiable(_subscriptions);
 
-  String _activeProfileId = '';
-  String get activeProfileId => _activeProfileId;
+  List<Subscription> get enabledSubscriptions =>
+      List.unmodifiable(_subscriptions.where((s) => s.enabled));
 
-  /// 当前配置文件里无法在界面中编辑的 DNS / 路由规则。
-  ///
-  /// 只放在内存里（不持久化）：它们是「当前生效配置」的派生物，切换配置
-  /// 后立即重算。非空时「路由与 DNS」页会提示用户这些规则运行时仍然生效。
-  List<Map<String, dynamic>> _unsupportedDnsRules = const [];
-  List<Map<String, dynamic>> get unsupportedDnsRules =>
-      List.unmodifiable(_unsupportedDnsRules);
+  List<KernelConfig> _kernelConfigs = const <KernelConfig>[];
+  List<KernelConfig> get kernelConfigs => List.unmodifiable(_kernelConfigs);
 
-  List<Map<String, dynamic>> _unsupportedRouteRules = const [];
-  List<Map<String, dynamic>> get unsupportedRouteRules =>
-      List.unmodifiable(_unsupportedRouteRules);
+  String _activeKernelConfigId = '';
+  String get activeKernelConfigId => _activeKernelConfigId;
 
-  /// 最近一次配置导入的说明（没有 dns 块、服务器角色无法识别等）。
-  List<String> _configImportNotes = const [];
-  List<String> get configImportNotes => List.unmodifiable(_configImportNotes);
+  KernelConfig? get activeKernelConfig {
+    if (_kernelConfigs.isEmpty) return null;
+    for (final config in _kernelConfigs) {
+      if (config.id == _activeKernelConfigId) return config;
+    }
+    return _kernelConfigs.first;
+  }
+
+  /// 兼容视图（阶段 3 UI 重组前供旧组件读取）：投影订阅源与原生直通配置。
+  List<ProfileEntry> get profiles => List.unmodifiable(<ProfileEntry>[
+    for (final sub in _subscriptions)
+      ProfileEntry(
+        id: sub.id,
+        name: sub.name,
+        kind: switch (sub.kind) {
+          SubscriptionKind.remoteUrl => ProfileKind.subscription,
+          SubscriptionKind.builtIn => ProfileKind.builtIn,
+          SubscriptionKind.localNodes => ProfileKind.localConfig,
+        },
+        updatedAt: sub.updatedAt,
+        subscriptionUrl: sub.subscriptionUrl,
+        nodes: sub.nodes,
+        quota: sub.quota,
+        autoUpdateHours: sub.autoUpdateHours,
+        autoUpdateEnabled: sub.autoUpdateEnabled,
+        updateOnStartup: sub.updateOnStartup,
+      ),
+    for (final config in _kernelConfigs)
+      if (config.isRawPassthrough)
+        ProfileEntry(
+          id: config.id,
+          name: config.name,
+          kind: config.raw.hasSourceUrl
+              ? ProfileKind.subscription
+              : ProfileKind.localConfig,
+          updatedAt: config.updatedAt,
+          subscriptionUrl: config.raw.sourceUrl,
+          nodes: ShareUriParser.parseNodesOnly(config.raw.rawJson),
+          rawSingBoxJson: config.raw.rawJson,
+          selectedOutboundsByGroup: config.selectedOutboundsByGroup,
+          selectedOutboundTag:
+              config.selectedOutboundForGroup('proxy') ??
+              config.selectedOutboundForGroup('connect') ??
+              '',
+        ),
+  ]);
+
+  String get activeProfileId {
+    final active = activeKernelConfig;
+    if (active != null && active.isRawPassthrough) return active.id;
+    return _subscriptions.isNotEmpty ? _subscriptions.first.id : '';
+  }
+
+  /// 兼容旧接口：新架构已彻底移除反向同步，不再有不可编辑规则提示。
+  List<Map<String, dynamic>> get unsupportedDnsRules => const [];
+  List<Map<String, dynamic>> get unsupportedRouteRules => const [];
+  List<String> get configImportNotes => const [];
 
   /// 规则集缓存状态与本地路径。由 [refreshRuleSetStatuses] 刷新。
   List<RuleSetCacheStatus> _ruleSetStatuses = const [];
@@ -290,99 +469,45 @@ class AppController extends ChangeNotifier {
   bool _ruleSetRefreshRequested = false;
 
   /// `tag -> 本地有效规则集文件绝对路径`。
-  ///
-  /// 合成运行配置时传给 [ConfigSynthesizer.synthesize]，把已缓存的 remote
-  /// 条目改写为 `type: local`，内核启动 / 热重载零网络 I/O。
   Map<String, String> _localRuleSetPaths = const {};
 
   /// 最近一次成功启动 / 热重载的运行配置，用于热重载失败时回滚保活。
   String? _lastGoodConfigJson;
 
+  /// 兼容视图：当前激活内核配置投影为 ProfileEntry。
   ProfileEntry? get activeProfile {
-    if (_profiles.isEmpty) return null;
-    for (final p in _profiles) {
-      if (p.id == _activeProfileId) return p;
+    final active = activeKernelConfig;
+    if (active == null) return null;
+    if (active.isRawPassthrough) {
+      return ProfileEntry(
+        id: active.id,
+        name: active.name,
+        kind: active.raw.hasSourceUrl
+            ? ProfileKind.subscription
+            : ProfileKind.localConfig,
+        updatedAt: active.updatedAt,
+        subscriptionUrl: active.raw.sourceUrl,
+        nodes: activeNodes,
+        rawSingBoxJson: active.raw.rawJson,
+        selectedOutboundsByGroup: active.selectedOutboundsByGroup,
+        selectedOutboundTag:
+            active.selectedOutboundForGroup('proxy') ??
+            active.selectedOutboundForGroup('connect') ??
+            '',
+      );
     }
-    return _profiles.first;
-  }
-
-  /// 把「真实 tag」恢复成精简合成的约定名，返回设置是否发生变化。
-  ///
-  /// 规则与最终出口的引用也一并改回逻辑名，见
-  /// [resetDnsRouteTagsToGenerated]；当前订阅里真实存在的节点 tag 与 `auto`
-  /// 组一并传入，避免重启时把用户指向节点或 `auto` 的分流规则误复位成 `proxy`。
-  bool _resetDnsRouteTagsToGenerated(ProfileEntry profile) {
-    final validOutboundTags = <String>{
-      if (profile.nodes.isNotEmpty) 'auto',
-      for (final node in profile.nodes)
-        if (node.tag.trim().isNotEmpty) node.tag.trim(),
-    };
-    final reset = resetDnsRouteTagsToGenerated(
-      _settings,
-      validOutboundTags: validOutboundTags,
+    return ProfileEntry(
+      id: active.id,
+      name: active.name,
+      kind: ProfileKind.localConfig,
+      updatedAt: active.updatedAt,
+      nodes: activeNodes,
+      selectedOutboundsByGroup: active.selectedOutboundsByGroup,
+      selectedOutboundTag:
+          active.selectedOutboundForGroup('connect') ??
+          active.selectedOutboundForGroup('proxy') ??
+          '',
     );
-    if (identical(reset, _settings)) return false;
-    _settings = reset;
-    return true;
-  }
-
-  /// 应用当前配置后，把配置文件里的 DNS / 路由反向写回设置。
-  ///
-  /// 「覆盖原配置」关闭（默认）时配置文件是运行时的唯一真源，界面必须
-  /// 展示它的真实内容而不是另一份设置。只有带 rawSingBoxJson 的配置需要
-  /// 反向导入：精简合成的订阅本来就由设置生成，反向覆盖只会把用户设置改乱。
-  ///
-  /// [preserveUserOverrides] 为 true 时用于启动恢复与订阅刷新：保留已持久化
-  /// 的覆盖开关、用户在覆盖模式下自定义的 DNS/路由设置，以及混合模式下的
-  /// 动态分流规则（`dyn-*`），防止重启或刷新后已配置的分流规则丢失。
-  ///
-  /// 必须在 [reloadTunnelIfRunning] 之前调用，否则热重载用的还是旧设置。
-  Future<void> _syncDnsRouteFromActiveProfile({
-    bool preserveUserOverrides = false,
-  }) async {
-    final profile = activeProfile;
-    if (profile == null) {
-      // 没有活动配置时仍要扫描用户自定义规则集，规则集页不能空白。
-      await refreshRuleSetStatuses();
-      return;
-    }
-
-    if (!profile.hasRawJson) {
-      // 切回由设置生成的配置：真实 tag 恢复默认，其余 DNS / 路由设置保留
-      // 用户值（精简合成正是按这些值生成配置的）。
-      _unsupportedDnsRules = const [];
-      _unsupportedRouteRules = const [];
-      _configImportNotes = const [];
-      if (_resetDnsRouteTagsToGenerated(profile)) {
-        await _storage.saveSettings(_settings);
-      }
-      await refreshRuleSetStatuses();
-      return;
-    }
-
-    Map<String, dynamic>? config;
-    try {
-      config = ConfigDocument.parse(profile.rawSingBoxJson!).root;
-    } catch (_) {
-      config = null;
-    }
-    if (config == null) {
-      _unsupportedDnsRules = const [];
-      _unsupportedRouteRules = const [];
-      _configImportNotes = const ['配置文件不是合法的 JSON 对象，未同步 DNS 与路由设置'];
-      await refreshRuleSetStatuses();
-      return;
-    }
-
-    final result = preserveUserOverrides
-        ? syncDnsRouteFromConfigPreservingUserChanges(config, _settings)
-        : importDnsRouteFromConfig(config, _settings);
-    _settings = result.settings;
-    _unsupportedDnsRules = result.unsupportedDnsRules;
-    _unsupportedRouteRules = result.unsupportedRouteRules;
-    _configImportNotes = result.notes;
-    await _storage.saveSettings(_settings);
-    await refreshRuleSetStatuses();
   }
 
   // ---------------------------------------------------------------------------
@@ -994,16 +1119,15 @@ class AppController extends ChangeNotifier {
 
   Future<void> initialize() async {
     if (_initialized) return;
-    _settings = await _storage.loadSettings();
-    _coreLogs.setMinLevel(_settings.logLevel);
-    _profiles = await _storage.loadProfiles();
-    final savedActiveId = await _storage.loadActiveProfileId();
-    if (savedActiveId != null &&
-        _profiles.any((item) => item.id == savedActiveId)) {
-      _activeProfileId = savedActiveId;
-    } else if (_profiles.isNotEmpty) {
-      _activeProfileId = _profiles.first.id;
-    }
+    final bundle = await _storage.loadAppSettingsBundle();
+    _preferences = bundle.preferences;
+    _runtimeSettings = bundle.runtime;
+    _subscriptions = await _storage.loadSubscriptions();
+    final loadedConfigs = await _storage.loadKernelConfigs();
+    _kernelConfigs = loadedConfigs.configs;
+    _activeKernelConfigId = loadedConfigs.activeConfigId;
+    _syncProjectedSettings();
+    _coreLogs.setMinLevel(_runtimeSettings.logLevel);
 
     // 控制面凭据每次启动轮换：旧版本写死的常量所有安装共享，等同于没有
     // 凭据。轮换后立刻落盘，保证下次启动与内核配置用的是同一份。
@@ -1013,13 +1137,11 @@ class AppController extends ChangeNotifier {
     // 入站。这里在启动最早阶段兜底恢复。
     await _recoverDanglingSystemProxy();
 
-    // 恢复的当前配置如果是原生 JSON，需要对齐未覆盖部分与不可编辑规则，
-    // 同时保留用户已持久化的覆盖开关、自定义 DNS/路由配置与动态规则。
-    await _syncDnsRouteFromActiveProfile(preserveUserOverrides: true);
+    await refreshRuleSetStatuses();
 
     // Seed stored node latencies into lookup map
-    for (final profile in _profiles) {
-      for (final node in profile.nodes) {
+    for (final sub in _subscriptions) {
+      for (final node in sub.nodes) {
         if (node.latencyMs != null && node.latencyMs! > 0) {
           _nodeLatency.seedDelay(node.tag, node.latencyMs!);
         }
@@ -1069,9 +1191,11 @@ class AppController extends ChangeNotifier {
   /// 只在启动时调用一次：运行中轮换会让已建立的内核配置与 App 侧不一致，
   /// 必须配一次热重载，所以不做成定时行为。
   Future<void> _rotateClashApiSecretIfNeeded() async {
-    if (!ClashApiSecret.needsRotation(_settings.clashApiSecret)) return;
-    _settings = _settings.copyWith(clashApiSecret: ClashApiSecret.generate());
-    await _storage.saveSettings(_settings);
+    if (!ClashApiSecret.needsRotation(_runtimeSettings.clashApiSecret)) return;
+    _runtimeSettings = _runtimeSettings.copyWith(
+      clashApiSecret: ClashApiSecret.generate(),
+    );
+    await _persistAppSettingsBundle();
     _pushAppLog('info', '已生成新的 Clash API 控制面凭据');
   }
 
@@ -1196,9 +1320,9 @@ class AppController extends ChangeNotifier {
   /// 里「原来在跑就重启」的分支永远不成立：改完端口服务停了就不再起来。
   /// 现在它是运行时状态，由启动 / 停止成功与否直接决定。
   Future<void> _setSubstoreEnabled(bool enabled) async {
-    if (_settings.substoreEnabled == enabled) return;
-    _settings = _settings.copyWith(substoreEnabled: enabled);
-    await _storage.saveSettings(_settings);
+    if (_preferences.substoreEnabled == enabled) return;
+    _preferences = _preferences.copyWith(substoreEnabled: enabled);
+    await _persistAppSettingsBundle();
   }
 
   /// 开机自动拉起：启动成功后再把运行标记写回设置。
@@ -1231,13 +1355,13 @@ class AppController extends ChangeNotifier {
     required String dataDir,
     bool? autoStart,
   }) async {
-    _settings = _settings.copyWith(
+    _preferences = _preferences.copyWith(
       substoreNodeBinary: nodeBinary.trim(),
       substorePort: port,
       substoreDataDir: dataDir.trim(),
       substoreAutoStart: autoStart,
     );
-    await _storage.saveSettings(_settings);
+    await _persistAppSettingsBundle();
     await applySubstoreSettings();
     notifyListeners();
   }
@@ -1247,11 +1371,11 @@ class AppController extends ChangeNotifier {
     required String remoteUrl,
     required bool useOfficialUi,
   }) async {
-    _settings = _settings.copyWith(
+    _preferences = _preferences.copyWith(
       substoreRemoteUrl: remoteUrl.trim(),
       substoreRemoteUseOfficialUi: useOfficialUi,
     );
-    await _storage.saveSettings(_settings);
+    await _persistAppSettingsBundle();
     notifyListeners();
   }
 
@@ -1345,25 +1469,64 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Synthesized Config & Effective Proxy Groups / Nodes
+  // Compiled Config & Effective Proxy Groups / Nodes
   // ---------------------------------------------------------------------------
 
-  String buildActiveConfigJson() {
-    final profile = activeProfile;
-    return profile == null ? '{}' : _synthesizeProfile(profile);
-  }
+  SingBoxTargetVersion get _targetCompilerVersion =>
+      SingBoxTargetVersion.parseOrBundled(_engineStatus.coreVersion);
 
-  // 启动、重载、预览与保存前校验必须使用相同的端口回退和规则集缓存策略。
-  String _synthesizeProfile(ProfileEntry profile, {AppSettings? settings}) {
-    return ConfigSynthesizer.synthesize(
-      profile: profile,
-      settings: _withEffectivePorts(settings ?? _settings),
-      localRuleSetPaths: _localRuleSetPaths,
-      skipUncachedRemoteRuleSets: true,
+  /// 唯一运行配置编译入口：订阅源 + 内核配置 + 本机运行参数 -> sing-box JSON。
+  SingBoxCompileResult compileKernelConfig(
+    KernelConfig config, {
+    bool forRemoteExport = false,
+    DeviceRuntimeSettings? runtimeOverride,
+    AppPreferences? preferencesOverride,
+  }) {
+    final runtime = runtimeOverride ?? _runtimeSettings;
+    final prefs = preferencesOverride ?? _preferences;
+    return SingBoxCompilerRegistry.instance.compile(
+      SingBoxCompileInput(
+        config: config,
+        subscriptions: _subscriptions,
+        runtime: runtime,
+        preferences: prefs,
+        localRuleSetPaths: _localRuleSetPaths,
+        skipUncachedRemoteRuleSets: !forRemoteExport,
+        effectiveMixedPortOverride: forRemoteExport ? null : _effectiveMixedPort,
+        effectiveClashApiPortOverride: forRemoteExport
+            ? null
+            : _effectiveClashApiPort,
+        effectiveClashApiSecretOverride: forRemoteExport
+            ? null
+            : runtime.clashApiSecret,
+        forRemoteExport: forRemoteExport,
+      ),
+      targetVersion: _targetCompilerVersion,
     );
   }
 
-  List<ProxyNode> get activeNodes => activeProfile?.nodes ?? const [];
+  String buildActiveConfigJson() {
+    final config = activeKernelConfig;
+    return config == null ? '{}' : compileKernelConfig(config).configJson;
+  }
+
+  /// 当前激活内核配置所绑定的全部代理节点。
+  List<ProxyNode> get activeNodes {
+    final config = activeKernelConfig;
+    if (config == null) return const [];
+    if (config.isRawPassthrough) {
+      return ShareUriParser.parseNodesOnly(config.raw.rawJson);
+    }
+    final sourceSpec = config.managed.nodeSource;
+    final bound = sourceSpec.bindingMode == SubscriptionBindingMode.allEnabled
+        ? _subscriptions.where((s) => s.enabled)
+        : _subscriptions.where(
+            (s) => sourceSpec.subscriptionIds.contains(s.id),
+          );
+    return <ProxyNode>[
+      for (final sub in bound) ...sub.nodes,
+    ];
+  }
 
   int? latencyForTag(String tag) => _nodeLatency.latencyForTag(tag);
 
@@ -1382,11 +1545,11 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
-  List<ProxyGroup> get displayGroups => _groupResolver.resolve(
+  List<ProxyGroup> get displayGroups => _groupResolver.resolveForKernelConfig(
     runtimeGroups: isConnected ? _runtimeGroups : const [],
-    profile: activeProfile,
-    customGroups: _settings.customStrategyGroups,
-    synthesize: _synthesizeProfile,
+    config: activeKernelConfig,
+    activeNodes: activeNodes,
+    compile: (config) => compileKernelConfig(config).configJson,
   );
 
   // ---------------------------------------------------------------------------
@@ -1451,22 +1614,27 @@ class AppController extends ChangeNotifier {
       customStrategyGroups: editor.upsert(group),
     );
 
-    final profile = activeProfile;
-    if (profile != null) {
+    final active = activeKernelConfig;
+    if (active != null && active.isManaged) {
+      final previewGroups = [
+        for (final g in editor.upsert(group))
+          ManagedStrategyGroup.fromLegacyStrategyGroup(g),
+      ];
+      final previewConfig = active.copyWith(
+        managed: active.managed.copyWith(
+          strategyGroups: active.managed.strategyGroups.copyWith(
+            customGroups: previewGroups,
+          ),
+        ),
+      );
       try {
-        final decoded = jsonDecode(
-          _synthesizeProfile(profile, settings: updated),
-        );
-        if (decoded is Map) {
-          final issues = findOutboundGraphIssues(
-            Map<String, dynamic>.from(decoded),
+        final compiled = compileKernelConfig(previewConfig);
+        final issues = findOutboundGraphIssues(compiled.configMap);
+        if (issues.isNotEmpty) {
+          return (
+            ok: false,
+            error: '策略组会让配置出现悬空引用：${issues.take(3).join('；')}',
           );
-          if (issues.isNotEmpty) {
-            return (
-              ok: false,
-              error: '策略组会让配置出现悬空引用：${issues.take(3).join('；')}',
-            );
-          }
         }
       } catch (error) {
         return (ok: false, error: '策略组配置合成失败：$error');
@@ -1491,13 +1659,13 @@ class AppController extends ChangeNotifier {
     final tag = removed.tag.trim();
     final updated = removeStrategyGroup(_settings, removed);
 
-    final profile = activeProfile;
-    if (profile != null && profile.selectedOutboundsByGroup.containsKey(tag)) {
+    final active = activeKernelConfig;
+    if (active != null && active.selectedOutboundsByGroup.containsKey(tag)) {
       final selections = Map<String, String>.from(
-        profile.selectedOutboundsByGroup,
+        active.selectedOutboundsByGroup,
       )..remove(tag);
-      await _replaceProfile(
-        profile.copyWith(selectedOutboundsByGroup: selections),
+      await _replaceKernelConfig(
+        active.copyWith(selectedOutboundsByGroup: selections),
         silent: true,
       );
     }
@@ -1537,9 +1705,9 @@ class AppController extends ChangeNotifier {
 
   Future<void> startTunnel() async {
     if (_lifecycleState.isBusy) return;
-    final profile = activeProfile;
-    if (profile == null) {
-      _errorBanner = '请先添加或选择一个配置文件';
+    final config = activeKernelConfig;
+    if (config == null) {
+      _errorBanner = '请先添加或选择一个内核配置';
       notifyListeners();
       return;
     }
@@ -1564,10 +1732,10 @@ class AppController extends ChangeNotifier {
       final workDir = await _storage.getRuntimeWorkDir();
       final rulesetsDir = await _storage.getRuleSetsDir();
       _localRuleSetPaths = _ruleSetService.scanLocalRuleSetPaths(rulesetsDir);
-      final configJson = _synthesizeProfile(profile);
+      final configJson = compileKernelConfig(config).configJson;
 
       useWindowsHelper = _needsWindowsTunHelper;
-      final useMacosHelper = Platform.isMacOS && _settings.tunEnabled;
+      final useMacosHelper = Platform.isMacOS && _runtimeSettings.tunEnabled;
       if (useWindowsHelper || useMacosHelper) {
         await _startTunHelper(workDir, configJson);
         _pushAppLog('info', '管理员授权成功，TUN 虚拟网卡已挂载');
@@ -1597,7 +1765,7 @@ class AppController extends ChangeNotifier {
       }
 
       if (ready) {
-        await _syncControlPlane(api, fallback: profile);
+        await _syncControlPlane(api, fallback: config);
       } else if (lastStatus == ClashPingStatus.unauthorized) {
         // 内核起来了但拒绝我们的凭据：多半是配置里的 secret 被外部改写，
         // 或连到了另一个占用同端口的实例。继续当成功会让界面显示「已连接」
@@ -1729,17 +1897,17 @@ class AppController extends ChangeNotifier {
 
   Future<void> reloadTunnelIfRunning() async {
     if (!isConnected) return;
-    final profile = activeProfile;
-    if (profile == null) return;
+    final config = activeKernelConfig;
+    if (config == null) return;
 
     final engine = await _currentEngine();
     final workDir = await _storage.getRuntimeWorkDir();
-    final configJson = _synthesizeProfile(profile);
+    final configJson = compileKernelConfig(config).configJson;
 
     try {
       await _applyRunningConfig(
         engine: engine,
-        profile: profile,
+        config: config,
         workDir: workDir,
         configJson: configJson,
       );
@@ -1756,7 +1924,7 @@ class AppController extends ChangeNotifier {
         try {
           await _applyRunningConfig(
             engine: engine,
-            profile: profile,
+            config: config,
             workDir: workDir,
             configJson: lastGood,
           );
@@ -1801,7 +1969,7 @@ class AppController extends ChangeNotifier {
   /// API 重连。
   Future<void> _applyRunningConfig({
     required SingBoxEngine engine,
-    required ProfileEntry profile,
+    required KernelConfig config,
     required String workDir,
     required String configJson,
   }) async {
@@ -1866,7 +2034,7 @@ class AppController extends ChangeNotifier {
     try {
       final api = _openControlPlane();
       await _waitForControlPlane(api);
-      await _syncControlPlane(api, fallback: profile);
+      await _syncControlPlane(api, fallback: config);
     } catch (e) {
       _pushAppLog('warn', '配置已生效，但控制面重连失败: $e');
     }
@@ -1896,13 +2064,13 @@ class AppController extends ChangeNotifier {
 
   Future<void> _syncControlPlane(
     ClashApiClient api, {
-    ProfileEntry? fallback,
+    KernelConfig? fallback,
   }) async {
-    await api.setRoutingMode(_settings.routingMode);
+    await api.setRoutingMode(_runtimeSettings.routingMode);
     await _refreshProxiesFromApi();
-    final profile = activeProfile ?? fallback;
-    if (profile != null) {
-      await _restorePersistedSelectionsToRuntime(api, profile);
+    final config = activeKernelConfig ?? fallback;
+    if (config != null) {
+      await _restorePersistedSelectionsToRuntime(api, config);
     }
     await _bindRealtimeStreams(api);
   }
@@ -2063,14 +2231,14 @@ class AppController extends ChangeNotifier {
   /// 单个组失败不影响启动，最后统一刷新一次让 UI 立即显示正确状态。
   Future<void> _restorePersistedSelectionsToRuntime(
     ClashApiClient api,
-    ProfileEntry profile,
+    KernelConfig config,
   ) async {
     if (_runtimeGroups.isEmpty) return;
     var synced = false;
     for (final group in _runtimeGroups) {
       if (group.name == 'GLOBAL') continue;
       if (!group.isSelectable) continue;
-      final saved = profile.selectedOutboundForGroup(group.name);
+      final saved = config.selectedOutboundForGroup(group.name);
       if (saved == null || saved.isEmpty) continue;
       if (!group.all.contains(saved) || group.now == saved) continue;
       try {
@@ -2103,20 +2271,15 @@ class AppController extends ChangeNotifier {
     }
     if (targetGroup != null && !targetGroup.isSelectable) return;
 
-    // 所有可切换的 Selector 组（proxy / connect / final / app-* / 自定义组）
-    // 都按组名落盘；proxy/connect 同时维护旧标量字段，兼容旧版本与旧数据。
-    final profile = activeProfile;
-    if (profile != null) {
+    // 策略组选择记忆归属在当前内核配置上，刷新订阅不丢失选择。
+    final config = activeKernelConfig;
+    if (config != null) {
       final selectedByGroup = Map<String, String>.from(
-        profile.selectedOutboundsByGroup,
+        config.selectedOutboundsByGroup,
       )..[groupName] = outboundTag;
-      final updated = profile.copyWith(
-        selectedOutboundsByGroup: selectedByGroup,
-        selectedOutboundTag: (groupName == 'proxy' || groupName == 'connect')
-            ? outboundTag
-            : null,
+      await _replaceKernelConfig(
+        config.copyWith(selectedOutboundsByGroup: selectedByGroup),
       );
-      await _replaceProfile(updated);
     }
 
     if (isConnected && _clashApi != null) {
@@ -2237,21 +2400,23 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _persistNodeLatency(String tag, int ms) async {
-    final profile = activeProfile;
-    if (profile == null) return;
     var changed = false;
-    final updatedNodes = profile.nodes.map((node) {
-      if (node.tag == tag) {
-        changed = true;
-        return node.copyWith(latencyMs: ms);
-      }
-      return node;
-    }).toList();
+    final updatedSubs = <Subscription>[];
+    for (final sub in _subscriptions) {
+      var subChanged = false;
+      final updatedNodes = sub.nodes.map((node) {
+        if (node.tag == tag) {
+          subChanged = true;
+          changed = true;
+          return node.copyWith(latencyMs: ms);
+        }
+        return node;
+      }).toList();
+      updatedSubs.add(subChanged ? sub.copyWith(nodes: updatedNodes) : sub);
+    }
     if (changed) {
-      await _replaceProfile(
-        profile.copyWith(nodes: updatedNodes),
-        silent: true,
-      );
+      _subscriptions = updatedSubs;
+      await _persistSubscriptions();
     }
   }
 
@@ -2262,14 +2427,14 @@ class AppController extends ChangeNotifier {
   /// 切换核心下载来源仓库。
   Future<void> updateCoreRepo(String repo) async {
     final normalized = repo.trim();
-    if (_settings.coreRepo == normalized) {
+    if (_preferences.coreRepo == normalized) {
       _coreDownloader.repo = normalized.isEmpty
           ? CoreDownloadService.defaultRepo
           : normalized;
       return;
     }
-    _settings = _settings.copyWith(coreRepo: normalized);
-    await _storage.saveSettings(_settings);
+    _preferences = _preferences.copyWith(coreRepo: normalized);
+    await _persistAppSettingsBundle();
     _coreDownloader.repo = normalized.isEmpty
         ? CoreDownloadService.defaultRepo
         : normalized;
@@ -2282,9 +2447,9 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setRoutingMode(RoutingMode mode) async {
-    if (_settings.routingMode == mode) return;
-    _settings = _settings.copyWith(routingMode: mode);
-    await _storage.saveSettings(_settings);
+    if (_runtimeSettings.routingMode == mode) return;
+    _runtimeSettings = _runtimeSettings.copyWith(routingMode: mode);
+    await _persistAppSettingsBundle();
     if (isConnected && _clashApi != null) {
       try {
         await _clashApi!.setRoutingMode(mode);
@@ -2298,8 +2463,8 @@ class AppController extends ChangeNotifier {
 
   Future<void> toggleSystemProxy(bool enabled) async {
     _errorBanner = null;
-    _settings = _settings.copyWith(systemProxyEnabled: enabled);
-    await _storage.saveSettings(_settings);
+    _preferences = _preferences.copyWith(systemProxyEnabled: enabled);
+    await _persistAppSettingsBundle();
 
     if (isConnected && _systemProxy.isSupportedOnCurrentPlatform) {
       try {
@@ -2325,9 +2490,9 @@ class AppController extends ChangeNotifier {
     _errorBanner = null;
     _infoBanner = null;
 
-    final previous = _settings.tunEnabled;
-    _settings = _settings.copyWith(tunEnabled: enabled);
-    await _storage.saveSettings(_settings);
+    final previous = _runtimeSettings.tunEnabled;
+    _runtimeSettings = _runtimeSettings.copyWith(tunEnabled: enabled);
+    await _persistAppSettingsBundle();
 
     if (!isConnected) {
       if (enabled && Platform.isWindows) {
@@ -2355,7 +2520,7 @@ class AppController extends ChangeNotifier {
     try {
       final engine = await _currentEngine();
       final workDir = await _storage.getRuntimeWorkDir();
-      final configJson = _synthesizeProfile(activeProfile!);
+      final configJson = buildActiveConfigJson();
       await _clashApi?.closeStreams();
       await engine.reload(configJson, workDir: workDir);
       final api = _openControlPlane();
@@ -2366,8 +2531,8 @@ class AppController extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       // Roll back TUN toggle cleanly so existing Mixed inbound stays online
-      _settings = _settings.copyWith(tunEnabled: previous);
-      await _storage.saveSettings(_settings);
+      _runtimeSettings = _runtimeSettings.copyWith(tunEnabled: previous);
+      await _persistAppSettingsBundle();
       await reloadTunnelIfRunning();
       _errorBanner =
           '开启 TUN 虚拟网卡需要系统管理员 (root) 权限，已自动保持 Mixed 代理在线 (${'$e'.replaceFirst('Exception: ', '')})';
@@ -2419,7 +2584,7 @@ class AppController extends ChangeNotifier {
     try {
       if (enabled) {
         await engine.stop();
-        await _startTunHelper(workDir, _synthesizeProfile(activeProfile!));
+        await _startTunHelper(workDir, buildActiveConfigJson());
         _pushAppLog(
           'info',
           Platform.isWindows ? 'TUN 虚拟网卡已由提权助手挂载' : 'TUN 虚拟网卡已由特权进程挂载',
@@ -2433,10 +2598,7 @@ class AppController extends ChangeNotifier {
           await _stopTunHelper(workDir);
           _tunHelperActive = false;
         }
-        await engine.start(
-          _synthesizeProfile(activeProfile!),
-          workDir: workDir,
-        );
+        await engine.start(buildActiveConfigJson(), workDir: workDir);
         _engineStatus = await engine.getStatus();
         _pushAppLog('info', 'TUN 已卸载，已回到普通权限 Mixed 代理模式');
       }
@@ -2455,8 +2617,8 @@ class AppController extends ChangeNotifier {
       _pushAppLog('info', _infoBanner!);
     } catch (e) {
       final message = '$e'.replaceFirst('Exception: ', '');
-      _settings = _settings.copyWith(tunEnabled: previous);
-      await _storage.saveSettings(_settings);
+      _runtimeSettings = _runtimeSettings.copyWith(tunEnabled: previous);
+      await _persistAppSettingsBundle();
 
       // Windows 可能已拉起助手但 .ready 超时，恢复 Mixed 前仍须释放端口。
       if (Platform.isWindows ? enabled : _tunHelperActive) {
@@ -2475,10 +2637,7 @@ class AppController extends ChangeNotifier {
       } else {
         try {
           await engine.stop();
-          await engine.start(
-            _synthesizeProfile(activeProfile!),
-            workDir: workDir,
-          );
+          await engine.start(buildActiveConfigJson(), workDir: workDir);
           await _rebindAfterTunFailure();
           _engineStatus = await engine.getStatus();
           _startTelemetryPolling(engine);
@@ -2502,22 +2661,140 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> toggleDarkMode() async {
-    _settings = _settings.copyWith(darkMode: !_settings.darkMode);
-    await _storage.saveSettings(_settings);
+    _preferences = _preferences.copyWith(darkMode: !_preferences.darkMode);
+    await _persistAppSettingsBundle();
     notifyListeners();
   }
 
+  /// 更新纯客户端软件偏好（主题、托盘、启动、引擎路径、Sub-Store、规则集镜像等）。
+  Future<void> updatePreferences(
+    AppPreferences updated, {
+    bool reloadCore = false,
+  }) async {
+    _preferences = updated;
+    _groupResolver.invalidate();
+    await _persistAppSettingsBundle();
+    _syncEnginePaths();
+    final engine = await _resolveEngine();
+    final ver = await engine.getCoreVersion();
+    _engineStatus = EngineRuntimeStatus(
+      running: isConnected,
+      driverName: engine.driverLabel,
+      coreVersion: ver,
+      startedAt: _engineStatus.startedAt,
+      memoryBytes: _engineStatus.memoryBytes,
+    );
+    notifyListeners();
+    if (reloadCore && isConnected) {
+      await reloadTunnelIfRunning();
+    }
+  }
+
+  /// 更新本机运行时约束（Mixed/Clash API 端口、TUN 参数、allowLan、日志级别、Android 分应用）。
+  Future<void> updateRuntimeSettings(
+    DeviceRuntimeSettings updated, {
+    bool reloadCore = false,
+  }) async {
+    final previousLogLevel = normalizeLogLevel(_runtimeSettings.logLevel);
+    final nextLogLevel = normalizeLogLevel(updated.logLevel);
+    final logLevelChanged = previousLogLevel != nextLogLevel;
+    _runtimeSettings = updated.copyWith(logLevel: nextLogLevel);
+    _coreLogs.setMinLevel(nextLogLevel);
+    _groupResolver.invalidate();
+    await _persistAppSettingsBundle();
+    notifyListeners();
+    if (reloadCore && isConnected) {
+      await reloadTunnelIfRunning();
+    } else if (logLevelChanged && isConnected && _clashApi != null) {
+      await _clashApi!.startLogStream(
+        level: _runtimeSettings.logLevel,
+        onLog: (level, payload) {
+          _pushAppLog(level, payload, source: 'clash-ws');
+        },
+      );
+    }
+  }
+
+  /// 兼容写入桥：把旧版统一 `AppSettings` 的改动拆回三层持久化。
   Future<void> updateSettings(
     AppSettings updated, {
     bool reloadCore = false,
   }) async {
-    final previousLogLevel = normalizeLogLevel(_settings.logLevel);
+    final previousLogLevel = normalizeLogLevel(_runtimeSettings.logLevel);
     final nextLogLevel = normalizeLogLevel(updated.logLevel);
     final logLevelChanged = previousLogLevel != nextLogLevel;
-    _settings = updated.copyWith(logLevel: nextLogLevel);
+    final normalized = updated.copyWith(logLevel: nextLogLevel);
+
+    _preferences = AppPreferences.fromLegacyAppSettings(normalized);
+    _runtimeSettings = DeviceRuntimeSettings.fromLegacyAppSettings(normalized);
     _coreLogs.setMinLevel(nextLogLevel);
+
+    final active = activeKernelConfig;
+    if (active != null && active.isManaged) {
+      final existingById = <String, ManagedStrategyGroup>{
+        for (final g in active.managed.strategyGroups.customGroups) g.id: g,
+      };
+      final mergedCustomGroups = <ManagedStrategyGroup>[
+        for (final g in normalized.customStrategyGroups)
+          existingById.containsKey(g.id)
+              ? existingById[g.id]!.copyWith(
+                  tag: g.tag,
+                  type: g.type,
+                  members: g.members,
+                  includeKeywords: g.filterKeywords,
+                  defaultMember: g.defaultMember,
+                  interruptExistConnections: g.interruptExistConnections,
+                  url: g.url,
+                  interval: g.interval,
+                  tolerance: g.tolerance,
+                  enabled: g.enabled,
+                )
+              : ManagedStrategyGroup.fromLegacyStrategyGroup(g),
+      ];
+      final updatedActive = active.copyWith(
+        updatedAt: DateTime.now(),
+        managed: active.managed.copyWith(
+          strategyGroups: active.managed.strategyGroups.copyWith(
+            customGroups: mergedCustomGroups,
+          ),
+          dns: active.managed.dns.copyWith(
+            enabled: normalized.dnsEnabled,
+            directUpstream: normalized.directDns,
+            remoteUpstream: normalized.remoteDns,
+            finalServer: normalized.dnsFinal,
+            independentCache: normalized.dnsIndependentCache,
+            customServers: normalized.customDnsServers,
+            rules: normalized.dnsRules,
+          ),
+          route: active.managed.route.copyWith(
+            bypassLanAndChina: normalized.bypassLanAndChina,
+            finalOutbound: normalized.routeFinal == 'proxy'
+                ? ''
+                : normalized.routeFinal,
+            autoDetectInterface: normalized.routeAutoDetectInterface,
+            findProcess: normalized.routeFindProcess,
+            overrideAndroidVpn: normalized.routeOverrideAndroidVpn,
+            defaultInterface: normalized.routeDefaultInterface,
+            defaultMark: normalized.routeDefaultMark,
+            defaultDomainResolver: normalized.routeDefaultDomainResolver,
+            defaultNetworkStrategy: normalized.routeDefaultNetworkStrategy,
+            defaultNetworkType: normalized.routeDefaultNetworkType,
+            defaultFallbackNetworkType:
+                normalized.routeDefaultFallbackNetworkType,
+            defaultFallbackDelay: normalized.routeDefaultFallbackDelay,
+            rules: normalized.routeRules,
+            ruleSets: normalized.routeRuleSets,
+          ),
+        ),
+      );
+      _kernelConfigs = _kernelConfigs
+          .map((item) => item.id == updatedActive.id ? updatedActive : item)
+          .toList();
+      await _persistKernelConfigs();
+    }
+
     _groupResolver.invalidate();
-    await _storage.saveSettings(_settings);
+    await _persistAppSettingsBundle();
     _syncEnginePaths();
     final engine = await _resolveEngine();
     final ver = await engine.getCoreVersion();
@@ -2533,7 +2810,7 @@ class AppController extends ChangeNotifier {
       await reloadTunnelIfRunning();
     } else if (logLevelChanged && isConnected && _clashApi != null) {
       await _clashApi!.startLogStream(
-        level: _settings.logLevel,
+        level: _runtimeSettings.logLevel,
         onLog: (level, payload) {
           _pushAppLog(level, payload, source: 'clash-ws');
         },
@@ -2542,19 +2819,371 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Subscriptions & Profiles Management
+  // Subscriptions Management (Pure Node Sources)
   // ---------------------------------------------------------------------------
 
-  Future<void> selectProfile(String id) async {
-    if (_activeProfileId == id) return;
-    _activeProfileId = id;
-    _groupResolver.invalidate();
-    await _storage.saveActiveProfileId(id);
-    // 新配置可能是原生 JSON：先把它的 DNS / 路由读进设置，再热重载。
-    await _syncDnsRouteFromActiveProfile();
+  Future<Subscription> addSubscriptionUrl({
+    required String url,
+    String? customName,
+  }) async {
+    final result = await _fetcher.fetchFromUrl(url);
+    final nodes = result.payload.nodes;
+    final id = 'sub-${DateTime.now().millisecondsSinceEpoch}';
+    final resolvedName = (customName != null && customName.trim().isNotEmpty)
+        ? customName.trim()
+        : (result.suggestedName ?? Uri.parse(url.trim()).host);
+
+    final sub = Subscription(
+      id: id,
+      name: resolvedName.isEmpty ? '远程订阅' : resolvedName,
+      kind: SubscriptionKind.remoteUrl,
+      enabled: true,
+      updatedAt: DateTime.now(),
+      subscriptionUrl: url.trim(),
+      nodes: nodes,
+      quota: result.quota,
+      autoUpdateHours: result.updateIntervalHours ?? 24,
+    );
+
+    _subscriptions = [..._subscriptions, sub];
+    await _persistSubscriptions();
+    _pushAppLog('info', '已添加订阅「${sub.name}」(${sub.nodes.length} 个代理节点)');
+    notifyListeners();
+    await _reloadIfSubscriptionAffectsActiveConfig(sub.id);
+    return sub;
+  }
+
+  Future<Subscription> addLocalNodeSubscription({
+    required String name,
+    required String content,
+  }) async {
+    final nodes = ShareUriParser.parseNodesOnly(content);
+    if (nodes.isEmpty) {
+      throw const FormatException('未能从输入内容中识别出任何代理节点，请检查分享链接或 JSON 格式');
+    }
+    final sub = Subscription(
+      id: 'sub-local-${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim().isEmpty ? '本地节点组' : name.trim(),
+      kind: SubscriptionKind.localNodes,
+      enabled: true,
+      updatedAt: DateTime.now(),
+      nodes: nodes,
+    );
+    _subscriptions = [..._subscriptions, sub];
+    await _persistSubscriptions();
+    _pushAppLog('info', '已导入本地节点组「${sub.name}」(${sub.nodes.length} 个节点)');
+    notifyListeners();
+    await _reloadIfSubscriptionAffectsActiveConfig(sub.id);
+    return sub;
+  }
+
+  Future<void> toggleSubscriptionEnabled(String id, bool enabled) async {
+    final idx = _subscriptions.indexWhere((s) => s.id == id);
+    if (idx < 0 || _subscriptions[idx].enabled == enabled) return;
+    _subscriptions = [
+      for (final sub in _subscriptions)
+        if (sub.id == id) sub.copyWith(enabled: enabled) else sub,
+    ];
+    await _persistSubscriptions();
+    notifyListeners();
+    await _reloadIfSubscriptionAffectsActiveConfig(id);
+  }
+
+  Future<void> renameSubscription(String id, String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    final idx = _subscriptions.indexWhere((s) => s.id == id);
+    if (idx < 0 || _subscriptions[idx].name == clean) return;
+    _subscriptions = [
+      for (final sub in _subscriptions)
+        if (sub.id == id) sub.copyWith(name: clean) else sub,
+    ];
+    await _persistSubscriptions();
+    notifyListeners();
+  }
+
+  Future<void> refreshSubscriptionById(String id) async {
+    final idx = _subscriptions.indexWhere((s) => s.id == id);
+    if (idx < 0) return;
+    final target = _subscriptions[idx];
+    if (target.subscriptionUrl.trim().isEmpty) return;
+
+    final result = await _fetcher.fetchFromUrl(target.subscriptionUrl);
+    final updated = target.copyWith(
+      updatedAt: DateTime.now(),
+      nodes: result.payload.nodes,
+      quota: result.quota ?? target.quota,
+      clearLastError: true,
+    );
+    _subscriptions = [
+      for (final sub in _subscriptions) if (sub.id == id) updated else sub,
+    ];
+    await _persistSubscriptions();
+    _infoBanner = '订阅「${updated.name}」已更新 (${updated.nodes.length} 个节点)';
+    _pushAppLog('info', _infoBanner!);
+    notifyListeners();
+    await _reloadIfSubscriptionAffectsActiveConfig(id);
+  }
+
+  Future<void> updateSubscriptionAutoUpdate(
+    String id, {
+    bool? autoUpdateEnabled,
+    int? autoUpdateHours,
+    bool? updateOnStartup,
+  }) async {
+    final idx = _subscriptions.indexWhere((s) => s.id == id);
+    if (idx < 0) return;
+    final target = _subscriptions[idx];
+    if (target.kind != SubscriptionKind.remoteUrl) return;
+    final updated = target.copyWith(
+      autoUpdateEnabled: autoUpdateEnabled,
+      autoUpdateHours: autoUpdateHours,
+      updateOnStartup: updateOnStartup,
+    );
+    if (updated.autoUpdateEnabled == target.autoUpdateEnabled &&
+        updated.autoUpdateHours == target.autoUpdateHours &&
+        updated.updateOnStartup == target.updateOnStartup) {
+      return;
+    }
+    _subscriptions = [
+      for (final sub in _subscriptions) if (sub.id == id) updated else sub,
+    ];
+    await _persistSubscriptions();
+    notifyListeners();
+  }
+
+  Future<void> deleteSubscription(String id) async {
+    final exists = _subscriptions.any((s) => s.id == id);
+    if (!exists) return;
+    final affected = _subscriptionAffectsActiveConfig(id);
+    _subscriptions = _subscriptions.where((s) => s.id != id).toList();
+    await _persistSubscriptions();
+    notifyListeners();
+    if (affected && isConnected) {
+      await reloadTunnelIfRunning();
+    }
+  }
+
+  bool _subscriptionAffectsActiveConfig(String subscriptionId) {
+    final active = activeKernelConfig;
+    if (active == null || !active.isManaged) return false;
+    final source = active.managed.nodeSource;
+    if (source.bindingMode == SubscriptionBindingMode.allEnabled) return true;
+    return source.subscriptionIds.contains(subscriptionId);
+  }
+
+  Future<void> _reloadIfSubscriptionAffectsActiveConfig(
+    String subscriptionId,
+  ) async {
+    if (isConnected && _subscriptionAffectsActiveConfig(subscriptionId)) {
+      await reloadTunnelIfRunning();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Kernel Configs Management (Managed + Raw Passthrough)
+  // ---------------------------------------------------------------------------
+
+  Future<void> selectKernelConfig(String id) async {
+    if (_activeKernelConfigId == id) return;
+    if (!_kernelConfigs.any((c) => c.id == id)) return;
+    _activeKernelConfigId = id;
+    await _persistKernelConfigs();
+    await refreshRuleSetStatuses();
     notifyListeners();
     if (isConnected) {
       await reloadTunnelIfRunning();
+    }
+  }
+
+  Future<KernelConfig> saveKernelConfig(
+    KernelConfig config, {
+    bool activate = false,
+    bool reloadCore = true,
+  }) async {
+    final stamped = config.copyWith(updatedAt: DateTime.now());
+    final exists = _kernelConfigs.any((c) => c.id == stamped.id);
+    _kernelConfigs = exists
+        ? [
+            for (final item in _kernelConfigs)
+              if (item.id == stamped.id) stamped else item,
+          ]
+        : [..._kernelConfigs, stamped];
+    if (activate || _activeKernelConfigId.isEmpty) {
+      _activeKernelConfigId = stamped.id;
+    }
+    await _persistKernelConfigs();
+    final failure = _storage.lastWriteError;
+    if (failure != null) throw StateError(failure);
+    await refreshRuleSetStatuses();
+    notifyListeners();
+    if (reloadCore && isConnected && _activeKernelConfigId == stamped.id) {
+      await reloadTunnelIfRunning();
+    }
+    return stamped;
+  }
+
+  Future<void> updateActiveManagedSpec(
+    ManagedKernelSpec Function(ManagedKernelSpec current) updater, {
+    bool reloadCore = true,
+  }) async {
+    final active = activeKernelConfig;
+    if (active == null || !active.isManaged) return;
+    final next = active.copyWith(
+      updatedAt: DateTime.now(),
+      managed: updater(active.managed),
+    );
+    await saveKernelConfig(next, activate: false, reloadCore: reloadCore);
+  }
+
+  Future<KernelConfig> importRawKernelConfig({
+    required String name,
+    required String rawJson,
+    String sourceUrl = '',
+    bool activate = true,
+    bool takeoverLocalInbounds = true,
+  }) async {
+    ConfigDocument.parse(rawJson);
+    final config = KernelConfig(
+      id: 'raw-${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim().isEmpty ? '原生 sing-box 配置' : name.trim(),
+      description: sourceUrl.trim().isNotEmpty
+          ? '来自远程完整 JSON 的原生直通配置'
+          : '手动导入的完整 sing-box 原生直通配置',
+      isBuiltIn: false,
+      mode: KernelConfigMode.rawPassthrough,
+      scenario: KernelConfigScenario.custom,
+      updatedAt: DateTime.now(),
+      raw: RawKernelSpec(
+        rawJson: rawJson,
+        sourceUrl: sourceUrl.trim(),
+        takeoverLocalInbounds: takeoverLocalInbounds,
+      ),
+    );
+    return saveKernelConfig(
+      config,
+      activate: activate,
+      reloadCore: activate,
+    );
+  }
+
+  Future<void> updateRawKernelConfig(
+    String configId, {
+    String? rawJson,
+    bool? takeoverLocalInbounds,
+    String? name,
+    String? sourceUrl,
+    bool checkWithCore = true,
+  }) async {
+    final idx = _kernelConfigs.indexWhere((c) => c.id == configId);
+    if (idx < 0) return;
+    final target = _kernelConfigs[idx];
+    if (!target.isRawPassthrough) return;
+
+    if (rawJson != null) {
+      ConfigDocument.parse(rawJson);
+    }
+    final candidate = target.copyWith(
+      name: name?.trim().isNotEmpty == true ? name!.trim() : target.name,
+      updatedAt: DateTime.now(),
+      raw: target.raw.copyWith(
+        rawJson: rawJson,
+        takeoverLocalInbounds: takeoverLocalInbounds,
+        sourceUrl: sourceUrl,
+      ),
+    );
+
+    var checked = false;
+    if (checkWithCore && rawJson != null) {
+      final engine = await _resolveEngine();
+      final workDir = await _storage.getRuntimeWorkDir();
+      final compiled = compileKernelConfig(candidate).configJson;
+      checked =
+          await engine.isAvailable() &&
+          (engine is! MobileMethodChannelEngine || engine.supportsCoreCheck);
+      if (checked) {
+        await engine.checkConfig(compiled, workDir: workDir);
+      }
+    }
+
+    await saveKernelConfig(candidate, activate: false, reloadCore: true);
+    if (rawJson != null) {
+      _infoBanner = checked ? '原生 JSON 配置已通过核心校验并保存' : '原生 JSON 已保存';
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshRawKernelConfig(String configId) async {
+    final idx = _kernelConfigs.indexWhere((c) => c.id == configId);
+    if (idx < 0) return;
+    final target = _kernelConfigs[idx];
+    if (!target.isRawPassthrough || !target.raw.hasSourceUrl) return;
+    final result = await _fetcher.fetchFromUrl(target.raw.sourceUrl);
+    final rawText = result.payload.rawSingBoxJson;
+    if (rawText == null || rawText.trim().isEmpty) {
+      throw const FormatException('远端返回内容不是完整的 sing-box JSON 配置');
+    }
+    await updateRawKernelConfig(configId, rawJson: rawText);
+    _infoBanner = '原生直通配置「${target.name}」已更新';
+    notifyListeners();
+  }
+
+  Future<void> deleteKernelConfig(String configId) async {
+    if (_kernelConfigs.length <= 1) {
+      _errorBanner = '至少保留一个内核配置';
+      notifyListeners();
+      return;
+    }
+    final target = _kernelConfigs.where((c) => c.id == configId).firstOrNull;
+    if (target == null) return;
+    if (target.isBuiltIn) {
+      _errorBanner = '内置内核配置不可删除';
+      notifyListeners();
+      return;
+    }
+    _kernelConfigs = _kernelConfigs.where((c) => c.id != configId).toList();
+    final wasActive = _activeKernelConfigId == configId;
+    if (wasActive) {
+      _activeKernelConfigId = _kernelConfigs.first.id;
+    }
+    await _persistKernelConfigs();
+    await refreshRuleSetStatuses();
+    notifyListeners();
+    if (wasActive && isConnected) {
+      await reloadTunnelIfRunning();
+    }
+  }
+
+  Future<void> _replaceKernelConfig(
+    KernelConfig updated, {
+    bool silent = false,
+  }) async {
+    _kernelConfigs = [
+      for (final item in _kernelConfigs)
+        if (item.id == updated.id) updated else item,
+    ];
+    await _persistKernelConfigs();
+    if (!silent) {
+      notifyListeners();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Legacy Profile Compatibility Wrappers (retired in Stage 3 UI refactor)
+  // ---------------------------------------------------------------------------
+
+  Future<void> selectProfile(String id) async {
+    if (_kernelConfigs.any((c) => c.id == id)) {
+      await selectKernelConfig(id);
+      return;
+    }
+    // 兼容旧调用：选中一个纯订阅时确保其启用并激活首个托管配置。
+    if (_subscriptions.any((s) => s.id == id)) {
+      await toggleSubscriptionEnabled(id, true);
+      final managed = _kernelConfigs.where((c) => c.isManaged).firstOrNull;
+      if (managed != null && _activeKernelConfigId != managed.id) {
+        await selectKernelConfig(managed.id);
+      }
     }
   }
 
@@ -2562,28 +3191,19 @@ class AppController extends ChangeNotifier {
     required String url,
     String? customName,
   }) async {
-    final result = await _fetcher.fetchFromUrl(url);
-    final id = 'sub-${DateTime.now().millisecondsSinceEpoch}';
-    final resolvedName = (customName != null && customName.trim().isNotEmpty)
-        ? customName.trim()
-        : (result.suggestedName ?? Uri.parse(url.trim()).host);
-
-    final entry = ProfileEntry(
-      id: id,
-      name: resolvedName.isEmpty ? '远程订阅' : resolvedName,
+    final sub = await addSubscriptionUrl(url: url, customName: customName);
+    return ProfileEntry(
+      id: sub.id,
+      name: sub.name,
       kind: ProfileKind.subscription,
-      updatedAt: DateTime.now(),
-      subscriptionUrl: url.trim(),
-      nodes: result.payload.nodes,
-      rawSingBoxJson: result.payload.rawSingBoxJson,
-      selectedOutboundTag: result.payload.nodes.isNotEmpty
-          ? result.payload.nodes.first.tag
-          : 'direct',
-      quota: result.quota,
-      autoUpdateHours: result.updateIntervalHours ?? 24,
+      updatedAt: sub.updatedAt,
+      subscriptionUrl: sub.subscriptionUrl,
+      nodes: sub.nodes,
+      quota: sub.quota,
+      autoUpdateHours: sub.autoUpdateHours,
+      autoUpdateEnabled: sub.autoUpdateEnabled,
+      updateOnStartup: sub.updateOnStartup,
     );
-
-    return _activateImportedProfile(entry);
   }
 
   Future<ProfileEntry> importLocalContent({
@@ -2596,210 +3216,112 @@ class AppController extends ChangeNotifier {
       throw const FormatException('未能识别节点链接或有效的 sing-box JSON 配置，请检查输入格式');
     }
 
-    final id = 'local-${DateTime.now().millisecondsSinceEpoch}';
-    final entry = ProfileEntry(
-      id: id,
-      name: name.trim().isEmpty ? '本地导入配置' : name.trim(),
-      kind: ProfileKind.localConfig,
-      updatedAt: DateTime.now(),
-      nodes: parsed.nodes,
-      rawSingBoxJson: parsed.rawSingBoxJson,
-      selectedOutboundTag: parsed.nodes.isNotEmpty
-          ? parsed.nodes.first.tag
-          : 'direct',
-    );
-
-    if (activate || activeProfile == null) return _activateImportedProfile(entry);
-
-    // 仅保存时保持现有活动配置、路由设置和运行中的隧道不变。
-    final updated = [..._profiles, entry];
-    await _storage.saveProfiles(updated);
-    final failure = _storage.lastWriteError;
-    if (failure != null) throw StateError(failure);
-    _profiles = updated;
-    notifyListeners();
-    return entry;
-  }
-
-  Future<ProfileEntry> _activateImportedProfile(ProfileEntry entry) async {
-    _profiles = [..._profiles, entry];
-    _activeProfileId = entry.id;
-    _groupResolver.invalidate();
-    await _storage.saveProfiles(_profiles);
-    await _storage.saveActiveProfileId(_activeProfileId);
-    await _syncDnsRouteFromActiveProfile();
-    final kind = entry.kind == ProfileKind.subscription ? '订阅' : '本地配置';
-    _pushAppLog('info', '已导入$kind「${entry.name}」(${entry.nodes.length} 个节点)');
-    notifyListeners();
-    if (isConnected) {
-      await reloadTunnelIfRunning();
+    if (parsed.rawSingBoxJson != null) {
+      final config = await importRawKernelConfig(
+        name: name,
+        rawJson: parsed.rawSingBoxJson!,
+        activate: activate || activeKernelConfig == null,
+      );
+      return ProfileEntry(
+        id: config.id,
+        name: config.name,
+        kind: ProfileKind.localConfig,
+        updatedAt: config.updatedAt,
+        nodes: parsed.nodes,
+        rawSingBoxJson: config.raw.rawJson,
+      );
     }
-    return entry;
-  }
 
-  // 手动和启动时刷新共用节点选择与配额回退规则，界面通知由调用方决定。
-  Future<ProfileEntry> _fetchUpdatedSubscription(ProfileEntry target) async {
-    final result = await _fetcher.fetchFromUrl(target.subscriptionUrl);
-    final keepSelected = result.payload.nodes.any(
-      (n) => n.tag == target.selectedOutboundTag,
-    );
-    return target.copyWith(
-      updatedAt: DateTime.now(),
-      nodes: result.payload.nodes,
-      rawSingBoxJson: result.payload.rawSingBoxJson,
-      selectedOutboundTag: keepSelected
-          ? target.selectedOutboundTag
-          : (result.payload.nodes.isNotEmpty
-                ? result.payload.nodes.first.tag
-                : 'direct'),
-      quota: result.quota ?? target.quota,
+    final sub = await addLocalNodeSubscription(name: name, content: content);
+    return ProfileEntry(
+      id: sub.id,
+      name: sub.name,
+      kind: ProfileKind.localConfig,
+      updatedAt: sub.updatedAt,
+      nodes: sub.nodes,
     );
   }
 
   Future<void> refreshSubscription(String profileId) async {
-    final idx = _profiles.indexWhere((p) => p.id == profileId);
-    if (idx < 0) return;
-    final target = _profiles[idx];
-    if (target.subscriptionUrl.trim().isEmpty) return;
-
-    final updated = await _fetchUpdatedSubscription(target);
-    await _replaceProfile(updated);
-    // 订阅内容变了，raw JSON 里的 DNS / 路由也可能跟着变；只有它是当前
-    // 生效配置时才需要重新对齐，但必须保留用户已开启的覆盖与动态规则。
-    if (_activeProfileId == updated.id) {
-      await _syncDnsRouteFromActiveProfile(preserveUserOverrides: true);
+    if (_subscriptions.any((s) => s.id == profileId)) {
+      await refreshSubscriptionById(profileId);
+    } else if (_kernelConfigs.any(
+      (c) => c.id == profileId && c.isRawPassthrough,
+    )) {
+      await refreshRawKernelConfig(profileId);
     }
-    _infoBanner = '订阅「${updated.name}」已更新 (${updated.nodes.length} 个节点)';
-    _pushAppLog('info', _infoBanner!);
-    if (isConnected && _activeProfileId == updated.id) {
-      await reloadTunnelIfRunning();
-    }
-    notifyListeners();
   }
 
-  /// 更新单个远程订阅的自动更新策略（开关 / 间隔 / 启动时静默刷新）。
-  ///
-  /// 只改这一个配置并落盘；不触发内核重载——策略本身不影响运行配置。
   Future<void> updateProfileAutoUpdate(
     String profileId, {
     bool? autoUpdateEnabled,
     int? autoUpdateHours,
     bool? updateOnStartup,
-  }) async {
-    final idx = _profiles.indexWhere((p) => p.id == profileId);
-    if (idx < 0) return;
-    final target = _profiles[idx];
-    if (target.kind != ProfileKind.subscription) return;
-    final updated = target.copyWith(
-      autoUpdateEnabled: autoUpdateEnabled,
-      autoUpdateHours: autoUpdateHours,
-      updateOnStartup: updateOnStartup,
-    );
-    if (updated.autoUpdateEnabled == target.autoUpdateEnabled &&
-        updated.autoUpdateHours == target.autoUpdateHours &&
-        updated.updateOnStartup == target.updateOnStartup) {
-      return;
-    }
-    await _replaceProfile(updated, silent: true);
-    notifyListeners();
-  }
+  }) => updateSubscriptionAutoUpdate(
+    profileId,
+    autoUpdateEnabled: autoUpdateEnabled,
+    autoUpdateHours: autoUpdateHours,
+    updateOnStartup: updateOnStartup,
+  );
 
   /// 启动时静默刷新到期的远程订阅。
-  ///
-  /// 规则：`updateOnStartup == true` 的订阅每次启动都刷新；其余订阅仅在
-  /// 开启自动更新且距上次刷新已达到 [ProfileEntry.autoUpdateHours] 时刷新。
-  /// 全程不弹错误横幅、不切换活动配置、不触发内核重载——离线或订阅失效
-  /// 时只是这条订阅本轮没更新，不能影响应用启动与单元测试。
   Future<void> refreshDueSubscriptionsSilently() async {
-    if (_profiles.isEmpty) return;
+    if (_subscriptions.isEmpty) return;
     final now = DateTime.now();
-    final due = _profiles
-        .where((profile) {
-          if (profile.kind != ProfileKind.subscription) return false;
-          if (profile.subscriptionUrl.trim().isEmpty) return false;
-          if (profile.updateOnStartup) return true;
-          if (!profile.autoUpdateEnabled) return false;
-          return now.difference(profile.updatedAt).inHours >=
-              profile.autoUpdateHours;
+    final due = _subscriptions
+        .where((sub) {
+          if (sub.kind != SubscriptionKind.remoteUrl) return false;
+          if (sub.subscriptionUrl.trim().isEmpty) return false;
+          if (sub.updateOnStartup) return true;
+          if (!sub.autoUpdateEnabled) return false;
+          return now.difference(sub.updatedAt).inHours >= sub.autoUpdateHours;
         })
         .toList(growable: false);
     if (due.isEmpty) return;
 
     var refreshed = 0;
-    var activeRefreshed = false;
     for (final target in due) {
       try {
-        final updated = await _fetchUpdatedSubscription(target);
-        await _replaceProfile(updated, silent: true);
+        final result = await _fetcher.fetchFromUrl(target.subscriptionUrl);
+        final updated = target.copyWith(
+          updatedAt: DateTime.now(),
+          nodes: result.payload.nodes,
+          quota: result.quota ?? target.quota,
+          clearLastError: true,
+        );
+        _subscriptions = [
+          for (final sub in _subscriptions)
+            if (sub.id == target.id) updated else sub,
+        ];
         refreshed++;
-        if (target.id == _activeProfileId) activeRefreshed = true;
       } catch (_) {
         // 离线 / 订阅端错误一律静默：启动期不打扰用户。
       }
     }
     if (refreshed > 0) {
-      // 活动配置的 raw JSON 可能带新的 DNS / 路由，必须重新对齐设置，
-      // 但不能把用户已配置的覆盖设置与动态分流规则洗掉。
-      if (activeRefreshed) {
-        await _syncDnsRouteFromActiveProfile(preserveUserOverrides: true);
-      }
+      await _persistSubscriptions();
       _pushAppLog('info', '已静默刷新 $refreshed 个到期订阅');
       notifyListeners();
     }
   }
 
   Future<void> saveCustomRawJson(String profileId, String rawJson) async {
-    final idx = _profiles.indexWhere((p) => p.id == profileId);
-    if (idx < 0) return;
-    final parsed = ShareUriParser.parsePayload(rawJson);
-    if (parsed.rawSingBoxJson == null) {
-      throw const FormatException('输入内容不是合法的 JSON 对象');
-    }
-    final engine = await _resolveEngine();
-    final workDir = await _storage.getRuntimeWorkDir();
-    final patched = _synthesizeProfile(
-      _profiles[idx].copyWith(
-        rawSingBoxJson: parsed.rawSingBoxJson,
-        nodes: parsed.nodes,
-      ),
-    );
-    final checked = await engine.isAvailable() &&
-        (engine is! MobileMethodChannelEngine || engine.supportsCoreCheck);
-    if (checked) {
-      await engine.checkConfig(patched, workDir: workDir);
-    }
-
-    final updated = _profiles[idx].copyWith(
-      updatedAt: DateTime.now(),
-      nodes: parsed.nodes,
-      rawSingBoxJson: parsed.rawSingBoxJson,
-    );
-    await _replaceProfile(updated);
-    if (_activeProfileId == profileId) {
-      // 用户刚改的就是当前配置：界面上的 DNS / 路由要跟着新 JSON 走。
-      await _syncDnsRouteFromActiveProfile();
-    }
-    _infoBanner = checked ? 'JSON 配置已通过核心校验并保存' : 'JSON 已保存，未进行内核校验';
-    if (isConnected && _activeProfileId == profileId) {
-      await reloadTunnelIfRunning();
-    }
-    notifyListeners();
+    await updateRawKernelConfig(profileId, rawJson: rawJson);
   }
 
-  /// 模拟作为新配置激活时的设置同步与运行时覆盖，不写入配置、不启动隧道。
+  /// 模拟原生直通配置在本机生效时的最小控制面衔接，不写入配置、不启动隧道。
   ConfigDocument previewRuntimeDocument(ConfigDocument source) {
-    final parsed = ShareUriParser.parsePayload(source.source);
-    final profile = ProfileEntry(
-      id: 'preview',
+    final previewConfig = KernelConfig(
+      id: 'preview-raw',
       name: '预览',
-      kind: ProfileKind.localConfig,
+      mode: KernelConfigMode.rawPassthrough,
       updatedAt: DateTime.now(),
-      nodes: parsed.nodes,
-      rawSingBoxJson: source.source,
-      selectedOutboundTag: parsed.nodes.firstOrNull?.tag ?? 'direct',
+      raw: RawKernelSpec(
+        rawJson: source.source,
+        takeoverLocalInbounds: true,
+      ),
     );
-    final imported = importDnsRouteFromConfig(source.root, _settings);
-    return ConfigDocument.parse(_synthesizeProfile(profile, settings: imported.settings));
+    return ConfigDocument.parse(compileKernelConfig(previewConfig).configJson);
   }
 
   /// 在打开迁移检查时重新读取，设置页切换引擎后旧的状态可能仍在显示。
@@ -2808,7 +3330,10 @@ class AppController extends ChangeNotifier {
     return ConfigCompatibility.normalize(await engine.getCoreVersion());
   }
 
-  Future<String> validateConfigJson(String configJson, {String? targetVersion}) async {
+  Future<String> validateConfigJson(
+    String configJson, {
+    String? targetVersion,
+  }) async {
     ConfigDocument.parse(configJson).validate();
     final engine = await _resolveEngine();
     if (!await engine.isAvailable()) throw StateError('未找到可用内核，无法校验');
@@ -2819,7 +3344,8 @@ class AppController extends ChangeNotifier {
       return '仅通过 JSON 结构与引用检查，iOS 当前无法调用内核校验';
     }
     final version = ConfigCompatibility.normalize(await engine.getCoreVersion());
-    if (targetVersion != null && ConfigCompatibility.normalize(targetVersion) != version) {
+    if (targetVersion != null &&
+        ConfigCompatibility.normalize(targetVersion) != version) {
       throw StateError('目标版本与当前内核不一致，请重新打开检查面板');
     }
     final workDir = await _storage.getRuntimeWorkDir();
@@ -2828,36 +3354,12 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> deleteProfile(String profileId) async {
-    if (_profiles.length <= 1) {
-      _errorBanner = '至少保留一个配置文件';
-      notifyListeners();
+    if (_subscriptions.any((s) => s.id == profileId)) {
+      await deleteSubscription(profileId);
       return;
     }
-    _profiles = _profiles.where((p) => p.id != profileId).toList();
-    _groupResolver.invalidate();
-    if (_activeProfileId == profileId) {
-      _activeProfileId = _profiles.first.id;
-      await _storage.saveActiveProfileId(_activeProfileId);
-      await _syncDnsRouteFromActiveProfile();
-      if (isConnected) {
-        await reloadTunnelIfRunning();
-      }
-    }
-    await _storage.saveProfiles(_profiles);
-    notifyListeners();
-  }
-
-  Future<void> _replaceProfile(
-    ProfileEntry updated, {
-    bool silent = false,
-  }) async {
-    _profiles = _profiles
-        .map((item) => item.id == updated.id ? updated : item)
-        .toList();
-    _groupResolver.invalidate();
-    await _storage.saveProfiles(_profiles);
-    if (!silent) {
-      notifyListeners();
+    if (_kernelConfigs.any((c) => c.id == profileId)) {
+      await deleteKernelConfig(profileId);
     }
   }
 
@@ -2893,7 +3395,7 @@ class AppController extends ChangeNotifier {
     }
 
     add(_settings.effectiveRouteProxyOutboundTag);
-    add(logicalDirectTag);
+    add('direct');
     add('reject');
     for (final group in displayGroups) {
       add(group.name);
@@ -2927,7 +3429,7 @@ class AppController extends ChangeNotifier {
     }
 
     // 一次性收集当前配置里真实存在的目标，避免逐条规则重复合成策略组。
-    final knownOutbounds = <String>{logicalProxyTag, logicalDirectTag};
+    final knownOutbounds = <String>{'proxy', 'direct'};
     for (final node in activeNodes) {
       knownOutbounds.add(node.tag);
     }

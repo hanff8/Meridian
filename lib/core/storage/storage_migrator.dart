@@ -73,17 +73,7 @@ class StorageMigrator {
 
     for (final profile in legacyProfiles) {
       if (profile.id == legacyActiveProfileId) {
-        legacySelectedByGroup.addAll(profile.selectedOutboundsByGroup);
-        if (profile.selectedOutboundTag.isNotEmpty) {
-          legacySelectedByGroup.putIfAbsent(
-            'proxy',
-            () => profile.selectedOutboundTag,
-          );
-          legacySelectedByGroup.putIfAbsent(
-            'connect',
-            () => profile.selectedOutboundTag,
-          );
-        }
+        legacySelectedByGroup.addAll(_extractSavedSelections(profile));
       }
 
       if (profile.kind == ProfileKind.subscription) {
@@ -188,7 +178,7 @@ class StorageMigrator {
         legacySettings.remoteDns != 'https://1.1.1.1/dns-query' ||
         legacySettings.directDns != '223.5.5.5';
 
-    String fallbackManagedActiveId = KernelConfigCatalog.defaultManagedId;
+    String fallbackManagedActiveId = KernelConfigCatalog.ruleLiteId;
     if (hasCustomDnsOrRoute) {
       kernelConfigs.insert(
         0,
@@ -208,7 +198,7 @@ class StorageMigrator {
     for (final builtIn in KernelConfigCatalog.builtIns(timestamp: timestamp)) {
       if (!existingIds.add(builtIn.id)) continue;
       final withSelection =
-          builtIn.id == KernelConfigCatalog.defaultManagedId &&
+          builtIn.id == KernelConfigCatalog.ruleLiteId &&
               !hasCustomDnsOrRoute
           ? builtIn.copyWith(selectedOutboundsByGroup: legacySelectedByGroup)
           : builtIn;
@@ -332,9 +322,10 @@ class StorageMigrator {
 
   Map<String, String> _extractSavedSelections(ProfileEntry profile) {
     final map = Map<String, String>.from(profile.selectedOutboundsByGroup);
-    if (profile.selectedOutboundTag.isNotEmpty) {
-      map.putIfAbsent('proxy', () => profile.selectedOutboundTag);
-      map.putIfAbsent('connect', () => profile.selectedOutboundTag);
+    if (profile.selectedOutboundTag.isNotEmpty &&
+        !map.containsKey('proxy') &&
+        !map.containsKey('connect')) {
+      map['proxy'] = profile.selectedOutboundTag;
     }
     return map;
   }

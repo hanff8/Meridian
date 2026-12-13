@@ -207,7 +207,7 @@ void main() {
       expect(configsLoaded.configs.isNotEmpty, isTrue);
       expect(
         configsLoaded.activeConfigId,
-        KernelConfigCatalog.defaultManagedId,
+        KernelConfigCatalog.ruleLiteId,
       );
 
       // Legacy files remain intact as backup

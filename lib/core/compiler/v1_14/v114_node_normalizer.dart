@@ -73,7 +73,10 @@ class V114NormalizedNodes {
         final candidateName = '$prefix${tag.trim()}';
         if (!matcher.accepts(candidateName)) continue;
 
+        final server = outbound['server'];
+        final hasEndpoint = server is String && server.trim().isNotEmpty;
         if (sourceSpec.deduplicateNodes &&
+            hasEndpoint &&
             !fingerprints.add(canonicalJson({...outbound}..remove('tag')))) {
           duplicates++;
           continue;
