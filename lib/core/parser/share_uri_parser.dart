@@ -19,6 +19,14 @@ class ShareUriParser {
     'urltest',
   };
 
+  /// 仅提取代理节点列表（纯节点订阅模式）。
+  ///
+  /// 即使输入是完整的 sing-box JSON 配置，也只提取非内置的代理出站节点，
+  /// 不保留机场自带的路由 / DNS / 入站配置。
+  static List<ProxyNode> parseNodesOnly(String rawInput) {
+    return parsePayload(rawInput).nodes;
+  }
+
   /// Parses either a sing-box JSON document, a Base64-encoded subscription,
   /// or newline-delimited proxy share URIs.
   static ParsedSubscriptionPayload parsePayload(String rawInput) {

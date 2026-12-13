@@ -4,11 +4,15 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../models/app_settings.dart';
+import '../models/app_settings_bundle.dart';
 import '../models/config_generator_recipe.dart';
 import '../models/deploy_settings.dart';
+import '../models/kernel_config.dart';
 import '../models/profile_entry.dart';
+import '../models/subscription.dart';
 import '../parser/share_uri_parser.dart';
 import '../system_proxy/system_proxy_snapshot.dart';
+import 'storage_migrator.dart';
 
 /// Windows 便携包标记文件。
 ///
@@ -489,5 +493,193 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
     final file = File('$base/system_proxy_journal.json');
     final tmp = File('$base/system_proxy_journal.json.tmp');
     await _writeJsonAtomically(tmp, file, journal.toJsonString());
+  }
+
+  // =========================================================================
+  // 三层解耦持久化 API：subscriptions.json / kernel_configs.json / app_settings.json
+  // =========================================================================
+
+  /// 若检测到存量旧版文件且尚未生成新三层文件，执行一次性无损迁移并落盘。
+  /// 旧文件保持原样不删除，方便必要时回退。
+  Future<StorageMigrationResult?> ensureMigratedIfNeeded() async {
+    final base = await getBaseDir();
+    final result = await const StorageMigrator().migrateDirectoryIfNeeded(base);
+    if (result == null) return null;
+    await saveSubscriptions(result.subscriptions);
+    await saveKernelConfigs(
+      result.kernelConfigs,
+      activeConfigId: result.activeKernelConfigId,
+    );
+    await saveAppSettingsBundle(result.settingsBundle);
+    return result;
+  }
+
+  Future<AppSettingsBundle> loadAppSettingsBundle() async {
+    await ensureMigratedIfNeeded();
+    final base = await getBaseDir();
+    final file = File('$base/${StorageMigrator.appSettingsFileName}');
+    if (!file.existsSync()) {
+      return const AppSettingsBundle();
+    }
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is Map) {
+        return AppSettingsBundle.fromJson(Map<String, dynamic>.from(decoded));
+      }
+      return const AppSettingsBundle();
+    } catch (_) {
+      return const AppSettingsBundle();
+    }
+  }
+
+  Future<void> saveAppSettingsBundle(AppSettingsBundle bundle) async {
+    final base = await getBaseDir();
+    final file = File('$base/${StorageMigrator.appSettingsFileName}');
+    final tmp = File('$base/${StorageMigrator.appSettingsFileName}.tmp');
+    await _writeJsonAtomically(
+      tmp,
+      file,
+      const JsonEncoder.withIndent('  ').convert(bundle.toJson()),
+    );
+  }
+
+  Future<List<Subscription>> loadSubscriptions() async {
+    await ensureMigratedIfNeeded();
+    final base = await getBaseDir();
+    final file = File('$base/${StorageMigrator.subscriptionsFileName}');
+    if (!file.existsSync()) {
+      return _seedStarterSubscriptions();
+    }
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      final list = decoded is Map
+          ? (decoded['subscriptions'] as List? ?? const <dynamic>[])
+          : (decoded is List ? decoded : const <dynamic>[]);
+      return list
+          .whereType<Map>()
+          .map(
+            (item) => Subscription.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList();
+    } catch (_) {
+      return _seedStarterSubscriptions();
+    }
+  }
+
+  Future<void> saveSubscriptions(List<Subscription> subscriptions) async {
+    final base = await getBaseDir();
+    final file = File('$base/${StorageMigrator.subscriptionsFileName}');
+    final tmp = File('$base/${StorageMigrator.subscriptionsFileName}.tmp');
+    final payload = <String, dynamic>{
+      'schemaVersion': 1,
+      'subscriptions': subscriptions.map((s) => s.toJson()).toList(),
+    };
+    await _writeJsonAtomically(
+      tmp,
+      file,
+      const JsonEncoder.withIndent('  ').convert(payload),
+    );
+  }
+
+  Future<({List<KernelConfig> configs, String activeConfigId})>
+  loadKernelConfigs() async {
+    await ensureMigratedIfNeeded();
+    final base = await getBaseDir();
+    final file = File('$base/${StorageMigrator.kernelConfigsFileName}');
+    if (!file.existsSync()) {
+      final builtIns = KernelConfigCatalog.builtIns(timestamp: DateTime.now());
+      const activeId = KernelConfigCatalog.defaultManagedId;
+      await saveKernelConfigs(builtIns, activeConfigId: activeId);
+      return (configs: builtIns, activeConfigId: activeId);
+    }
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) {
+        final builtIns = KernelConfigCatalog.builtIns(timestamp: DateTime.now());
+        return (
+          configs: builtIns,
+          activeConfigId: KernelConfigCatalog.defaultManagedId,
+        );
+      }
+      final rawList = decoded['configs'] as List? ?? const <dynamic>[];
+      final stored = rawList
+          .whereType<Map>()
+          .map(
+            (item) => KernelConfig.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList();
+      final merged = _mergeBuiltInKernelConfigs(stored);
+      final rawActive = (decoded['activeConfigId'] as String?)?.trim() ?? '';
+      final activeId = merged.any((c) => c.id == rawActive)
+          ? rawActive
+          : merged.first.id;
+      return (configs: merged, activeConfigId: activeId);
+    } catch (_) {
+      final builtIns = KernelConfigCatalog.builtIns(timestamp: DateTime.now());
+      return (
+        configs: builtIns,
+        activeConfigId: KernelConfigCatalog.defaultManagedId,
+      );
+    }
+  }
+
+  Future<void> saveKernelConfigs(
+    List<KernelConfig> configs, {
+    required String activeConfigId,
+  }) async {
+    final base = await getBaseDir();
+    final file = File('$base/${StorageMigrator.kernelConfigsFileName}');
+    final tmp = File('$base/${StorageMigrator.kernelConfigsFileName}.tmp');
+    final payload = <String, dynamic>{
+      'schemaVersion': 1,
+      'activeConfigId': activeConfigId,
+      'configs': configs.map((c) => c.toJson()).toList(),
+    };
+    await _writeJsonAtomically(
+      tmp,
+      file,
+      const JsonEncoder.withIndent('  ').convert(payload),
+    );
+  }
+
+  List<KernelConfig> _mergeBuiltInKernelConfigs(List<KernelConfig> stored) {
+    final storedIds = stored.map((c) => c.id).toSet();
+    final merged = List<KernelConfig>.from(stored);
+    for (final builtIn in KernelConfigCatalog.builtIns(timestamp: DateTime.now())) {
+      if (!storedIds.contains(builtIn.id)) {
+        merged.add(builtIn);
+      }
+    }
+    return merged;
+  }
+
+  Future<List<Subscription>> _seedStarterSubscriptions() async {
+    const starterPayload = '''
+vless://7c8d9e0f-1a2b-4c3d-8e9f-0a1b2c3d4e5f@hk-eqx-01.merdian.example:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.cloudflare.com&fp=chrome&pbk=mK7vR2xP9qL4wN8zB5tY1cF6hJ3dG0sA7uE2iO4pQ8A&sid=6ba85179e30d4fc2#香港%20Equinix%20Reality%2001
+hysteria2://merdian-hy2-secret@tyo-bbix-02.merdian.example:8443?sni=tyo-bbix-02.merdian.example&alpn=h3#东京%20BBIX%20Hysteria2
+trojan://merdian-trojan-pass@sgp-ntt-01.merdian.example:443?security=tls&sni=sgp-ntt-01.merdian.example&type=ws&path=%2Fws-stream&host=sgp-ntt-01.merdian.example#新加坡%20NTT%20Trojan
+ss://YWVzLTI1Ni1nY206bWVyaWRpYW4tc3MtMjU2LWtleQ@lax-cn2-01.merdian.example:8388#洛杉矶%20GIA%20Shadowsocks
+vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?encryption=none&security=tls&sni=fra-decix-01.merdian.example&type=grpc&serviceName=merdian-tun#法兰克福%20DE-CIX%20gRPC
+''';
+    final nodes = ShareUriParser.parseNodesOnly(starterPayload);
+    final expireSec =
+        DateTime.now().add(const Duration(days: 28)).millisecondsSinceEpoch ~/
+        1000;
+    final starter = Subscription(
+      id: 'starter-global-mesh',
+      name: '示例多协议节点组',
+      kind: SubscriptionKind.builtIn,
+      enabled: true,
+      updatedAt: DateTime.now(),
+      nodes: nodes,
+      quota: SubscriptionQuota(
+        uploadBytes: 4 * 1024 * 1024 * 1024,
+        downloadBytes: 38 * 1024 * 1024 * 1024,
+        totalBytes: 200 * 1024 * 1024 * 1024,
+        expireEpochSec: expireSec,
+      ),
+    );
+    await saveSubscriptions([starter]);
+    return [starter];
   }
 }
