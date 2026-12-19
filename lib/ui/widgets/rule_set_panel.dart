@@ -1402,9 +1402,8 @@ class _SourceCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          Switch.adaptive(
+          Switch(
             value: source.enabled,
-            activeTrackColor: mc.accent,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             onChanged: onToggle,
           ),
@@ -1502,7 +1501,7 @@ class _RuleSetEntryCard extends StatelessWidget {
                 height: 24,
                 child: FittedBox(
                   fit: BoxFit.contain,
-                  child: Switch.adaptive(
+                  child: Switch(
                     value: entry.enabled,
                     activeTrackColor: mc.signalUp,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1681,9 +1680,8 @@ class _ToggleRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 14),
-        Switch.adaptive(
+        Switch(
           value: value,
-          activeTrackColor: mc.accent,
           onChanged: onChanged,
         ),
       ],

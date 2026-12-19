@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../state/app_controller.dart';
-import '../theme/meridian_theme.dart';
 import 'kernel_configs_screen.dart';
 import 'subscriptions_screen.dart';
 
@@ -46,25 +45,16 @@ class _MobileConfigHubScreenState extends State<MobileConfigHubScreen>
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
     return Column(
       children: [
         Material(
-          color: mc.surface,
-          child: Column(
-            children: [
-              TabBar(
-                controller: _tabController,
-                labelColor: mc.accent,
-                unselectedLabelColor: mc.inkSecondary,
-                indicatorColor: mc.accent,
-                indicatorWeight: 2.5,
-                tabs: const [
-                  Tab(text: '订阅'),
-                  Tab(text: '内核配置'),
-                ],
-              ),
-              Divider(height: 1, color: mc.border),
+          color: colorScheme.surfaceContainerLow,
+          child: TabBar(
+            controller: _tabController,
+            tabs: const [
+              Tab(text: '订阅'),
+              Tab(text: '内核配置'),
             ],
           ),
         ),

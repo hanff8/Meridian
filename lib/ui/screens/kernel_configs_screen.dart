@@ -6,6 +6,7 @@ import '../../core/compiler/singbox_target_version.dart';
 import '../../core/config/app_grouper.dart';
 import '../../core/models/kernel_config.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/json_code_viewer.dart';
 import '../widgets/meridian_components.dart';
@@ -62,7 +63,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
     try {
       final result = widget.controller.compileKernelConfig(config);
       if (!mounted) return;
-      await showDialog<void>(
+      await showMeridianDialog<void>(
         context: context,
         builder: (dialogContext) => MeridianDialog(
           title: '运行配置预览 · ${config.name}',
@@ -152,7 +153,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
     var overrideInbound = spec.inboundOverride.enabled;
     String? errorText;
 
-    await showDialog<void>(
+    await showMeridianDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
@@ -452,7 +453,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
     var takeover = editing?.raw.takeoverLocalInbounds ?? true;
     String? errorText;
 
-    await showDialog<void>(
+    await showMeridianDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => MeridianDialog(
@@ -672,6 +673,7 @@ class _KernelConfigCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     final managed = config.managed;
 
@@ -679,161 +681,172 @@ class _KernelConfigCard extends StatelessWidget {
             SubscriptionBindingMode.allEnabled
         ? '绑定：全部已启用订阅 ($enabledSubscriptionCount)'
         : '绑定：指定 ${managed.nodeSource.subscriptionIds.length} 个订阅';
+    final cardBg = isActive
+        ? Color.alphaBlend(
+            colorScheme.primaryContainer.withValues(alpha: 0.34),
+            colorScheme.surfaceContainerLow,
+          )
+        : colorScheme.surfaceContainerLow;
 
-    return MeridianCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      config.name,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: mc.inkPrimary,
+    return RepaintBoundary(
+      child: MeridianCard(
+        highlighted: isActive,
+        highlightColor: colorScheme.primary,
+        backgroundColor: cardBg,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        config.name,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: colorScheme.onSurface,
+                        ),
                       ),
-                    ),
-                    if (isActive)
+                      if (isActive)
+                        MeridianPill(
+                          text: '当前生效',
+                          dotColor: mc.signalUp,
+                          fg: mc.signalUp,
+                          bg: mc.signalUpSoft,
+                        ),
                       MeridianPill(
-                        text: '当前生效',
-                        dotColor: mc.signalUp,
-                        fg: mc.signalUp,
-                        bg: mc.signalUpSoft,
+                        text: config.mode.label,
+                        fg: config.isManaged ? colorScheme.primary : mc.warning,
+                        bg: config.isManaged
+                            ? colorScheme.primaryContainer
+                            : mc.warningSoft,
                       ),
-                    MeridianPill(
-                      text: config.mode.label,
-                      fg: config.isManaged ? mc.accent : mc.warning,
-                      bg: config.isManaged
-                          ? mc.accentSoft
-                          : mc.warningSoft,
-                    ),
-                    MeridianPill(
-                      text: config.scenario.label,
-                      fg: mc.inkSecondary,
-                      bg: mc.surfaceRecessed,
-                    ),
-                    if (config.isBuiltIn)
                       MeridianPill(
-                        text: '内置预设',
-                        fg: mc.inkMuted,
+                        text: config.scenario.label,
+                        fg: mc.inkSecondary,
                         bg: mc.surfaceRecessed,
                       ),
-                  ],
+                      if (config.isBuiltIn)
+                        MeridianPill(
+                          text: '内置预设',
+                          fg: mc.inkMuted,
+                          bg: mc.surfaceRecessed,
+                        ),
+                    ],
+                  ),
                 ),
+                if (!isActive)
+                  FilledButton.tonal(
+                    onPressed: onActivate,
+                    child: const Text('启用'),
+                  ),
+              ],
+            ),
+            if (config.description.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                config.description,
+                style: TextStyle(fontSize: 12.5, color: mc.inkSecondary),
               ),
-              if (!isActive)
-                FilledButton.tonal(
-                  onPressed: onActivate,
-                  child: const Text('启用'),
-                ),
             ],
-          ),
-          if (config.description.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              config.description,
-              style: TextStyle(fontSize: 12.5, color: mc.inkSecondary),
+            const SizedBox(height: 10),
+            if (config.isManaged)
+              Wrap(
+                spacing: 10,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    bindingLabel,
+                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                  ),
+                  Text(
+                    managed.inboundOverride.enabled
+                        ? '入站：方案独立覆写'
+                        : '入站：继承本机运行参数',
+                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                  ),
+                  Text(
+                    '分流：${managed.route.ruleSource.label}',
+                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                  ),
+                  if (managed.dns.enableFakeIp)
+                    Text(
+                      'DNS：FakeIP',
+                      style: TextStyle(fontSize: 12, color: colorScheme.primary),
+                    ),
+                ],
+              )
+            else
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    config.raw.takeoverLocalInbounds
+                        ? '入站：接管本机 Mixed / TUN'
+                        : '入站：按原文运行',
+                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                  ),
+                  if (config.raw.hasSourceUrl)
+                    Text(
+                      '来源：${config.raw.sourceUrl}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onOpenRouting != null)
+                  FilledButton.tonalIcon(
+                    onPressed: onOpenRouting,
+                    icon: const Icon(Icons.alt_route_rounded, size: 16),
+                    label: const Text('编辑路由与 DNS'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: Text(config.isManaged ? '编辑方案' : '编辑原文'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onPreview,
+                  icon: const Icon(Icons.code_rounded, size: 16),
+                  label: const Text('编译预览'),
+                ),
+                if (onRefreshRaw != null)
+                  OutlinedButton.icon(
+                    onPressed: onRefreshRaw,
+                    icon: const Icon(Icons.sync_rounded, size: 16),
+                    label: const Text('拉取更新'),
+                  ),
+                if (onOpenDeploy != null &&
+                    config.scenario == KernelConfigScenario.openwrtRouter)
+                  OutlinedButton.icon(
+                    onPressed: onOpenDeploy,
+                    icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                    label: const Text('部署到 OpenWrt'),
+                  ),
+                if (onDelete != null)
+                  TextButton.icon(
+                    onPressed: onDelete,
+                    style: TextButton.styleFrom(foregroundColor: mc.danger),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                    label: const Text('删除'),
+                  ),
+              ],
             ),
           ],
-          const SizedBox(height: 10),
-          if (config.isManaged)
-            Wrap(
-              spacing: 10,
-              runSpacing: 6,
-              children: [
-                Text(
-                  bindingLabel,
-                  style: TextStyle(fontSize: 12, color: mc.inkSecondary),
-                ),
-                Text(
-                  managed.inboundOverride.enabled
-                      ? '入站：方案独立覆写'
-                      : '入站：继承本机运行参数',
-                  style: TextStyle(fontSize: 12, color: mc.inkSecondary),
-                ),
-                Text(
-                  '分流：${managed.route.ruleSource.label}',
-                  style: TextStyle(fontSize: 12, color: mc.inkSecondary),
-                ),
-                if (managed.dns.enableFakeIp)
-                  Text(
-                    'DNS：FakeIP',
-                    style: TextStyle(fontSize: 12, color: mc.accent),
-                  ),
-              ],
-            )
-          else
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              children: [
-                Text(
-                  config.raw.takeoverLocalInbounds
-                      ? '入站：接管本机 Mixed / TUN'
-                      : '入站：按原文运行',
-                  style: TextStyle(fontSize: 12, color: mc.inkSecondary),
-                ),
-                if (config.raw.hasSourceUrl)
-                  Text(
-                    '来源：${config.raw.sourceUrl}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
-                  ),
-              ],
-            ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(config.isManaged ? '编辑方案' : '编辑原文'),
-              ),
-              OutlinedButton.icon(
-                onPressed: onPreview,
-                icon: const Icon(Icons.code_rounded, size: 16),
-                label: const Text('编译预览'),
-              ),
-              if (onOpenRouting != null)
-                OutlinedButton.icon(
-                  onPressed: onOpenRouting,
-                  icon: const Icon(Icons.alt_route_rounded, size: 16),
-                  label: const Text('编辑路由与 DNS'),
-                ),
-              if (onRefreshRaw != null)
-                OutlinedButton.icon(
-                  onPressed: onRefreshRaw,
-                  icon: const Icon(Icons.sync_rounded, size: 16),
-                  label: const Text('拉取更新'),
-                ),
-              if (onOpenDeploy != null &&
-                  config.scenario == KernelConfigScenario.openwrtRouter)
-                OutlinedButton.icon(
-                  onPressed: onOpenDeploy,
-                  icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                  label: const Text('部署到 OpenWrt'),
-                ),
-              if (onDelete != null)
-                TextButton.icon(
-                  onPressed: onDelete,
-                  style: TextButton.styleFrom(foregroundColor: mc.danger),
-                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                  label: const Text('删除'),
-                ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

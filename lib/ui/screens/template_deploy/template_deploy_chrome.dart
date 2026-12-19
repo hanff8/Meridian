@@ -14,24 +14,24 @@ class TemplateDeploySegmentBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
     return DefaultTabController(
       length: 3,
       initialIndex: selectedIndex,
-      child: TabBar(
-        isScrollable: true,
-        tabAlignment: TabAlignment.start,
-        indicatorColor: mc.accent,
-        dividerColor: mc.border,
-        labelColor: mc.accent,
-        unselectedLabelColor: mc.inkSecondary,
-        labelStyle: Theme.of(context).textTheme.titleSmall,
-        onTap: onSelect,
-        tabs: const [
-          Tab(text: '配置生成器'),
-          Tab(text: '路由草稿编辑'),
-          Tab(text: 'OpenWrt 部署'),
-        ],
+      child: Material(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: TabBar(
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          onTap: onSelect,
+          tabs: const [
+            Tab(text: '配置生成器'),
+            Tab(text: '路由草稿编辑'),
+            Tab(text: 'OpenWrt 部署'),
+          ],
+        ),
       ),
     );
   }

@@ -555,9 +555,8 @@ class _ToggleRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 14),
-        Switch.adaptive(
+        Switch(
           value: value,
-          activeTrackColor: mc.accent,
           onChanged: onChanged,
         ),
       ],

@@ -672,9 +672,8 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
               ],
             ),
           ),
-          Switch.adaptive(
+          Switch(
             value: value,
-            activeTrackColor: mc.accent,
             onChanged: onChanged,
           ),
         ],
@@ -727,9 +726,8 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
           children: [
             Text('启用', style: _labelStyle(mc)),
             const Spacer(),
-            Switch.adaptive(
+            Switch(
               value: _bool(spec.key),
-              activeTrackColor: mc.accent,
               onChanged: (v) => setState(() => _values[spec.key] = v),
             ),
           ],

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/engine/core_download_service.dart';
 import '../../core/models/app_settings.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
@@ -267,22 +268,31 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          if (_error != null) ...[
-            _Banner(message: _error!, isError: true),
-            const SizedBox(height: 12),
-          ],
-          if (_notice != null) ...[
-            _Banner(message: _notice!, isError: false),
-            const SizedBox(height: 12),
-          ],
-          if (_source == CoreReleaseSource.htmlFallback) ...[
-            _Banner(
-              message: 'GitHub API 触发限流，已回退到发布页解析，'
-                  '版本号仍可用但缺少发布时间',
-              isError: false,
+          MeridianAnimatedVisibility(
+            visible: _error != null,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _Banner(message: _error ?? '', isError: true),
             ),
-            const SizedBox(height: 12),
-          ],
+          ),
+          MeridianAnimatedVisibility(
+            visible: _notice != null,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _Banner(message: _notice ?? '', isError: false),
+            ),
+          ),
+          MeridianAnimatedVisibility(
+            visible: _source == CoreReleaseSource.htmlFallback,
+            child: const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: _Banner(
+                message: 'GitHub API 触发限流，已回退到发布页解析，'
+                    '版本号仍可用但缺少发布时间',
+                isError: false,
+              ),
+            ),
+          ),
           _InstalledCard(
             installed: _installed,
             status: _updateStatus,
@@ -787,14 +797,13 @@ class _ChannelCard extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             if (busy && progress != null) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: progress!.totalBytes > 0 ? progress!.ratio : null,
-                  minHeight: 6,
-                  backgroundColor: mc.surfaceRecessed,
-                  valueColor: AlwaysStoppedAnimation(tint),
-                ),
+              LinearProgressIndicator(
+                value: progress!.totalBytes > 0 ? progress!.ratio : null,
+                minHeight: 6,
+                borderRadius: BorderRadius.circular(999),
+                backgroundColor:
+                    Theme.of(context).colorScheme.secondaryContainer,
+                color: tint,
               ),
               const SizedBox(height: 6),
               Text(
@@ -931,9 +940,8 @@ class _DownloadOptionsCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Switch.adaptive(
+              Switch(
                 value: viaProxy,
-                activeTrackColor: mc.accent,
                 onChanged: onViaProxyChanged,
               ),
             ],

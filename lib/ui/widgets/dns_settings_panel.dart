@@ -684,9 +684,8 @@ class _CustomServerCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          Switch.adaptive(
+          Switch(
             value: server.enabled,
-            activeTrackColor: mc.accent,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             onChanged: locked ? null : onToggle,
           ),
@@ -819,9 +818,8 @@ class _ToggleRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 14),
-        Switch.adaptive(
+        Switch(
           value: value,
-          activeTrackColor: mc.accent,
           onChanged: onChanged,
         ),
       ],

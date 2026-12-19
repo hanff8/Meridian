@@ -8,6 +8,7 @@ import '../../core/engine/subprocess_engine.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/platform/windows_autostart.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import 'core_download_screen.dart';
@@ -396,7 +397,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _SettingRow(
                     title: '允许局域网设备接入 (0.0.0.0)',
                     subtitle: '开启后同一局域网下的手机或终端可共享当前设备代理端口',
-                    trailing: Switch.adaptive(
+                    onTap: () => setState(() => _allowLan = !_allowLan),
+                    trailing: Switch(
                       value: _allowLan,
                       mouseCursor: SystemMouseCursors.click,
                       onChanged: (v) => setState(() => _allowLan = v),
@@ -414,7 +416,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _SettingRow(
                     title: '启用 TUN 虚拟网卡',
                     subtitle: '通过系统虚拟网卡接管全局流量；移动端为系统 VPN 隧道',
-                    trailing: Switch.adaptive(
+                    onTap: () => setState(() => _tunEnabled = !_tunEnabled),
+                    trailing: Switch(
                       value: _tunEnabled,
                       mouseCursor: SystemMouseCursors.click,
                       onChanged: (v) => setState(() => _tunEnabled = v),
@@ -449,7 +452,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _SettingRow(
                     title: '严格路由防泄漏 (strict_route)',
                     subtitle: '防止开启 TUN 时系统多网卡环境产生 DNS 或 UDP 旁路泄漏',
-                    trailing: Switch.adaptive(
+                    onTap: () =>
+                        setState(() => _tunStrictRoute = !_tunStrictRoute),
+                    trailing: Switch(
                       value: _tunStrictRoute,
                       mouseCursor: SystemMouseCursors.click,
                       onChanged: (v) => setState(() => _tunStrictRoute = v),
@@ -568,25 +573,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         label: Text(_coreManagerExpanded ? '收起' : '管理内核版本'),
                       ),
                     ),
-                    if (_coreManagerExpanded) ...[
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: mc.surfaceRecessed,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: mc.border),
-                          ),
-                          child: SizedBox(
-                            height: 560,
-                            child: CoreDownloadScreen(
-                              controller: widget.controller,
+                    MeridianExpandable(
+                      expanded: _coreManagerExpanded,
+                      unmountWhenCollapsed: true,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: mc.surfaceRecessed,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .outlineVariant,
+                              ),
+                            ),
+                            child: SizedBox(
+                              height: 560,
+                              child: CoreDownloadScreen(
+                                controller: widget.controller,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ],
+                    ),
                   ] else
                     _MobileKernelInfoCard(controller: widget.controller),
                 ],
@@ -636,7 +649,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     subtitle: widget.controller.settings.darkMode
                         ? '已使用深色外观'
                         : '已使用浅色外观',
-                    trailing: Switch.adaptive(
+                    onTap: () => widget.controller.toggleDarkMode(),
+                    trailing: Switch(
                       value: widget.controller.settings.darkMode,
                       mouseCursor: SystemMouseCursors.click,
                       onChanged: (_) => widget.controller.toggleDarkMode(),
@@ -649,7 +663,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _SettingRow(
                       title: '开机自启动',
                       subtitle: '写入当前用户注册表 Run 项，登录 Windows 后自动启动 Meridian',
-                      trailing: Switch.adaptive(
+                      onTap: () => setState(
+                        () => _launchAtStartup = !_launchAtStartup,
+                      ),
+                      trailing: Switch(
                         value: _launchAtStartup,
                         mouseCursor: SystemMouseCursors.click,
                         onChanged: (v) => setState(() => _launchAtStartup = v),
@@ -659,7 +676,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _SettingRow(
                       title: '关闭窗口时最小化到系统托盘',
                       subtitle: '关闭主窗口不退出进程，代理与内核继续运行',
-                      trailing: Switch.adaptive(
+                      onTap: () => setState(
+                        () => _minimizeToTrayOnClose = !_minimizeToTrayOnClose,
+                      ),
+                      trailing: Switch(
                         value: _minimizeToTrayOnClose,
                         mouseCursor: SystemMouseCursors.click,
                         onChanged: (v) =>
@@ -670,7 +690,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _SettingRow(
                       title: '退出程序时自动还原系统代理',
                       subtitle: '退出前恢复接管前的系统代理设置，避免断网',
-                      trailing: Switch.adaptive(
+                      onTap: () => setState(
+                        () => _restoreSystemProxyOnExit =
+                            !_restoreSystemProxyOnExit,
+                      ),
+                      trailing: Switch(
                         value: _restoreSystemProxyOnExit,
                         mouseCursor: SystemMouseCursors.click,
                         onChanged: (v) =>
@@ -949,37 +973,54 @@ class _SettingsSectionCardState extends State<_SettingsSectionCard> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final motionDuration = MeridianMotion.duration(
+      context,
+      MeridianMotion.medium1,
+    );
     return MeridianCard(
       radius: 16,
       padding: EdgeInsets.all(MeridianTheme.isCompact(context) ? 16 : 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: MeridianSectionHeader(
-                title: widget.title,
-                icon: widget.icon,
-                iconColor: context.mc.accent,
-                trailing: Icon(
-                  _expanded
-                      ? Icons.expand_less_rounded
-                      : Icons.expand_more_rounded,
-                  size: 18,
-                  color: context.mc.inkMuted,
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: MeridianSectionHeader(
+                  title: widget.title,
+                  icon: widget.icon,
+                  iconColor: colorScheme.primary,
+                  trailing: AnimatedRotation(
+                    turns: _expanded ? 0.5 : 0.0,
+                    duration: motionDuration,
+                    curve: MeridianMotion.emphasizedDecelerate,
+                    child: Icon(
+                      Icons.expand_more_rounded,
+                      size: 20,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-          if (_expanded) ...[
-            const SizedBox(height: 12),
-            const Divider(),
-            const SizedBox(height: 16),
-            ...widget.children,
-          ],
+          MeridianExpandable(
+            expanded: _expanded,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 12),
+                const Divider(),
+                const SizedBox(height: 16),
+                ...widget.children,
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -992,45 +1033,60 @@ class _SettingRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.trailing,
+    this.onTap,
   });
 
   final String title;
   final String subtitle;
   final Widget trailing;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: mc.inkPrimary,
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurface,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.5,
-                  color: mc.inkSecondary,
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.5,
+                    color: mc.inkSecondary,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 14),
-        trailing,
-      ],
+          const SizedBox(width: 14),
+          trailing,
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: row,
+      ),
     );
   }
 }

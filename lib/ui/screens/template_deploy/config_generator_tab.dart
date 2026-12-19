@@ -5,6 +5,7 @@ import '../../../core/config/rule_pipeline_inspector.dart';
 import '../../../core/models/config_generator_recipe.dart';
 import '../../../core/models/profile_entry.dart';
 import '../../../state/template_config_store.dart';
+import '../../theme/meridian_motion.dart';
 import '../../theme/meridian_theme.dart';
 import '../../widgets/json_code_viewer.dart';
 import '../../widgets/meridian_components.dart';

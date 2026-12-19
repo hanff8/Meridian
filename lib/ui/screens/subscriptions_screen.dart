@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/models/subscription.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
@@ -65,7 +66,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     var submitting = false;
     String? errorText;
 
-    await showDialog<void>(
+    await showMeridianDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => MeridianDialog(
@@ -157,7 +158,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     final contentCtrl = TextEditingController();
     String? errorText;
 
-    await showDialog<void>(
+    await showMeridianDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => MeridianDialog(
@@ -278,7 +279,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     var hours = sub.autoUpdateHours;
     var onStartup = sub.updateOnStartup;
 
-    await showDialog<void>(
+    await showMeridianDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => MeridianDialog(
@@ -346,7 +347,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   }
 
   Future<void> _openNodesPreviewDialog(Subscription sub) async {
-    await showDialog<void>(
+    await showMeridianDialog<void>(
       context: context,
       builder: (dialogContext) => ListenableBuilder(
         listenable: Listenable.merge([
@@ -503,7 +504,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
 
   Future<void> _openRenameDialog(Subscription sub) async {
     final ctrl = TextEditingController(text: sub.name);
-    await showDialog<void>(
+    await showMeridianDialog<void>(
       context: context,
       builder: (dialogContext) => MeridianDialog(
         title: '重命名订阅',
@@ -682,167 +683,192 @@ class _SubscriptionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     final quota = subscription.quota;
     final updatedLabel = DateFormat('MM-dd HH:mm').format(subscription.updatedAt);
+    final cardBg = subscription.enabled
+        ? Color.alphaBlend(
+            colorScheme.primaryContainer.withValues(alpha: 0.24),
+            colorScheme.surfaceContainerLow,
+          )
+        : colorScheme.surfaceContainerLow;
 
-    return MeridianCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      subscription.name,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: subscription.enabled
-                            ? mc.inkPrimary
-                            : mc.inkMuted,
+    return RepaintBoundary(
+      child: MeridianCard(
+        highlighted: subscription.enabled,
+        highlightColor: colorScheme.primary,
+        backgroundColor: cardBg,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        subscription.name,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: subscription.enabled
+                              ? colorScheme.onSurface
+                              : mc.inkMuted,
+                        ),
                       ),
-                    ),
-                    MeridianPill(
-                      text: subscription.kind.label,
-                      fg: mc.inkSecondary,
-                      bg: mc.surfaceRecessed,
-                    ),
-                    MeridianPill(
-                      text: '${subscription.nodes.length} 节点',
-                      fg: subscription.enabled ? mc.accent : mc.inkMuted,
-                      bg: subscription.enabled
-                          ? mc.accentSoft
-                          : mc.surfaceRecessed,
-                    ),
-                    if (!subscription.enabled)
                       MeridianPill(
-                        text: '已停用',
-                        fg: mc.inkMuted,
+                        text: subscription.kind.label,
+                        fg: mc.inkSecondary,
                         bg: mc.surfaceRecessed,
                       ),
-                  ],
+                      MeridianPill(
+                        text: '${subscription.nodes.length} 节点',
+                        fg: subscription.enabled
+                            ? colorScheme.primary
+                            : mc.inkMuted,
+                        bg: subscription.enabled
+                            ? colorScheme.primaryContainer
+                            : mc.surfaceRecessed,
+                      ),
+                      if (!subscription.enabled)
+                        MeridianPill(
+                          text: '已停用',
+                          fg: mc.inkMuted,
+                          bg: mc.surfaceRecessed,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              Switch.adaptive(
-                value: subscription.enabled,
-                onChanged: onToggleEnabled,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 14,
-            runSpacing: 4,
-            children: [
-              Text(
-                '更新于 $updatedLabel',
-                style: TextStyle(fontSize: 12, color: mc.inkSecondary),
-              ),
-              if (subscription.subscriptionUrl.isNotEmpty)
-                Text(
-                  subscription.subscriptionUrl,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                Switch(
+                  value: subscription.enabled,
+                  onChanged: onToggleEnabled,
                 ),
-            ],
-          ),
-          if (quota != null && quota.totalBytes > 0) ...[
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: quota.usageRatio,
-                minHeight: 5,
-                backgroundColor: mc.surfaceRecessed,
-                color: quota.usageRatio > 0.85 ? mc.warning : mc.accent,
-              ),
+              ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
             Wrap(
-              spacing: 12,
+              spacing: 14,
               runSpacing: 4,
-              alignment: WrapAlignment.spaceBetween,
               children: [
                 Text(
-                  '已用 ${_formatBytes(quota.usedBytes)} / ${_formatBytes(quota.totalBytes)}',
-                  style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+                  '更新于 $updatedLabel',
+                  style: TextStyle(fontSize: 12, color: mc.inkSecondary),
                 ),
-                if (quota.expireDate != null)
+                if (subscription.subscriptionUrl.isNotEmpty)
                   Text(
-                    '到期 ${DateFormat('yyyy-MM-dd').format(quota.expireDate!)}',
-                    style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+                    subscription.subscriptionUrl,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
                   ),
               ],
             ),
-          ],
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (onRefresh != null)
-                OutlinedButton.icon(
-                  onPressed: refreshing ? null : onRefresh,
-                  icon: refreshing
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.sync_rounded, size: 16),
-                  label: Text(refreshing ? '刷新中' : '刷新'),
+            if (quota != null && quota.totalBytes > 0) ...[
+              const SizedBox(height: 10),
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(
+                  begin: 0,
+                  end: quota.usageRatio.clamp(0.0, 1.0),
                 ),
-              OutlinedButton.icon(
-                key: ValueKey('sub-preview-${subscription.id}'),
-                onPressed: onPreviewNodes,
-                icon: const Icon(Icons.list_alt_rounded, size: 16),
-                label: const Text('查看节点'),
+                duration: MeridianMotion.duration(
+                  context,
+                  MeridianMotion.medium2,
+                ),
+                curve: MeridianMotion.emphasizedDecelerate,
+                builder: (context, value, _) => LinearProgressIndicator(
+                  value: value,
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(999),
+                  backgroundColor: colorScheme.secondaryContainer,
+                  color: quota.usageRatio > 0.85
+                      ? mc.warning
+                      : colorScheme.primary,
+                ),
               ),
-              if (onTestLatency != null)
-                OutlinedButton.icon(
-                  key: ValueKey('sub-test-${subscription.id}'),
-                  onPressed: testingLatency ? null : onTestLatency,
-                  icon: testingLatency
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.speed_rounded, size: 16),
-                  label: Text(testingLatency ? '测速中' : '节点测速'),
-                ),
-              if (onConfigureAutoUpdate != null)
-                OutlinedButton.icon(
-                  onPressed: onConfigureAutoUpdate,
-                  icon: const Icon(Icons.schedule_rounded, size: 16),
-                  label: Text(
-                    subscription.autoUpdateEnabled
-                        ? '每 ${subscription.autoUpdateHours}h 更新'
-                        : '自动更新',
+              const SizedBox(height: 5),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '已用 ${_formatBytes(quota.usedBytes)} / ${_formatBytes(quota.totalBytes)}',
+                    style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
                   ),
-                ),
-              TextButton.icon(
-                onPressed: onRename,
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('重命名'),
-              ),
-              TextButton.icon(
-                onPressed: onDelete,
-                style: TextButton.styleFrom(foregroundColor: mc.danger),
-                icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                label: const Text('删除'),
+                  if (quota.expireDate != null)
+                    Text(
+                      '到期 ${DateFormat('yyyy-MM-dd').format(quota.expireDate!)}',
+                      style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+                    ),
+                ],
               ),
             ],
-          ),
-        ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onRefresh != null)
+                  FilledButton.tonalIcon(
+                    onPressed: refreshing ? null : onRefresh,
+                    icon: refreshing
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sync_rounded, size: 16),
+                    label: Text(refreshing ? '刷新中' : '刷新'),
+                  ),
+                OutlinedButton.icon(
+                  key: ValueKey('sub-preview-${subscription.id}'),
+                  onPressed: onPreviewNodes,
+                  icon: const Icon(Icons.list_alt_rounded, size: 16),
+                  label: const Text('查看节点'),
+                ),
+                if (onTestLatency != null)
+                  OutlinedButton.icon(
+                    key: ValueKey('sub-test-${subscription.id}'),
+                    onPressed: testingLatency ? null : onTestLatency,
+                    icon: testingLatency
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.speed_rounded, size: 16),
+                    label: Text(testingLatency ? '测速中' : '节点测速'),
+                  ),
+                if (onConfigureAutoUpdate != null)
+                  OutlinedButton.icon(
+                    onPressed: onConfigureAutoUpdate,
+                    icon: const Icon(Icons.schedule_rounded, size: 16),
+                    label: Text(
+                      subscription.autoUpdateEnabled
+                          ? '每 ${subscription.autoUpdateHours}h 更新'
+                          : '自动更新',
+                    ),
+                  ),
+                TextButton.icon(
+                  onPressed: onRename,
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text('重命名'),
+                ),
+                TextButton.icon(
+                  onPressed: onDelete,
+                  style: TextButton.styleFrom(foregroundColor: mc.danger),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                  label: const Text('删除'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -535,9 +535,8 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
               ],
             ),
           ),
-          Switch.adaptive(
+          Switch(
             value: value,
-            activeTrackColor: mc.accent,
             onChanged: onChanged,
           ),
         ],
@@ -590,9 +589,8 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
           children: [
             Text('启用', style: _labelStyle(mc)),
             const Spacer(),
-            Switch.adaptive(
+            Switch(
               value: _bool(spec.key),
-              activeTrackColor: mc.accent,
               onChanged: (v) => setState(() => _values[spec.key] = v),
             ),
           ],

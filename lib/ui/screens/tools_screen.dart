@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/models/app_settings.dart';
 import '../../state/app_controller.dart';
 import '../shell/meridian_shell.dart' show MeridianTab;
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
@@ -155,7 +156,7 @@ class ToolsScreen extends StatelessWidget {
                   icon: Icons.info_outline_rounded,
                   title: '核心版本信息',
                   subtitle: '查看内置 sing-box 版本与设备架构',
-                  onTap: () => showDialog<void>(
+                  onTap: () => showMeridianDialog<void>(
                     context: context,
                     builder: (_) => _KernelInfoDialog(controller: controller),
                   ),
@@ -176,7 +177,8 @@ class _ToolGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -184,29 +186,36 @@ class _ToolGroup extends StatelessWidget {
           padding: const EdgeInsets.only(left: 4, bottom: 6),
           child: Text(
             title,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: mc.inkMuted,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
             ),
           ),
         ),
         MeridianCard(
-          radius: 10,
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < children.length; i++) ...[
-                if (i > 0)
-                  Divider(
-                    height: 1,
-                    indent: 46,
-                    color: mc.borderSubtle,
-                  ),
-                children[i],
-              ],
-            ],
+          radius: 16,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          backgroundColor: colorScheme.surfaceContainerLow,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < children.length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: 62,
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.7,
+                        ),
+                      ),
+                    children[i],
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
       ],
@@ -214,7 +223,7 @@ class _ToolGroup extends StatelessWidget {
   }
 }
 
-class _ToolTile extends StatefulWidget {
+class _ToolTile extends StatelessWidget {
   const _ToolTile({
     required this.icon,
     required this.title,
@@ -228,52 +237,52 @@ class _ToolTile extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_ToolTile> createState() => _ToolTileState();
-}
-
-class _ToolTileState extends State<_ToolTile> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     return Semantics(
       button: true,
-      label: widget.title,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            constraints: const BoxConstraints(minHeight: 54),
+      label: title,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: mc.surfaceHover,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 58),
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: _hovered ? mc.surfaceHover : Colors.transparent,
-            ),
             child: Row(
               children: [
-                Icon(widget.icon, size: 19, color: mc.inkSecondary),
-                const SizedBox(width: 13),
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    icon,
+                    size: 19,
+                    color: colorScheme.onSecondaryContainer,
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        widget.title,
+                        title,
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
-                          color: mc.inkPrimary,
+                          color: colorScheme.onSurface,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        widget.subtitle,
+                        subtitle,
                         style: TextStyle(
                           fontSize: 11.5,
                           height: 1.35,
@@ -287,7 +296,7 @@ class _ToolTileState extends State<_ToolTile> {
                 Icon(
                   Icons.chevron_right_rounded,
                   size: 18,
-                  color: mc.inkMuted,
+                  color: colorScheme.onSurfaceVariant,
                 ),
               ],
             ),

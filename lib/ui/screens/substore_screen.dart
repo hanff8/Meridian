@@ -2201,9 +2201,8 @@ class _SettingToggleRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
-        Switch.adaptive(
+        Switch(
           value: value,
-          activeTrackColor: mc.accent,
           onChanged: onChanged,
         ),
       ],

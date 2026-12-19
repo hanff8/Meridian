@@ -264,19 +264,17 @@ class _RoutingScreenState extends State<RoutingScreen>
           ),
         ),
         const SizedBox(height: 16),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: hPad),
-          child: TabBar(
-            controller: _tabController,
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            indicatorSize: TabBarIndicatorSize.label,
-            labelStyle: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            unselectedLabelStyle: Theme.of(context).textTheme.titleSmall,
-            labelPadding: const EdgeInsets.symmetric(horizontal: 14),
-            tabs: [for (final label in _tabLabels) Tab(text: label)],
+        Material(
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: hPad),
+            child: TabBar(
+              controller: _tabController,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+              tabs: [for (final label in _tabLabels) Tab(text: label)],
+            ),
           ),
         ),
         Expanded(
@@ -910,7 +908,7 @@ class _RuleCard extends StatelessWidget {
       ),
     );
 
-    final toggle = Switch.adaptive(
+    final toggle = Switch(
       value: enabled,
       activeTrackColor: accentColor,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,

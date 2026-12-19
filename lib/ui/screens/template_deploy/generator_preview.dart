@@ -106,7 +106,13 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
               ],
             ),
           ),
-          if (draft.generating) const LinearProgressIndicator(minHeight: 2),
+          MeridianAnimatedVisibility(
+            visible: draft.generating,
+            child: LinearProgressIndicator(
+              minHeight: 2.5,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
           if (draft.error == null && hasJson)
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 16),
