@@ -3,9 +3,13 @@ part of 'config_generator_tab.dart';
 class _ConfigPreviewCard extends StatefulWidget {
   const _ConfigPreviewCard({
     required this.draft,
+    required this.recipe,
     required this.previewMode,
     required this.copied,
     required this.onPreviewModeChanged,
+    required this.onDnsOrderChanged,
+    required this.onRouteOrderChanged,
+    required this.onResetRuleOrder,
     required this.onImportConfig,
     required this.onSaveAsProfile,
     required this.onCopyJson,
@@ -14,9 +18,13 @@ class _ConfigPreviewCard extends StatefulWidget {
   });
 
   final TemplateConfigStore draft;
+  final ConfigGeneratorRecipe recipe;
   final GeneratorPreviewMode previewMode;
   final bool copied;
   final ValueChanged<GeneratorPreviewMode> onPreviewModeChanged;
+  final ValueChanged<List<String>> onDnsOrderChanged;
+  final ValueChanged<List<String>> onRouteOrderChanged;
+  final VoidCallback onResetRuleOrder;
   final VoidCallback onImportConfig;
   final VoidCallback onSaveAsProfile;
   final VoidCallback onCopyJson;
@@ -237,6 +245,11 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
       return _RulePipelineView(
         key: const ValueKey('rule-pipeline-view'),
         report: report,
+        recipe: widget.recipe,
+        reorderingEnabled: !draft.manual,
+        onDnsOrderChanged: widget.onDnsOrderChanged,
+        onRouteOrderChanged: widget.onRouteOrderChanged,
+        onResetRuleOrder: widget.onResetRuleOrder,
         onSwitchToEdit: () =>
             widget.onPreviewModeChanged(GeneratorPreviewMode.edit),
       );

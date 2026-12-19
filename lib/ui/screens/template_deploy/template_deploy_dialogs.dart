@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/models/config_generator_recipe.dart';
+import '../../theme/meridian_motion.dart';
 import '../../theme/meridian_theme.dart';
 import '../../widgets/json_code_viewer.dart';
 import '../../widgets/meridian_dialog.dart';
@@ -450,6 +451,56 @@ Future<SaveProfileRequest?> showSaveLocalProfileDialog(
         ],
       ),
     ),
+  );
+  _disposeLater(nameCtrl);
+  return result;
+}
+
+/// 「导入为当前配置」时的命名弹窗。
+///
+/// 输入框初始为空，`hintText` 展示 [defaultName]：留空直接点击「导入」或按回车
+/// 返回 [defaultName]；填写非空文本则返回去除首尾空白后的名称；取消返回 `null`。
+Future<String?> showImportConfigNameDialog(
+  BuildContext context, {
+  required String defaultName,
+}) async {
+  final nameCtrl = TextEditingController();
+  final result = await showMeridianDialog<String>(
+    context: context,
+    builder: (dialogContext) {
+      void submit() {
+        final trimmed = nameCtrl.text.trim();
+        Navigator.of(dialogContext).pop(trimmed.isEmpty ? defaultName : trimmed);
+      }
+
+      return MeridianDialog(
+        title: '导入为当前配置',
+        icon: Icons.check_circle_outline_rounded,
+        maxWidth: 420,
+        content: TextField(
+          controller: nameCtrl,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => submit(),
+          decoration: InputDecoration(
+            labelText: '配置名称',
+            hintText: defaultName,
+            helperText: '留空将使用默认名称：$defaultName',
+            helperMaxLines: 2,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: submit,
+            child: const Text('导入'),
+          ),
+        ],
+      );
+    },
   );
   _disposeLater(nameCtrl);
   return result;

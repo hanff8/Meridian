@@ -1,14 +1,48 @@
 part of 'config_generator_tab.dart';
 
-/// 实时可视化 sing-box 的 DNS 规则链与路由规则链（严格按自上而下首条命中顺序展示）。
+bool _isStageLocked(RulePipelineStage stage) =>
+    stage.details.isNotEmpty && stage.details.every((d) => d.locked);
+
+String? _stageKeyOf(RulePipelineStage stage) {
+  for (final d in stage.details) {
+    final key = d.stageKey;
+    if (key != null && key.isNotEmpty) return key;
+  }
+  return null;
+}
+
+String _lockedTooltip(RulePipelineStage stage) {
+  if (stage.kind == RuleStageKind.fakeIpFallback) {
+    return '兜底锁定阶段：确保未匹配域名在 FakeIP 模式下始终先由 FakeIP 接管 A/AAAA 查询';
+  }
+  if (stage.kind == RuleStageKind.nodeBootstrap) {
+    return '系统前置阶段：确保代理节点域名直连引导解析优先执行，避免代理或 FakeIP 死循环';
+  }
+  if (stage.kind == RuleStageKind.clashMode) {
+    return '系统前置阶段：确保 Clash 全局/直连模式开关优先覆盖业务规则';
+  }
+  return '系统前置阶段：确保 sniff / DNS 劫持 / 局域网防环路优先执行，防止规则失效';
+}
+
+/// 实时可视化 sing-box 的 DNS 规则链与路由规则链（支持拖拽排序、锁定保护与冲突检测）。
 class _RulePipelineView extends StatefulWidget {
   const _RulePipelineView({
     super.key,
     required this.report,
+    required this.recipe,
+    required this.reorderingEnabled,
+    required this.onDnsOrderChanged,
+    required this.onRouteOrderChanged,
+    required this.onResetRuleOrder,
     required this.onSwitchToEdit,
   });
 
   final RulePipelineReport report;
+  final ConfigGeneratorRecipe recipe;
+  final bool reorderingEnabled;
+  final ValueChanged<List<String>> onDnsOrderChanged;
+  final ValueChanged<List<String>> onRouteOrderChanged;
+  final VoidCallback onResetRuleOrder;
   final VoidCallback onSwitchToEdit;
 
   @override
@@ -74,9 +108,21 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
       );
     }
 
+    final recipe = widget.recipe;
+    final whitelist = recipe.finalPolicy.defaultsToProxy;
+    final hasCustomOrder =
+        recipe.dnsStageOrder.isNotEmpty || recipe.routeStageOrder.isNotEmpty;
+    final issues = validateRuleStageOrder(
+      whitelist: whitelist,
+      dnsOrder: recipe.dnsStageOrder,
+      routeOrder: recipe.routeStageOrder,
+    );
     final bannerAccent = report.defaultsToProxy
         ? colorScheme.primary
         : mc.signalUp;
+    final orderLabel = hasCustomOrder
+        ? '自定义顺序'
+        : (whitelist ? '白名单推荐序' : '黑名单推荐序');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -96,65 +142,118 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
               ),
               const SizedBox(width: 7),
               Expanded(
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      _orderBannerText(report),
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        height: 1.4,
-                        color: colorScheme.onSurface,
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        MeridianPill(
+                          text: orderLabel,
+                          fg: hasCustomOrder ? mc.warning : bannerAccent,
+                          bg: hasCustomOrder
+                              ? mc.warningSoft
+                              : bannerAccent.withValues(alpha: 0.14),
+                          mono: false,
+                        ),
+                        if (report.fakeIpEnabled)
+                          MeridianPill(
+                            text: 'FakeIP',
+                            fg: mc.warning,
+                            bg: mc.warningSoft,
+                            mono: true,
+                          ),
+                        Text(
+                          _orderBannerText(report),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.4,
+                            color: colorScheme.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                    MeridianAnimatedVisibility(
+                      visible: hasCustomOrder && widget.reorderingEnabled,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: widget.onResetRuleOrder,
+                            icon: const Icon(Icons.restore_rounded, size: 14),
+                            label: const Text(
+                              '恢复默认顺序',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              minimumSize: const Size(0, 28),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    if (report.fakeIpEnabled)
-                      MeridianPill(
-                        text: 'FakeIP',
-                        fg: mc.warning,
-                        bg: mc.warningSoft,
-                        mono: true,
-                      ),
                   ],
                 ),
               ),
             ],
           ),
         ),
+        MeridianAnimatedVisibility(
+          visible: issues.isNotEmpty,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _OrderConflictBanner(
+              issues: issues,
+              onFix: widget.reorderingEnabled ? widget.onResetRuleOrder : null,
+            ),
+          ),
+        ),
         const SizedBox(height: 10),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
+              final dnsColumn = _PipelineColumn(
+                idPrefix: 'dns',
+                title: 'DNS 规则',
+                subtitle: 'dns.rules → dns.final',
+                icon: Icons.dns_outlined,
+                pipeline: report.dns,
+                expandedKeys: _expandedKeys,
+                onToggleExpand: _toggleExpanded,
+                reorderingEnabled: widget.reorderingEnabled,
+                customOrder: recipe.dnsStageOrder,
+                defaultOrder: defaultDnsStageOrder(whitelist: whitelist),
+                onOrderChanged: widget.onDnsOrderChanged,
+              );
+              final routeColumn = _PipelineColumn(
+                idPrefix: 'route',
+                title: '路由规则',
+                subtitle: 'route.rules → route.final',
+                icon: Icons.alt_route_rounded,
+                pipeline: report.route,
+                expandedKeys: _expandedKeys,
+                onToggleExpand: _toggleExpanded,
+                reorderingEnabled: widget.reorderingEnabled,
+                customOrder: recipe.routeStageOrder,
+                defaultOrder: defaultRouteStageOrder(whitelist: whitelist),
+                onOrderChanged: widget.onRouteOrderChanged,
+              );
               // 仅在超宽预览区（>= 760px）双列并排；普通桌面窗口用全宽分段标签彻底杜绝裁切。
               if (constraints.maxWidth >= 760) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: _PipelineColumn(
-                        idPrefix: 'dns',
-                        title: 'DNS 规则',
-                        subtitle: 'dns.rules → dns.final',
-                        icon: Icons.dns_outlined,
-                        pipeline: report.dns,
-                        expandedKeys: _expandedKeys,
-                        onToggleExpand: _toggleExpanded,
-                      ),
-                    ),
+                    Expanded(child: dnsColumn),
                     const SizedBox(width: 12),
-                    Expanded(
-                      child: _PipelineColumn(
-                        idPrefix: 'route',
-                        title: '路由规则',
-                        subtitle: 'route.rules → route.final',
-                        icon: Icons.alt_route_rounded,
-                        pipeline: report.route,
-                        expandedKeys: _expandedKeys,
-                        onToggleExpand: _toggleExpanded,
-                      ),
-                    ),
+                    Expanded(child: routeColumn),
                   ],
                 );
               }
@@ -193,25 +292,7 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
                   ),
                   const SizedBox(height: 10),
                   Expanded(
-                    child: _narrowTab == 0
-                        ? _PipelineColumn(
-                            idPrefix: 'dns',
-                            title: 'DNS 规则',
-                            subtitle: 'dns.rules → dns.final',
-                            icon: Icons.dns_outlined,
-                            pipeline: report.dns,
-                            expandedKeys: _expandedKeys,
-                            onToggleExpand: _toggleExpanded,
-                          )
-                        : _PipelineColumn(
-                            idPrefix: 'route',
-                            title: '路由规则',
-                            subtitle: 'route.rules → route.final',
-                            icon: Icons.alt_route_rounded,
-                            pipeline: report.route,
-                            expandedKeys: _expandedKeys,
-                            onToggleExpand: _toggleExpanded,
-                          ),
+                    child: _narrowTab == 0 ? dnsColumn : routeColumn,
                   ),
                 ],
               );
@@ -219,6 +300,85 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _OrderConflictBanner extends StatelessWidget {
+  const _OrderConflictBanner({required this.issues, required this.onFix});
+
+  final List<RuleOrderIssue> issues;
+  final VoidCallback? onFix;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: mc.warningSoft,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: mc.warning.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: mc.warning,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '检测到 ${issues.length} 处规则顺序风险',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: mc.warning,
+                    ),
+                  ),
+                ],
+              ),
+              if (onFix != null)
+                FilledButton.tonalIcon(
+                  onPressed: onFix,
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
+                  label: const Text(
+                    '一键修复推荐顺序',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 28),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final (i, issue) in issues.indexed)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 4),
+              child: Text(
+                '[${issue.isRoute ? '路由' : 'DNS'}] ${issue.title}：${issue.detail}',
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.4,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -302,6 +462,10 @@ class _PipelineColumn extends StatelessWidget {
     required this.pipeline,
     required this.expandedKeys,
     required this.onToggleExpand,
+    required this.reorderingEnabled,
+    required this.customOrder,
+    required this.defaultOrder,
+    required this.onOrderChanged,
   });
 
   final String idPrefix;
@@ -311,11 +475,90 @@ class _PipelineColumn extends StatelessWidget {
   final RulePipeline pipeline;
   final Set<String> expandedKeys;
   final ValueChanged<String> onToggleExpand;
+  final bool reorderingEnabled;
+  final List<String> customOrder;
+  final List<String> defaultOrder;
+  final ValueChanged<List<String>> onOrderChanged;
+
+  void _moveStageKey(String movingKey, String targetKey, {required bool after}) {
+    if (movingKey == targetKey) return;
+    final nextOrder = normalizeStageOrder(customOrder, defaultOrder);
+    if (!nextOrder.contains(movingKey) || !nextOrder.contains(targetKey)) {
+      return;
+    }
+    nextOrder.remove(movingKey);
+    var insertAt = nextOrder.indexOf(targetKey);
+    if (after) insertAt += 1;
+    insertAt = insertAt.clamp(0, nextOrder.length);
+    nextOrder.insert(insertAt, movingKey);
+    onOrderChanged(nextOrder);
+  }
+
+  void _handleReorder(
+    List<RulePipelineStage> reorderable,
+    int oldIndex,
+    int newIndex,
+  ) {
+    if (!reorderingEnabled) return;
+    var adjusted = newIndex;
+    if (adjusted > oldIndex) adjusted -= 1;
+    if (oldIndex == adjusted ||
+        oldIndex < 0 ||
+        oldIndex >= reorderable.length ||
+        adjusted < 0 ||
+        adjusted >= reorderable.length) {
+      return;
+    }
+    final movingKey = _stageKeyOf(reorderable[oldIndex]);
+    final targetKey = _stageKeyOf(reorderable[adjusted]);
+    if (movingKey == null || targetKey == null || movingKey == targetKey) {
+      return;
+    }
+    _moveStageKey(movingKey, targetKey, after: adjusted > oldIndex);
+  }
+
+  String? _findPrevDistinctKey(List<RulePipelineStage> list, int index) {
+    final currentKey = _stageKeyOf(list[index]);
+    for (var i = index - 1; i >= 0; i--) {
+      final k = _stageKeyOf(list[i]);
+      if (k != null && k != currentKey) return k;
+    }
+    return null;
+  }
+
+  String? _findNextDistinctKey(List<RulePipelineStage> list, int index) {
+    final currentKey = _stageKeyOf(list[index]);
+    for (var i = index + 1; i < list.length; i++) {
+      final k = _stageKeyOf(list[i]);
+      if (k != null && k != currentKey) return k;
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
+
+    final topLocked = <RulePipelineStage>[];
+    final reorderable = <RulePipelineStage>[];
+    final otherStages = <RulePipelineStage>[];
+    final bottomLocked = <RulePipelineStage>[];
+
+    for (final stage in pipeline.stages) {
+      if (_isStageLocked(stage)) {
+        if (stage.kind == RuleStageKind.fakeIpFallback) {
+          bottomLocked.add(stage);
+        } else {
+          topLocked.add(stage);
+        }
+      } else if (_stageKeyOf(stage) != null) {
+        reorderable.add(stage);
+      } else {
+        otherStages.add(stage);
+      }
+    }
+
     return Container(
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.36),
@@ -388,12 +631,186 @@ class _PipelineColumn extends StatelessWidget {
                     primary: false,
                     padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
                     children: [
-                      for (final stage in pipeline.stages) ...[
+                      // 1. 顶部系统前置锁定区
+                      for (final stage in topLocked) ...[
                         _PipelineStageCard(
                           stage: stage,
                           expanded: expandedKeys.contains(
                             '$idPrefix-${stage.startIndex}-${stage.endIndex}',
                           ),
+                          locked: true,
+                          lockTooltip: _lockedTooltip(stage),
+                          onToggleExpand: stage.details.length > 1
+                              ? () => onToggleExpand(
+                                  '$idPrefix-${stage.startIndex}-${stage.endIndex}',
+                                )
+                              : null,
+                        ),
+                        _FlowArrowDivider(color: colorScheme.outlineVariant),
+                      ],
+                      // 2. 中间可重排业务规则区
+                      if (reorderable.isNotEmpty) ...[
+                        ReorderableListView(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          buildDefaultDragHandles: false,
+                          onReorder: (oldIndex, newIndex) =>
+                              _handleReorder(reorderable, oldIndex, newIndex),
+                          proxyDecorator: (child, index, animation) {
+                            return AnimatedBuilder(
+                              animation: animation,
+                              child: child,
+                              builder: (context, child) {
+                                final t = MeridianMotion.standardDecelerate
+                                    .transform(animation.value.clamp(0.0, 1.0));
+                                return Transform.scale(
+                                  scale: 1.0 + 0.015 * t,
+                                  child: Material(
+                                    elevation: 6.0 * t,
+                                    color: Colors.transparent,
+                                    borderRadius: BorderRadius.circular(11),
+                                    shadowColor: colorScheme.shadow.withValues(
+                                      alpha: 0.25,
+                                    ),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(11),
+                                        border: Border.all(
+                                          color: colorScheme.primary.withValues(
+                                            alpha: 0.72 * t,
+                                          ),
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      child: child,
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                          children: [
+                            for (final (i, stage) in reorderable.indexed)
+                              Padding(
+                                key: ValueKey(
+                                  '$idPrefix-reorder-${stage.startIndex}-${stage.endIndex}-${_stageKeyOf(stage)}',
+                                ),
+                                padding: const EdgeInsets.only(bottom: 0),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _PipelineStageCard(
+                                      stage: stage,
+                                      expanded: expandedKeys.contains(
+                                        '$idPrefix-${stage.startIndex}-${stage.endIndex}',
+                                      ),
+                                      dragHandle: reorderingEnabled
+                                          ? ReorderableDragStartListener(
+                                              index: i,
+                                              child: Tooltip(
+                                                message: '拖拽调整顺序',
+                                                child: Padding(
+                                                  padding: const EdgeInsets.only(
+                                                    right: 4,
+                                                  ),
+                                                  child: Icon(
+                                                    Icons.drag_indicator_rounded,
+                                                    size: 16,
+                                                    color: mc.inkMuted,
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          : null,
+                                      onMoveUp: reorderingEnabled
+                                          ? () {
+                                              final prevKey =
+                                                  _findPrevDistinctKey(
+                                                    reorderable,
+                                                    i,
+                                                  );
+                                              final curKey = _stageKeyOf(stage);
+                                              if (prevKey != null &&
+                                                  curKey != null) {
+                                                _moveStageKey(
+                                                  curKey,
+                                                  prevKey,
+                                                  after: false,
+                                                );
+                                              }
+                                            }
+                                          : null,
+                                      canMoveUp:
+                                          reorderingEnabled &&
+                                          _findPrevDistinctKey(
+                                                reorderable,
+                                                i,
+                                              ) !=
+                                              null,
+                                      onMoveDown: reorderingEnabled
+                                          ? () {
+                                              final nextKey =
+                                                  _findNextDistinctKey(
+                                                    reorderable,
+                                                    i,
+                                                  );
+                                              final curKey = _stageKeyOf(stage);
+                                              if (nextKey != null &&
+                                                  curKey != null) {
+                                                _moveStageKey(
+                                                  curKey,
+                                                  nextKey,
+                                                  after: true,
+                                                );
+                                              }
+                                            }
+                                          : null,
+                                      canMoveDown:
+                                          reorderingEnabled &&
+                                          _findNextDistinctKey(
+                                                reorderable,
+                                                i,
+                                              ) !=
+                                              null,
+                                      onToggleExpand: stage.details.length > 1
+                                          ? () => onToggleExpand(
+                                              '$idPrefix-${stage.startIndex}-${stage.endIndex}',
+                                            )
+                                          : null,
+                                    ),
+                                    _FlowArrowDivider(
+                                      color: colorScheme.outlineVariant,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                      // 其余既无 stageKey 又未锁定的说明性卡片
+                      for (final stage in otherStages) ...[
+                        _PipelineStageCard(
+                          stage: stage,
+                          expanded: expandedKeys.contains(
+                            '$idPrefix-${stage.startIndex}-${stage.endIndex}',
+                          ),
+                          onToggleExpand: stage.details.length > 1
+                              ? () => onToggleExpand(
+                                  '$idPrefix-${stage.startIndex}-${stage.endIndex}',
+                                )
+                              : null,
+                        ),
+                        _FlowArrowDivider(color: colorScheme.outlineVariant),
+                      ],
+                      // 3. 末尾兜底锁定区 + FINAL
+                      for (final stage in bottomLocked) ...[
+                        _PipelineStageCard(
+                          stage: stage,
+                          expanded: expandedKeys.contains(
+                            '$idPrefix-${stage.startIndex}-${stage.endIndex}',
+                          ),
+                          locked: true,
+                          lockTooltip: _lockedTooltip(stage),
                           onToggleExpand: stage.details.length > 1
                               ? () => onToggleExpand(
                                   '$idPrefix-${stage.startIndex}-${stage.endIndex}',
@@ -432,11 +849,25 @@ class _PipelineStageCard extends StatelessWidget {
   const _PipelineStageCard({
     required this.stage,
     required this.expanded,
+    this.locked = false,
+    this.lockTooltip,
+    this.dragHandle,
+    this.onMoveUp,
+    this.onMoveDown,
+    this.canMoveUp = false,
+    this.canMoveDown = false,
     this.onToggleExpand,
   });
 
   final RulePipelineStage stage;
   final bool expanded;
+  final bool locked;
+  final String? lockTooltip;
+  final Widget? dragHandle;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+  final bool canMoveUp;
+  final bool canMoveDown;
   final VoidCallback? onToggleExpand;
 
   Color _toneColor(MeridianColors mc, RuleStageTone tone) => switch (tone) {
@@ -464,7 +895,9 @@ class _PipelineStageCard extends StatelessWidget {
     final canExpand = onToggleExpand != null;
 
     return Material(
-      color: colorScheme.surfaceContainerLow,
+      color: locked
+          ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.45)
+          : colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(11),
       child: InkWell(
         onTap: onToggleExpand,
@@ -492,12 +925,26 @@ class _PipelineStageCard extends StatelessWidget {
                   ),
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
+                              ?dragHandle,
+                              if (locked)
+                                Tooltip(
+                                  message:
+                                      lockTooltip ?? '系统前置锁定阶段，不可调整顺序',
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(right: 4),
+                                    child: Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 13.5,
+                                      color: mc.inkMuted,
+                                    ),
+                                  ),
+                                ),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 5,
@@ -552,13 +999,45 @@ class _PipelineStageCard extends StatelessWidget {
                                   ),
                                 ),
                               ],
+                              if (onMoveUp != null) ...[
+                                const SizedBox(width: 2),
+                                IconButton(
+                                  tooltip: '上移阶段',
+                                  onPressed: canMoveUp ? onMoveUp : null,
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_up_rounded,
+                                    size: 16,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 24,
+                                    height: 24,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                ),
+                              ],
+                              if (onMoveDown != null)
+                                IconButton(
+                                  tooltip: '下移阶段',
+                                  onPressed: canMoveDown ? onMoveDown : null,
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 24,
+                                    height: 24,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                ),
                               if (canExpand) ...[
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 2),
                                 Icon(
                                   expanded
-                                      ? Icons.keyboard_arrow_up_rounded
-                                      : Icons.keyboard_arrow_down_rounded,
-                                  size: 16,
+                                      ? Icons.unfold_less_rounded
+                                      : Icons.unfold_more_rounded,
+                                  size: 15,
                                   color: colorScheme.onSurfaceVariant,
                                 ),
                               ],
@@ -609,51 +1088,60 @@ class _PipelineStageCard extends StatelessWidget {
                               ),
                             ),
                           ],
-                          if (expanded && stage.details.length > 1) ...[
-                            const SizedBox(height: 7),
-                            Divider(
-                              height: 1,
-                              color: colorScheme.outlineVariant,
-                            ),
-                            const SizedBox(height: 6),
-                            for (final detail in stage.details)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 4),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '#${detail.index}',
-                                      style: MeridianTheme.mono(
-                                        size: 10,
-                                        color: mc.inkMuted,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        '${detail.label} · ${detail.matcher}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      detail.target,
-                                      style: MeridianTheme.mono(
-                                        size: 10.5,
-                                        weight: FontWeight.w600,
-                                        color: _toneColor(mc, detail.tone),
-                                      ),
-                                    ),
-                                  ],
+                          MeridianExpandable(
+                            expanded: expanded && stage.details.length > 1,
+                            unmountWhenCollapsed: true,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const SizedBox(height: 7),
+                                Divider(
+                                  height: 1,
+                                  color: colorScheme.outlineVariant,
                                 ),
-                              ),
-                          ],
+                                const SizedBox(height: 6),
+                                for (final detail in stage.details)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '#${detail.index}',
+                                          style: MeridianTheme.mono(
+                                            size: 10,
+                                            color: mc.inkMuted,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            '${detail.label} · ${detail.matcher}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: colorScheme
+                                                  .onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          detail.target,
+                                          style: MeridianTheme.mono(
+                                            size: 10.5,
+                                            weight: FontWeight.w600,
+                                            color: _toneColor(mc, detail.tone),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),

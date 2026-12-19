@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/engine/ffi_engine.dart';
 import '../../core/engine/subprocess_engine.dart';
@@ -62,6 +63,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   bool _batteryIgnoring = false;
   bool _batteryLoaded = false;
+  String? _dataDir;
+  String? _cacheDir;
+  bool _isPortableMode = false;
 
   @override
   void initState() {
@@ -69,9 +73,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _focusNodes = <TextEditingController, FocusNode>{};
     _loadFromSettings(widget.controller.settings);
     widget.controller.addListener(_onControllerChanged);
+    unawaited(_loadStorageDirs());
     if (AppSettings.isMobileHost) {
       unawaited(_loadBatteryStatus());
     }
+  }
+
+  Future<void> _loadStorageDirs() async {
+    final baseDir = await widget.controller.storage.getBaseDir();
+    final cacheDir = await widget.controller.storage.getCacheDir();
+    if (!mounted) return;
+    setState(() {
+      _dataDir = baseDir;
+      _cacheDir = cacheDir;
+      _isPortableMode = widget.controller.storage.isPortableMode;
+    });
+  }
+
+  Future<void> _copyStoragePath(String label, String path) async {
+    await Clipboard.setData(ClipboardData(text: path));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已复制$label')),
+    );
   }
 
   void _loadFromSettings(AppSettings s) {
@@ -748,6 +772,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ],
               ),
+              const SizedBox(height: 12),
+
+              // 5. 数据与存储
+              _SettingsSectionCard(
+                title: '数据与存储',
+                icon: Icons.folder_outlined,
+                children: [
+                  if (isWindowsDesktop) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: MeridianPill(
+                        text: _isPortableMode
+                            ? '便携模式（portable.flag）'
+                            : '标准目录（%APPDATA% / %LOCALAPPDATA%）',
+                        icon: _isPortableMode
+                            ? Icons.usb_rounded
+                            : Icons.folder_special_outlined,
+                        fg: mc.accent,
+                        bg: mc.accentSoft,
+                        mono: false,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  _StoragePathRow(
+                    label: '数据目录',
+                    subtitle: '保存订阅、内核配置、方案与软件偏好',
+                    path: _dataDir,
+                    onCopy: _dataDir == null
+                        ? null
+                        : () => _copyStoragePath('数据目录', _dataDir!),
+                  ),
+                  const SizedBox(height: 10),
+                  _StoragePathRow(
+                    label: '缓存目录',
+                    subtitle: '保存临时运行数据与下载缓存',
+                    path: _cacheDir,
+                    onCopy: _cacheDir == null
+                        ? null
+                        : () => _copyStoragePath('缓存目录', _cacheDir!),
+                  ),
+                ],
+              ),
               ],
             ],
           ),
@@ -894,6 +961,73 @@ class _KernelInfoLine extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _StoragePathRow extends StatelessWidget {
+  const _StoragePathRow({
+    required this.label,
+    required this.subtitle,
+    required this.path,
+    required this.onCopy,
+  });
+
+  final String label;
+  final String subtitle;
+  final String? path;
+  final VoidCallback? onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: mc.surfaceRecessed,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: mc.borderSubtle),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: mc.inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(fontSize: 11, color: mc.inkMuted),
+                ),
+                const SizedBox(height: 5),
+                SelectableText(
+                  path ?? '正在读取…',
+                  style: MeridianTheme.mono(
+                    size: 11.5,
+                    color: path == null ? mc.inkMuted : mc.inkSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: '复制$label',
+            onPressed: onCopy,
+            icon: const Icon(Icons.copy_rounded, size: 17),
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
     );
   }
 }

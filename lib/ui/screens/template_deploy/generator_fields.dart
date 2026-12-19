@@ -1,6 +1,6 @@
 part of 'config_generator_tab.dart';
 
-/// 专属「路由配置」分区：分流模式、兜底出口、规则源、核心开关与自定义域名规则。
+/// 专属「路由配置」分区：分流模式、兜底出口、规则源、核心开关、自定义策略与高级选项。
 class _RoutingConfigPanel extends StatefulWidget {
   const _RoutingConfigPanel({
     required this.recipe,
@@ -17,25 +17,40 @@ class _RoutingConfigPanel extends StatefulWidget {
 }
 
 class _RoutingConfigPanelState extends State<_RoutingConfigPanel> {
-  bool _customDomainsExpanded = false;
+  bool _advancedRouteExpanded = false;
+  bool _customRulesExpanded = false;
 
   @override
   void initState() {
     super.initState();
-    _customDomainsExpanded = _customDomainCount(widget.recipe) > 0;
+    _advancedRouteExpanded = _advancedRouteFieldCount(widget.recipe) > 0;
+    _customRulesExpanded = _customDomainAndIpCount(widget.recipe) > 0;
   }
 
-  int _customDomainCount(ConfigGeneratorRecipe r) =>
+  int _advancedRouteFieldCount(ConfigGeneratorRecipe r) {
+    var count = 0;
+    if (r.routeDefaultInterface.trim().isNotEmpty) count++;
+    if (r.routeDefaultMark != null && r.routeDefaultMark! > 0) count++;
+    if (r.ruleSetDownloadDetour.trim().isNotEmpty) count++;
+    if (r.ruleSetUpdateInterval.trim().isNotEmpty) count++;
+    return count;
+  }
+
+  int _customDomainAndIpCount(ConfigGeneratorRecipe r) =>
       r.customDirectDomains.length +
+      r.customDirectIps.length +
       r.customProxyDomains.length +
-      r.customRejectDomains.length;
+      r.customProxyIps.length +
+      r.customRejectDomains.length +
+      r.customRejectIps.length;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final r = widget.recipe;
     final onChanged = widget.onChanged;
-    final customCount = _customDomainCount(r);
+    final advancedCount = _advancedRouteFieldCount(r);
+    final customCount = _customDomainAndIpCount(r);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -106,11 +121,22 @@ class _RoutingConfigPanelState extends State<_RoutingConfigPanel> {
               ),
               const SizedBox(height: 6),
               _M3SwitchRow(
-                label: '绕过局域网与大陆',
-                subtitle: '局域网私网与国内域名/IP 直连',
-                value: r.bypassLanAndChina,
-                onChanged: (v) =>
-                    onChanged(r.copyWith(bypassLanAndChina: v)),
+                label: '绕过局域网（私有 IP 与 .lan）',
+                subtitle: '局域网私网网段与 .lan 等本地域名直连',
+                value: r.bypassLan,
+                onChanged: (v) => onChanged(r.copyWith(bypassLan: v)),
+              ),
+              _M3SwitchRow(
+                label: '绕过中国大陆（域名与 IP）',
+                subtitle: '国内常见域名后缀与大陆 IP 段直连',
+                value: r.bypassChina,
+                onChanged: (v) => onChanged(r.copyWith(bypassChina: v)),
+              ),
+              _M3SwitchRow(
+                label: '进程匹配 (find_process)',
+                subtitle: '按进程名或路径匹配流量规则（桌面端与 Android 生效）',
+                value: r.findProcess,
+                onChanged: (v) => onChanged(r.copyWith(findProcess: v)),
               ),
               _M3SwitchRow(
                 label: '拦截广告域名',
@@ -154,11 +180,129 @@ class _RoutingConfigPanelState extends State<_RoutingConfigPanel> {
           ),
         ),
         const SizedBox(height: 12),
+        _CustomRouteRulesCard(recipe: r, onChanged: onChanged),
+        const SizedBox(height: 12),
         _CollapsibleSectionCard(
-          title: '自定义域名规则',
+          title: '高级路由与规则集',
+          subtitle: advancedCount == 0
+              ? '出口网卡、路由标记、规则集下载出站与更新周期'
+              : '已自定义 $advancedCount 项高级参数',
+          icon: Icons.settings_ethernet_rounded,
+          badge: advancedCount > 0
+              ? MeridianPill(
+                  text: '$advancedCount',
+                  fg: colorScheme.onSecondaryContainer,
+                  bg: colorScheme.secondaryContainer,
+                  mono: true,
+                )
+              : null,
+          expanded: _advancedRouteExpanded,
+          onToggle: () => setState(
+            () => _advancedRouteExpanded = !_advancedRouteExpanded,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final ifaceField = _InlineTextField(
+                    label: '指定出口网卡 (default_interface)',
+                    value: r.routeDefaultInterface,
+                    hint: '留空自动选择，如 eth0 / en0',
+                    allowEmpty: true,
+                    onCommitted: (text) => onChanged(
+                      r.copyWith(routeDefaultInterface: text.trim()),
+                    ),
+                  );
+                  final markField = _InlineTextField(
+                    label: '路由标记 (default_mark)',
+                    value: r.routeDefaultMark?.toString() ?? '',
+                    hint: '数字，留空不设置',
+                    keyboardType: TextInputType.number,
+                    minimum: 1,
+                    maximum: 2147483647,
+                    allowEmpty: true,
+                    onCommitted: (text) {
+                      final trimmed = text.trim();
+                      onChanged(
+                        r.copyWith(
+                          routeDefaultMark: trimmed.isEmpty
+                              ? null
+                              : int.tryParse(trimmed),
+                        ),
+                      );
+                    },
+                  );
+                  if (constraints.maxWidth < 340) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ifaceField,
+                        const SizedBox(height: 10),
+                        markField,
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: ifaceField),
+                      const SizedBox(width: 10),
+                      Expanded(flex: 2, child: markField),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final detourField = _InlineTextField(
+                    label: '规则集下载出站 (download_detour)',
+                    value: r.ruleSetDownloadDetour,
+                    hint: '留空默认走主代理',
+                    allowEmpty: true,
+                    onCommitted: (text) => onChanged(
+                      r.copyWith(ruleSetDownloadDetour: text.trim()),
+                    ),
+                  );
+                  final intervalField = _InlineTextField(
+                    label: '规则集更新周期',
+                    value: r.ruleSetUpdateInterval,
+                    hint: '如 1d / 12h',
+                    allowEmpty: true,
+                    onCommitted: (text) => onChanged(
+                      r.copyWith(ruleSetUpdateInterval: text.trim()),
+                    ),
+                  );
+                  if (constraints.maxWidth < 340) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        detourField,
+                        const SizedBox(height: 10),
+                        intervalField,
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: detourField),
+                      const SizedBox(width: 10),
+                      Expanded(flex: 2, child: intervalField),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _CollapsibleSectionCard(
+          title: '自定义域名与 IP 规则',
           subtitle: customCount == 0
-              ? '按域名后缀强制直连、代理或拦截'
-              : '已配置 $customCount 条域名后缀',
+              ? '按域名后缀或 IP CIDR 强制直连、代理或拦截'
+              : '已配置 $customCount 条域名 / IP 规则',
           icon: Icons.rule_folder_outlined,
           badge: customCount > 0
               ? MeridianPill(
@@ -168,10 +312,9 @@ class _RoutingConfigPanelState extends State<_RoutingConfigPanel> {
                   mono: true,
                 )
               : null,
-          expanded: _customDomainsExpanded,
-          onToggle: () => setState(
-            () => _customDomainsExpanded = !_customDomainsExpanded,
-          ),
+          expanded: _customRulesExpanded,
+          onToggle: () =>
+              setState(() => _customRulesExpanded = !_customRulesExpanded),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -185,6 +328,17 @@ class _RoutingConfigPanelState extends State<_RoutingConfigPanel> {
                 onCommitted: (list) =>
                     onChanged(r.copyWith(customDirectDomains: list)),
               ),
+              const SizedBox(height: 10),
+              _KeywordListField(
+                label: '强制直连 IP CIDR',
+                hint: '例如：192.168.100.0/24, 10.20.0.0/16',
+                helperText: '逗号或换行分隔，匹配目标 IP 直接放行',
+                keywords: r.customDirectIps,
+                minLines: 1,
+                maxLines: 3,
+                onCommitted: (list) =>
+                    onChanged(r.copyWith(customDirectIps: list)),
+              ),
               const SizedBox(height: 12),
               _KeywordListField(
                 label: '强制代理域名后缀',
@@ -196,6 +350,17 @@ class _RoutingConfigPanelState extends State<_RoutingConfigPanel> {
                 onCommitted: (list) =>
                     onChanged(r.copyWith(customProxyDomains: list)),
               ),
+              const SizedBox(height: 10),
+              _KeywordListField(
+                label: '强制代理 IP CIDR',
+                hint: '例如：1.1.1.1/32, 8.8.8.0/24',
+                helperText: '逗号或换行分隔，匹配目标 IP 走主代理出口',
+                keywords: r.customProxyIps,
+                minLines: 1,
+                maxLines: 3,
+                onCommitted: (list) =>
+                    onChanged(r.copyWith(customProxyIps: list)),
+              ),
               const SizedBox(height: 12),
               _KeywordListField(
                 label: '强制拦截域名后缀',
@@ -206,6 +371,17 @@ class _RoutingConfigPanelState extends State<_RoutingConfigPanel> {
                 maxLines: 4,
                 onCommitted: (list) =>
                     onChanged(r.copyWith(customRejectDomains: list)),
+              ),
+              const SizedBox(height: 10),
+              _KeywordListField(
+                label: '强制拦截 IP CIDR',
+                hint: '例如：203.0.113.0/24',
+                helperText: '逗号或换行分隔，匹配目标 IP 直接 reject',
+                keywords: r.customRejectIps,
+                minLines: 1,
+                maxLines: 3,
+                onCommitted: (list) =>
+                    onChanged(r.copyWith(customRejectIps: list)),
               ),
             ],
           ),
@@ -1017,6 +1193,568 @@ class _ProbeSettings extends StatelessWidget {
   }
 }
 
+List<String> _availableRouteOutbounds(ConfigGeneratorRecipe recipe) {
+  final out = <String>[];
+  final seen = <String>{};
+  void add(String tag) {
+    final trimmed = tag.trim();
+    if (trimmed.isNotEmpty && seen.add(trimmed)) out.add(trimmed);
+  }
+
+  for (final base in const [
+    'connect',
+    'final',
+    'proxy',
+    'auto',
+    'direct',
+    'reject',
+  ]) {
+    add(base);
+  }
+  for (final id in recipe.enabledAppGroupIds) {
+    add('app-$id');
+  }
+  for (final g in recipe.customGroups) {
+    add(g.tag);
+  }
+  if (recipe.enableRegionGroups) {
+    for (final region in regionCatalog) {
+      add(region.groupTag);
+    }
+  }
+  return out;
+}
+
+List<String> _availableDnsServers(ConfigGeneratorRecipe recipe) => <String>[
+  'dns-direct',
+  'dns-remote',
+  'dns-local',
+  if (recipe.enableFakeIp) 'dns-fakeip',
+];
+
+List<String> _availableGeneratorRuleSets(ConfigGeneratorRecipe recipe) {
+  if (recipe.ruleSource != GeneratorRuleSource.srsRuleSets) {
+    return const <String>[];
+  }
+  return <String>[
+    if (recipe.blockAds) 'category-ads-all',
+    if (recipe.bypassChina) 'geosite-cn',
+    if (recipe.bypassChina) 'geoip-cn',
+    'geosite-geolocation-!cn',
+  ];
+}
+
+String _formatCompactTokens(List<String> items) {
+  if (items.length <= 2) return items.join(', ');
+  return '${items.take(2).join(', ')} 等 ${items.length} 项';
+}
+
+String _summarizeDnsRule(DnsRule rule) {
+  final parts = <String>[
+    if (rule.domains.isNotEmpty) 'domain: ${_formatCompactTokens(rule.domains)}',
+    if (rule.domainSuffixes.isNotEmpty)
+      'suffix: ${_formatCompactTokens(rule.domainSuffixes)}',
+    if (rule.domainKeywords.isNotEmpty)
+      'keyword: ${_formatCompactTokens(rule.domainKeywords)}',
+    if (rule.domainRegexes.isNotEmpty) 'regex(${rule.domainRegexes.length})',
+    if (rule.ruleSets.isNotEmpty)
+      'rule_set: ${_formatCompactTokens(rule.ruleSets)}',
+    if (rule.queryTypes.isNotEmpty) 'qtype: ${rule.queryTypes.join('/')}',
+    if (rule.networks.isNotEmpty) 'network: ${rule.networks.join('/')}',
+    if (rule.protocols.isNotEmpty) 'protocol: ${rule.protocols.join('/')}',
+    if (rule.inboundTags.isNotEmpty)
+      'inbound: ${_formatCompactTokens(rule.inboundTags)}',
+    if (rule.processName != null && rule.processName!.isNotEmpty)
+      'process: ${rule.processName}',
+    if (rule.clashMode != null && rule.clashMode!.isNotEmpty)
+      'mode: ${rule.clashMode}',
+  ];
+  final matcher = parts.isEmpty ? '全部查询' : parts.join(' · ');
+  final prefix = rule.invert ? 'NOT ($matcher)' : matcher;
+  final target = switch (rule.action) {
+    DnsRuleAction.route => rule.server,
+    DnsRuleAction.routeOptions => 'route-options',
+    DnsRuleAction.reject =>
+      rule.rejectMethod == null ? 'reject' : 'reject(${rule.rejectMethod})',
+    DnsRuleAction.predefined =>
+      rule.predefinedRcode == null
+          ? 'predefined'
+          : 'predefined(${rule.predefinedRcode})',
+    DnsRuleAction.evaluate => 'evaluate:${rule.server}',
+    DnsRuleAction.respond => 'respond',
+  };
+  return '$prefix → $target';
+}
+
+String _summarizeRouteRule(RouteRule rule) {
+  final parts = <String>[
+    if (rule.domains.isNotEmpty) 'domain: ${_formatCompactTokens(rule.domains)}',
+    if (rule.domainSuffixes.isNotEmpty)
+      'suffix: ${_formatCompactTokens(rule.domainSuffixes)}',
+    if (rule.domainKeywords.isNotEmpty)
+      'keyword: ${_formatCompactTokens(rule.domainKeywords)}',
+    if (rule.domainRegexes.isNotEmpty) 'regex(${rule.domainRegexes.length})',
+    if (rule.ruleSets.isNotEmpty)
+      'rule_set: ${_formatCompactTokens(rule.ruleSets)}',
+    if (rule.ipCidrs.isNotEmpty)
+      'ip_cidr: ${_formatCompactTokens(rule.ipCidrs)}',
+    if (rule.sourceIpCidrs.isNotEmpty)
+      'src_ip: ${_formatCompactTokens(rule.sourceIpCidrs)}',
+    if (rule.ipIsPrivate) 'ip_is_private',
+    if (rule.ports.isNotEmpty) 'port: ${rule.ports.join(',')}',
+    if (rule.portRanges.isNotEmpty)
+      'port_range: ${_formatCompactTokens(rule.portRanges)}',
+    if (rule.networks.isNotEmpty) 'network: ${rule.networks.join('/')}',
+    if (rule.protocols.isNotEmpty) 'protocol: ${rule.protocols.join('/')}',
+    if (rule.inboundTags.isNotEmpty)
+      'inbound: ${_formatCompactTokens(rule.inboundTags)}',
+    if (rule.processName != null && rule.processName!.isNotEmpty)
+      'process: ${rule.processName}',
+    if (rule.processPath != null && rule.processPath!.isNotEmpty)
+      'path: ${rule.processPath}',
+    if (rule.packageName != null && rule.packageName!.isNotEmpty)
+      'pkg: ${rule.packageName}',
+    if (rule.clashMode != null && rule.clashMode!.isNotEmpty)
+      'mode: ${rule.clashMode}',
+  ];
+  final matcher = parts.isEmpty ? '全部流量' : parts.join(' · ');
+  final prefix = rule.invert ? 'NOT ($matcher)' : matcher;
+  final action = rule.effectiveAction;
+  final target = switch (action) {
+    RouteRuleAction.route => rule.outbound ?? 'proxy',
+    RouteRuleAction.routeOptions => 'route-options',
+    RouteRuleAction.bypass =>
+      rule.outbound == null ? 'bypass' : 'bypass:${rule.outbound}',
+    RouteRuleAction.reject =>
+      rule.rejectMethod == null ? 'reject' : 'reject(${rule.rejectMethod})',
+    RouteRuleAction.hijackDns => 'hijack-dns',
+    RouteRuleAction.sniff => 'sniff',
+    RouteRuleAction.resolve =>
+      rule.resolveServer == null ? 'resolve' : 'resolve:${rule.resolveServer}',
+  };
+  return '$prefix → $target';
+}
+
+class _CustomRouteRulesCard extends StatelessWidget {
+  const _CustomRouteRulesCard({
+    required this.recipe,
+    required this.onChanged,
+  });
+
+  final ConfigGeneratorRecipe recipe;
+  final ValueChanged<ConfigGeneratorRecipe> onChanged;
+
+  Future<void> _addRule(BuildContext context) async {
+    final created = await showMeridianDialog<RouteRule>(
+      context: context,
+      builder: (_) => RouteRuleEditorDialog(
+        title: '添加路由策略',
+        initial: RouteRule(
+          id: 'gen-route-${DateTime.now().millisecondsSinceEpoch}',
+          outbound: recipe.enableRegionGroups ||
+                  recipe.enabledAppGroupIds.isNotEmpty
+              ? 'connect'
+              : 'proxy',
+          enabled: true,
+        ),
+        availableOutbounds: _availableRouteOutbounds(recipe),
+        availableDnsServers: _availableDnsServers(recipe),
+        availableRuleSets: _availableGeneratorRuleSets(recipe),
+      ),
+    );
+    if (created == null) return;
+    onChanged(
+      recipe.copyWith(
+        customRouteRules: <RouteRule>[...recipe.customRouteRules, created],
+      ),
+    );
+  }
+
+  Future<void> _editRule(BuildContext context, RouteRule rule) async {
+    final edited = await showMeridianDialog<RouteRule>(
+      context: context,
+      builder: (_) => RouteRuleEditorDialog(
+        title: '编辑路由策略',
+        initial: rule,
+        availableOutbounds: _availableRouteOutbounds(recipe),
+        availableDnsServers: _availableDnsServers(recipe),
+        availableRuleSets: _availableGeneratorRuleSets(recipe),
+      ),
+    );
+    if (edited == null) return;
+    onChanged(
+      recipe.copyWith(
+        customRouteRules: <RouteRule>[
+          for (final item in recipe.customRouteRules)
+            item.id == rule.id ? edited : item,
+        ],
+      ),
+    );
+  }
+
+  void _toggleRule(RouteRule rule, bool enabled) {
+    onChanged(
+      recipe.copyWith(
+        customRouteRules: <RouteRule>[
+          for (final item in recipe.customRouteRules)
+            item.id == rule.id ? item.copyWith(enabled: enabled) : item,
+        ],
+      ),
+    );
+  }
+
+  void _deleteRule(RouteRule rule) {
+    onChanged(
+      recipe.copyWith(
+        customRouteRules: recipe.customRouteRules
+            .where((item) => item.id != rule.id)
+            .toList(growable: false),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final mc = context.mc;
+    final rules = recipe.customRouteRules;
+    return MeridianCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.playlist_add_check_rounded,
+                    size: 18,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    '自定义路由策略',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
+                  if (rules.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    MeridianPill(
+                      text: '${rules.length}',
+                      fg: colorScheme.onSecondaryContainer,
+                      bg: colorScheme.secondaryContainer,
+                      mono: true,
+                    ),
+                  ],
+                ],
+              ),
+              FilledButton.tonalIcon(
+                onPressed: () => _addRule(context),
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('添加路由策略', style: TextStyle(fontSize: 12.5)),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 32),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (rules.isEmpty)
+            Text(
+              '暂无自定义路由策略。可按域名、IP、进程名、协议或端口精准分流到任意策略组。',
+              style: TextStyle(fontSize: 11.5, color: mc.inkMuted, height: 1.45),
+            )
+          else
+            for (final (i, rule) in rules.indexed) ...[
+              if (i > 0) const SizedBox(height: 8),
+              _CustomRuleItemTile(
+                summary: _summarizeRouteRule(rule),
+                enabled: rule.enabled,
+                onToggle: (v) => _toggleRule(rule, v),
+                onEdit: () => _editRule(context, rule),
+                onDelete: () => _deleteRule(rule),
+              ),
+            ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CustomDnsRulesCard extends StatelessWidget {
+  const _CustomDnsRulesCard({
+    required this.recipe,
+    required this.onChanged,
+  });
+
+  final ConfigGeneratorRecipe recipe;
+  final ValueChanged<ConfigGeneratorRecipe> onChanged;
+
+  Future<void> _addRule(BuildContext context) async {
+    final servers = _availableDnsServers(recipe);
+    final created = await showMeridianDialog<DnsRule>(
+      context: context,
+      builder: (_) => DnsRuleEditorDialog(
+        title: '添加 DNS 策略',
+        initial: DnsRule(
+          id: 'gen-dns-${DateTime.now().millisecondsSinceEpoch}',
+          server: servers.first,
+          enabled: true,
+        ),
+        availableServers: servers,
+        availableRuleSets: _availableGeneratorRuleSets(recipe),
+      ),
+    );
+    if (created == null) return;
+    onChanged(
+      recipe.copyWith(
+        customDnsRules: <DnsRule>[...recipe.customDnsRules, created],
+      ),
+    );
+  }
+
+  Future<void> _editRule(BuildContext context, DnsRule rule) async {
+    final edited = await showMeridianDialog<DnsRule>(
+      context: context,
+      builder: (_) => DnsRuleEditorDialog(
+        title: '编辑 DNS 策略',
+        initial: rule,
+        availableServers: _availableDnsServers(recipe),
+        availableRuleSets: _availableGeneratorRuleSets(recipe),
+      ),
+    );
+    if (edited == null) return;
+    onChanged(
+      recipe.copyWith(
+        customDnsRules: <DnsRule>[
+          for (final item in recipe.customDnsRules)
+            item.id == rule.id ? edited : item,
+        ],
+      ),
+    );
+  }
+
+  void _toggleRule(DnsRule rule, bool enabled) {
+    onChanged(
+      recipe.copyWith(
+        customDnsRules: <DnsRule>[
+          for (final item in recipe.customDnsRules)
+            item.id == rule.id ? item.copyWith(enabled: enabled) : item,
+        ],
+      ),
+    );
+  }
+
+  void _deleteRule(DnsRule rule) {
+    onChanged(
+      recipe.copyWith(
+        customDnsRules: recipe.customDnsRules
+            .where((item) => item.id != rule.id)
+            .toList(growable: false),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final mc = context.mc;
+    final rules = recipe.customDnsRules;
+    return MeridianCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.manage_search_rounded,
+                    size: 18,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    '自定义 DNS 策略',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
+                  if (rules.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    MeridianPill(
+                      text: '${rules.length}',
+                      fg: colorScheme.onSecondaryContainer,
+                      bg: colorScheme.secondaryContainer,
+                      mono: true,
+                    ),
+                  ],
+                ],
+              ),
+              FilledButton.tonalIcon(
+                onPressed: recipe.enableDns ? () => _addRule(context) : null,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('添加 DNS 策略', style: TextStyle(fontSize: 12.5)),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 32),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (!recipe.enableDns)
+            Text(
+              '当前已关闭 DNS 分流，开启后可添加并生效自定义 DNS 策略。',
+              style: TextStyle(fontSize: 11.5, color: mc.inkMuted, height: 1.45),
+            )
+          else if (rules.isEmpty)
+            Text(
+              '暂无自定义 DNS 策略。可针对指定域名、查询类型或规则集指定解析服务器或拒绝解析。',
+              style: TextStyle(fontSize: 11.5, color: mc.inkMuted, height: 1.45),
+            )
+          else
+            for (final (i, rule) in rules.indexed) ...[
+              if (i > 0) const SizedBox(height: 8),
+              _CustomRuleItemTile(
+                summary: _summarizeDnsRule(rule),
+                enabled: rule.enabled,
+                onToggle: (v) => _toggleRule(rule, v),
+                onEdit: () => _editRule(context, rule),
+                onDelete: () => _deleteRule(rule),
+              ),
+            ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CustomRuleItemTile extends StatelessWidget {
+  const _CustomRuleItemTile({
+    required this.summary,
+    required this.enabled,
+    required this.onToggle,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final String summary;
+  final bool enabled;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final mc = context.mc;
+    final sep = summary.lastIndexOf(' → ');
+    final criteria = sep >= 0 ? summary.substring(0, sep) : summary;
+    final target = sep >= 0 ? summary.substring(sep + 3) : null;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(
+          alpha: enabled ? 0.48 : 0.24,
+        ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(
+            alpha: enabled ? 1.0 : 0.6,
+          ),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Transform.scale(
+            scale: 0.78,
+            alignment: Alignment.centerLeft,
+            child: Switch(
+              value: enabled,
+              onChanged: onToggle,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+          const SizedBox(width: 2),
+          Expanded(
+            child: Opacity(
+              opacity: enabled ? 1.0 : 0.55,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    criteria,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: MeridianTheme.mono(
+                      size: 11.5,
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
+                  if (target != null) ...[
+                    const SizedBox(height: 3),
+                    MeridianPill(
+                      text: '→ $target',
+                      fg: target.startsWith('reject')
+                          ? mc.danger
+                          : target == 'direct' || target == 'dns-direct' || target == 'dns-local'
+                          ? mc.signalUp
+                          : colorScheme.primary,
+                      bg: target.startsWith('reject')
+                          ? mc.dangerSoft
+                          : target == 'direct' || target == 'dns-direct' || target == 'dns-local'
+                          ? mc.signalUpSoft
+                          : colorScheme.primaryContainer.withValues(alpha: 0.55),
+                      mono: true,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: '编辑策略',
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_outlined, size: 17),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+            padding: EdgeInsets.zero,
+          ),
+          IconButton(
+            tooltip: '删除策略',
+            onPressed: onDelete,
+            icon: Icon(Icons.delete_outline_rounded, size: 17, color: mc.danger),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+            padding: EdgeInsets.zero,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// 紧凑 M3 开关行：无多余嵌套边框，适配 360px 窄屏。
 class _M3SwitchRow extends StatelessWidget {
   const _M3SwitchRow({
@@ -1448,6 +2186,10 @@ class _InlineTextFieldState extends State<_InlineTextField> {
     final min = widget.minimum;
     final number = int.tryParse(value);
     String? reason;
+    if (value.isEmpty && widget.allowEmpty) {
+      widget.onCommitted(value);
+      return;
+    }
     if (min != null &&
         (number == null || number < min || number > widget.maximum)) {
       reason = '应为 $min 到 ${widget.maximum} 之间的整数';

@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/config/app_grouper.dart';
+import '../../../core/config/dns_route_builder.dart';
+import '../../../core/config/node_grouper.dart';
 import '../../../core/config/rule_pipeline_inspector.dart';
 import '../../../core/models/config_generator_recipe.dart';
 import '../../../core/models/profile_entry.dart';
 import '../../../state/template_config_store.dart';
 import '../../theme/meridian_motion.dart';
 import '../../theme/meridian_theme.dart';
+import '../../widgets/dns_rule_editor_dialog.dart';
 import '../../widgets/json_code_viewer.dart';
 import '../../widgets/meridian_components.dart';
+import '../../widgets/route_rule_editor_dialog.dart';
 import 'template_deploy_chrome.dart';
 
 part 'generator_fields.dart';
@@ -98,9 +102,20 @@ class ConfigGeneratorTab extends StatelessWidget {
     );
     final preview = _ConfigPreviewCard(
       draft: draft,
+      recipe: recipe,
       previewMode: previewMode,
       copied: copied,
       onPreviewModeChanged: onPreviewModeChanged,
+      onDnsOrderChanged: (next) =>
+          onRecipeChanged(recipe.copyWith(dnsStageOrder: next)),
+      onRouteOrderChanged: (next) =>
+          onRecipeChanged(recipe.copyWith(routeStageOrder: next)),
+      onResetRuleOrder: () => onRecipeChanged(
+        recipe.copyWith(
+          dnsStageOrder: const <String>[],
+          routeStageOrder: const <String>[],
+        ),
+      ),
       onImportConfig: onImportConfig,
       onSaveAsProfile: onSaveAsProfile,
       onCopyJson: onCopyJson,
@@ -439,6 +454,11 @@ class _ParameterPanelState extends State<_ParameterPanel> {
                   ),
                 if (_section == 3) ...[
                   _DnsSettingsCard(
+                    recipe: recipe,
+                    onChanged: _handleRecipeChanged,
+                  ),
+                  const SizedBox(height: 12),
+                  _CustomDnsRulesCard(
                     recipe: recipe,
                     onChanged: _handleRecipeChanged,
                   ),

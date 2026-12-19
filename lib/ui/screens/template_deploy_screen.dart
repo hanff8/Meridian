@@ -471,7 +471,12 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
   Future<void> _importGeneratedConfig() async {
     final raw = _readOutput();
     if (raw == null) return;
-    final name = '生成配置 · ${_activeRecipe.name}';
+    final defaultName = '生成配置 · ${_activeRecipe.name}';
+    final name = await showImportConfigNameDialog(
+      context,
+      defaultName: defaultName,
+    );
+    if (!mounted || name == null) return;
     try {
       await widget.controller.upsertGeneratedKernelConfig(
         name: name,
