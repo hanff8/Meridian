@@ -36,7 +36,70 @@ class AppTitleBar extends StatelessWidget {
     final ctrl = controller;
     final shellBg = isGlass
         ? Colors.transparent
-        : colorScheme.surfaceContainerLow;
+        : (isDark ? colorScheme.surfaceContainerLowest : mc.canvas);
+
+    final actionButtons = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (ctrl != null) ...[
+          IconButton(
+            tooltip: '外观与主题',
+            onPressed: () => _openThemeGallery(context, ctrl),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 32),
+            padding: EdgeInsets.zero,
+            icon: Icon(
+              Icons.palette_outlined,
+              size: 18,
+              color: isGlass ? colorScheme.primary : mc.inkSecondary,
+            ),
+          ),
+          const SizedBox(width: 2),
+          ValueListenableBuilder<bool>(
+            valueListenable: ctrl.darkModeListenable,
+            builder: (context, darkMode, _) {
+              return IconButton(
+                tooltip: darkMode ? '切换浅色主题' : '切换暗色主题',
+                onPressed: ctrl.toggleDarkMode,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                  width: 34,
+                  height: 32,
+                ),
+                padding: EdgeInsets.zero,
+                icon: AnimatedSwitcher(
+                  duration: MeridianMotion.duration(
+                    context,
+                    MeridianMotion.short2,
+                  ),
+                  switchInCurve: MeridianMotion.emphasizedDecelerate,
+                  switchOutCurve: MeridianMotion.emphasizedAccelerate,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: RotationTransition(
+                      turns: Tween<double>(
+                        begin: 0.85,
+                        end: 1.0,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: Icon(
+                    darkMode
+                        ? Icons.light_mode_outlined
+                        : Icons.dark_mode_outlined,
+                    key: ValueKey<bool>(darkMode),
+                    size: 18.5,
+                    color: mc.inkSecondary,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ],
+    );
 
     return Material(
       color: shellBg,
@@ -48,23 +111,27 @@ class AppTitleBar extends StatelessWidget {
               child: WindowCaption(
                 brightness: theme.brightness,
                 backgroundColor: Colors.transparent,
-                title: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    const MeridianBrandMark(size: 28),
-                    const SizedBox(width: 10),
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontFamily: theme.textTheme.titleMedium?.fontFamily,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                        color: mc.inkPrimary,
+                // WindowCaption 内置 left: 16，微调 -4px 与 12px 悬浮侧边栏左边缘对齐。
+                title: Transform.translate(
+                  offset: const Offset(-4, 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const MeridianBrandMark(size: 28),
+                      const SizedBox(width: 10),
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontFamily: theme.textTheme.titleMedium?.fontFamily,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                          color: mc.inkPrimary,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -73,91 +140,31 @@ class AppTitleBar extends StatelessWidget {
                 right: 146,
                 top: 0,
                 bottom: 0,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: isGlass
-                            ? colorScheme.primary.withValues(
-                                alpha: isDark ? 0.18 : 0.12,
-                              )
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(
-                          MeridianTheme.radiusControl,
-                        ),
-                        border: isGlass
-                            ? Border.all(
-                                color: colorScheme.primary.withValues(
-                                  alpha: isDark ? 0.36 : 0.24,
-                                ),
-                                width: 1,
-                              )
-                            : null,
-                      ),
-                      child: IconButton(
-                        tooltip: '外观与主题',
-                        onPressed: () => _openThemeGallery(context, ctrl),
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 36,
-                          height: 34,
-                        ),
-                        padding: EdgeInsets.zero,
-                        icon: Icon(
-                          Icons.palette_outlined,
-                          size: 18,
-                          color: isGlass
-                              ? colorScheme.primary
-                              : mc.inkSecondary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    ValueListenableBuilder<bool>(
-                      valueListenable: ctrl.darkModeListenable,
-                      builder: (context, darkMode, _) {
-                        return IconButton(
-                          tooltip: darkMode ? '切换浅色主题' : '切换暗色主题',
-                          onPressed: ctrl.toggleDarkMode,
-                          visualDensity: VisualDensity.compact,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 36,
-                            height: 34,
+                child: Center(
+                  child: isGlass
+                      ? MeridianGlassChromePanel(
+                          radius: 999,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 2,
                           ),
-                          padding: EdgeInsets.zero,
-                          icon: AnimatedSwitcher(
-                            duration: MeridianMotion.duration(
-                              context,
-                              MeridianMotion.short2,
-                            ),
-                            switchInCurve: MeridianMotion.emphasizedDecelerate,
-                            switchOutCurve: MeridianMotion.emphasizedAccelerate,
-                            transitionBuilder: (child, animation) =>
-                                FadeTransition(
-                                  opacity: animation,
-                                  child: RotationTransition(
-                                    turns: Tween<double>(
-                                      begin: 0.85,
-                                      end: 1.0,
-                                    ).animate(animation),
-                                    child: child,
-                                  ),
-                                ),
-                            child: Icon(
-                              darkMode
-                                  ? Icons.light_mode_outlined
-                                  : Icons.dark_mode_outlined,
-                              key: ValueKey<bool>(darkMode),
-                              size: 19,
-                              color: mc.inkSecondary,
-                            ),
+                          showShadow: false,
+                          child: actionButtons,
+                        )
+                      : DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.45),
+                            shape: const StadiumBorder(),
                           ),
-                        );
-                      },
-                    ),
-                  ],
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            child: actionButtons,
+                          ),
+                        ),
                 ),
               ),
           ],

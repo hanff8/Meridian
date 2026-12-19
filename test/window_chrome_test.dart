@@ -176,6 +176,62 @@ void main() {
     expect(find.byType(ThemeGalleryScreen), findsOneWidget);
   });
 
+  testWidgets('桌面 MeridianShell 悬浮侧边栏使用圆角面板并支持平滑收起与展开', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(1280, 820));
+    final ctrl = createController();
+
+    await tester.pumpWidget(
+      _wrapApp(
+        dark: false,
+        visualStyle: AppVisualStyle.material3,
+        child: MeridianShell(controller: ctrl),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+
+    // 悬浮侧边栏默认展开且带有统一悬浮圆角并脱离窗口边缘。
+    final floatingRailFinder = find.byWidgetPredicate((widget) {
+      if (widget is! DecoratedBox) return false;
+      final dec = widget.decoration;
+      if (dec is! BoxDecoration) return false;
+      return dec.borderRadius ==
+          BorderRadius.circular(MeridianTheme.radiusFloatingRail);
+    });
+    expect(floatingRailFinder, findsOneWidget);
+
+    final expandedRect = tester.getRect(floatingRailFinder);
+    expect(expandedRect.left, 12.0);
+    expect(expandedRect.bottom, 820.0 - 12.0);
+    expect(expandedRect.width, 216.0);
+    expect(find.text('控制台'), findsWidgets);
+    expect(find.text('策略组'), findsWidgets);
+
+    // 点击「收起侧边栏」后平滑折叠为悬浮图标坞且零溢出。
+    final collapseButton = find.byTooltip('收起侧边栏');
+    expect(collapseButton, findsOneWidget);
+    await tester.tap(collapseButton);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final collapsedRect = tester.getRect(floatingRailFinder);
+    expect(collapsedRect.width, 70.0);
+    expect(collapsedRect.left, 12.0);
+    expect(find.byTooltip('展开侧边栏'), findsOneWidget);
+
+    // 再次点击「展开侧边栏」恢复完整导航文字。
+    await tester.tap(find.byTooltip('展开侧边栏'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(floatingRailFinder).width, 216.0);
+    expect(find.text('策略组'), findsWidgets);
+    expect(find.byTooltip('收起侧边栏'), findsOneWidget);
+  });
+
   for (final style in AppVisualStyle.values) {
     for (final dark in [false, true]) {
       testWidgets('MeridianShell 桌面在 ${style.name} dark=$dark 下无异常渲染', (
@@ -199,8 +255,34 @@ void main() {
         if (style == AppVisualStyle.liquidGlass) {
           expect(find.byType(MeridianGlassBackground), findsOneWidget);
           expect(find.byType(MeridianGlassSurface), findsAtLeastNWidgets(1));
+          // 悬浮侧边栏与标题栏动作胶囊各使用 1 个共享 MeridianGlassChromePanel。
+          final chromePanels = find.byType(MeridianGlassChromePanel);
+          expect(chromePanels, findsNWidgets(2));
+          expect(
+            find.descendant(
+              of: find.byType(AppTitleBar),
+              matching: find.byType(MeridianGlassChromePanel),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(MeridianGlassChromePanel),
+              matching: find.byType(AdaptiveLiquidGlassLayer),
+            ),
+            findsNWidgets(2),
+          );
+          // 悬浮侧边栏内部状态坞不得嵌套第二层 MeridianGlassSurface。
+          expect(
+            find.descendant(
+              of: chromePanels,
+              matching: find.byType(MeridianGlassSurface),
+            ),
+            findsNothing,
+          );
         } else {
           expect(find.byType(MeridianGlassBackground), findsNothing);
+          expect(find.byType(MeridianGlassChromePanel), findsNothing);
         }
       });
 
