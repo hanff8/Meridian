@@ -416,3 +416,356 @@ void _renameReferences(
     if (route['final'] == oldTag) route['final'] = newTag;
   }
 }
+
+
+// ---------------------------------------------------------------------------
+// 草稿精编工作台扩展：拖拽排序、复制、兜底、DNS 规则与草稿摘要。
+// ---------------------------------------------------------------------------
+
+/// 将 [index] 处的路由规则拖拽移动到 [newIndex]。
+///
+/// [newIndex] 是"移除原规则之后"的 0 基目标下标（即最终落点）。Flutter 的
+/// `ReorderableListView.onReorder` 回调给出的是移除前的下标，UI 层必须先做
+/// `if (newIndex > oldIndex) newIndex -= 1;` 再调用本函数。
+/// 越界的 [newIndex] 会被夹到合法范围；[oldIndex] 越界抛 [RangeError]。
+Map<String, dynamic> reorderRouteRule(
+  Map<String, dynamic> config,
+  int oldIndex,
+  int newIndex,
+) {
+  final next = cloneConfig(config);
+  final route = _rulesAsMutable(next);
+  _reorderList(route['rules'] as List, oldIndex, newIndex);
+  return next;
+}
+
+/// 复制 [index] 处的路由规则（深拷贝），插入到 `index + 1`。
+Map<String, dynamic> duplicateRule(Map<String, dynamic> config, int index) {
+  final next = cloneConfig(config);
+  final route = _rulesAsMutable(next);
+  final rules = route['rules'] as List;
+  _checkIndex(rules, index);
+  rules.insert(index + 1, cloneConfig(_asStringMap(rules[index])));
+  return next;
+}
+
+/// 读取 `route.final`，缺失时返回空字符串。
+String readRouteFinal(Map<String, dynamic> config) {
+  final route = config['route'];
+  if (route is! Map) return '';
+  final value = route['final'];
+  return value is String ? value : '';
+}
+
+/// 设置 `route.final`；传入空字符串会移除该键。
+Map<String, dynamic> updateRouteFinal(
+  Map<String, dynamic> config,
+  String outboundTag,
+) {
+  final next = cloneConfig(config);
+  final route = _routeMap(next);
+  if (outboundTag.trim().isEmpty) {
+    route.remove('final');
+  } else {
+    route['final'] = outboundTag;
+  }
+  return next;
+}
+
+/// 读取 `dns.servers` 的 tag 列表。
+List<String> readDnsServers(Map<String, dynamic> config) {
+  final dns = config['dns'];
+  if (dns is! Map) return <String>[];
+  final servers = dns['servers'];
+  if (servers is! List) return <String>[];
+  final tags = <String>[];
+  for (final server in servers) {
+    if (server is! Map) continue;
+    final tag = server['tag'];
+    if (tag is String && tag.isNotEmpty) tags.add(tag);
+  }
+  return tags;
+}
+
+/// 读取 `dns.rules`，缺失时视为空列表。
+List<Map<String, dynamic>> readDnsRules(Map<String, dynamic> config) {
+  final dns = config['dns'];
+  if (dns is! Map) return <Map<String, dynamic>>[];
+  final rules = dns['rules'];
+  if (rules is! List) return <Map<String, dynamic>>[];
+  return rules
+      .whereType<Map>()
+      .map((r) => r.cast<String, dynamic>())
+      .toList(growable: false);
+}
+
+/// 读取 `dns.final`，缺失时返回空字符串。
+String readDnsFinal(Map<String, dynamic> config) {
+  final dns = config['dns'];
+  if (dns is! Map) return '';
+  final value = dns['final'];
+  return value is String ? value : '';
+}
+
+/// 设置 `dns.final`；传入空字符串会移除该键。
+Map<String, dynamic> updateDnsFinal(
+  Map<String, dynamic> config,
+  String serverTag,
+) {
+  final next = cloneConfig(config);
+  final dns = _dnsMap(next);
+  if (serverTag.trim().isEmpty) {
+    dns.remove('final');
+  } else {
+    dns['final'] = serverTag;
+  }
+  return next;
+}
+
+/// 新增一条 DNS 规则，追加到 `dns.rules` 末尾。
+Map<String, dynamic> addDnsRule(
+  Map<String, dynamic> config,
+  Map<String, dynamic> rule,
+) {
+  final next = cloneConfig(config);
+  final dns = _dnsRulesAsMutable(next);
+  (dns['rules'] as List).add(Map<String, dynamic>.from(rule));
+  return next;
+}
+
+/// 按下标整体替换一条 DNS 规则。
+Map<String, dynamic> updateDnsRule(
+  Map<String, dynamic> config,
+  int index,
+  Map<String, dynamic> rule,
+) {
+  final next = cloneConfig(config);
+  final rules = _dnsRulesAsMutable(next)['rules'] as List;
+  _checkIndex(rules, index);
+  rules[index] = Map<String, dynamic>.from(rule);
+  return next;
+}
+
+/// 按下标删除一条 DNS 规则。
+Map<String, dynamic> removeDnsRule(Map<String, dynamic> config, int index) {
+  final next = cloneConfig(config);
+  final rules = _dnsRulesAsMutable(next)['rules'] as List;
+  _checkIndex(rules, index);
+  rules.removeAt(index);
+  return next;
+}
+
+/// DNS 规则拖拽排序；[newIndex] 语义同 [reorderRouteRule]（移除后的目标下标）。
+Map<String, dynamic> reorderDnsRule(
+  Map<String, dynamic> config,
+  int oldIndex,
+  int newIndex,
+) {
+  final next = cloneConfig(config);
+  _reorderList(_dnsRulesAsMutable(next)['rules'] as List, oldIndex, newIndex);
+  return next;
+}
+
+/// 复制一条 DNS 规则（深拷贝）到 `index + 1`。
+Map<String, dynamic> duplicateDnsRule(
+  Map<String, dynamic> config,
+  int index,
+) {
+  final next = cloneConfig(config);
+  final rules = _dnsRulesAsMutable(next)['rules'] as List;
+  _checkIndex(rules, index);
+  rules.insert(index + 1, cloneConfig(_asStringMap(rules[index])));
+  return next;
+}
+
+/// 上移一条 DNS 规则；已在首位时原样返回。
+Map<String, dynamic> moveDnsRuleUp(Map<String, dynamic> config, int index) {
+  return _moveDnsRule(config, index, -1);
+}
+
+/// 下移一条 DNS 规则；已在末位时原样返回。
+Map<String, dynamic> moveDnsRuleDown(Map<String, dynamic> config, int index) {
+  return _moveDnsRule(config, index, 1);
+}
+
+Map<String, dynamic> _moveDnsRule(
+  Map<String, dynamic> config,
+  int index,
+  int delta,
+) {
+  final next = cloneConfig(config);
+  final rules = _dnsRulesAsMutable(next)['rules'] as List;
+  _checkIndex(rules, index);
+  final target = index + delta;
+  if (target < 0 || target >= rules.length) return next;
+  rules.insert(target, rules.removeAt(index));
+  return next;
+}
+
+Map<String, dynamic> _dnsMap(Map<String, dynamic> config) {
+  final existing = config['dns'];
+  if (existing is Map) {
+    final dns = existing.cast<String, dynamic>();
+    config['dns'] = dns;
+    return dns;
+  }
+  final dns = <String, dynamic>{};
+  config['dns'] = dns;
+  return dns;
+}
+
+Map<String, dynamic> _dnsRulesAsMutable(Map<String, dynamic> config) {
+  final dns = _dnsMap(config);
+  final existing = dns['rules'];
+  final rules = <dynamic>[];
+  if (existing is List) {
+    for (final r in existing) {
+      rules.add(r is Map ? r.cast<String, dynamic>() : r);
+    }
+  }
+  dns['rules'] = rules;
+  return dns;
+}
+
+Map<String, dynamic> _asStringMap(dynamic value) {
+  if (value is Map) return value.cast<String, dynamic>();
+  throw StateError('规则不是对象');
+}
+
+void _checkIndex(List<dynamic> list, int index) {
+  if (index < 0 || index >= list.length) {
+    throw RangeError.index(index, list, 'index');
+  }
+}
+
+void _reorderList(List<dynamic> list, int oldIndex, int newIndex) {
+  _checkIndex(list, oldIndex);
+  final target = newIndex.clamp(0, list.length - 1);
+  if (target == oldIndex) return;
+  list.insert(target, list.removeAt(oldIndex));
+}
+
+/// 草稿配置摘要：用于「OpenWrt 部署」页的待推送配置卡。
+class DraftConfigSummary {
+  const DraftConfigSummary({
+    required this.valid,
+    this.error,
+    this.nodeCount = 0,
+    this.groupCount = 0,
+    this.routeRuleCount = 0,
+    this.dnsRuleCount = 0,
+    this.inboundTypes = const <String>[],
+    this.hasTun = false,
+    this.hasTProxy = false,
+    this.hasMixed = false,
+    this.clashApiAddress = '',
+    this.routeFinal = '',
+    this.dnsFinal = '',
+    this.routerFriendly = false,
+    this.routerHint = '',
+  });
+
+  const DraftConfigSummary.invalid(String message)
+    : this(valid: false, error: message);
+
+  final bool valid;
+  final String? error;
+  final int nodeCount;
+  final int groupCount;
+  final int routeRuleCount;
+  final int dnsRuleCount;
+  final List<String> inboundTypes;
+  final bool hasTun;
+  final bool hasTProxy;
+  final bool hasMixed;
+  final String clashApiAddress;
+  final String routeFinal;
+  final String dnsFinal;
+
+  /// 是否具备网关透明代理入站（TUN 或 TProxy）。
+  final bool routerFriendly;
+
+  /// 不适合作网关时的中文提示；`routerFriendly` 为 true 或配置无效时为空。
+  final String routerHint;
+}
+
+/// 非"真实节点"的 outbound 类型。
+const Set<String> _nonNodeOutboundTypes = <String>{
+  'selector',
+  'urltest',
+  'direct',
+  'block',
+  'dns',
+};
+
+/// 安全解析 [jsonText] 并提取部署相关摘要；空文本或非法 JSON 返回
+/// `valid: false` 与错误描述，绝不抛异常。
+DraftConfigSummary summarizeDraftConfig(String jsonText) {
+  final text = jsonText.trim();
+  if (text.isEmpty) return const DraftConfigSummary.invalid('配置草稿为空');
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(text);
+  } catch (_) {
+    return const DraftConfigSummary.invalid('JSON 解析失败');
+  }
+  if (decoded is! Map) {
+    return const DraftConfigSummary.invalid('配置根节点必须是 JSON 对象');
+  }
+  final config = decoded.cast<String, dynamic>();
+
+  var nodeCount = 0;
+  var groupCount = 0;
+  for (final outbound in readOutbounds(config)) {
+    final type = outbound['type'];
+    if (type is! String) continue;
+    if (strategyGroupTypes.contains(type)) groupCount++;
+    if (!_nonNodeOutboundTypes.contains(type)) nodeCount++;
+  }
+
+  final inboundTypes = <String>[];
+  final inbounds = config['inbounds'];
+  if (inbounds is List) {
+    for (final inbound in inbounds) {
+      if (inbound is! Map) continue;
+      final type = inbound['type'];
+      if (type is String && !inboundTypes.contains(type)) {
+        inboundTypes.add(type);
+      }
+    }
+  }
+  final hasTun = inboundTypes.contains('tun');
+  final hasTProxy = inboundTypes.contains('tproxy');
+  final hasMixed = inboundTypes.contains('mixed');
+  final routerFriendly = hasTun || hasTProxy;
+
+  var clashApi = '';
+  final experimental = config['experimental'];
+  if (experimental is Map) {
+    final clash = experimental['clash_api'];
+    if (clash is Map) {
+      final address = clash['external_controller'];
+      if (address is String) clashApi = address;
+    }
+  }
+
+  return DraftConfigSummary(
+    valid: true,
+    nodeCount: nodeCount,
+    groupCount: groupCount,
+    routeRuleCount: readRules(config).length,
+    dnsRuleCount: readDnsRules(config).length,
+    inboundTypes: inboundTypes,
+    hasTun: hasTun,
+    hasTProxy: hasTProxy,
+    hasMixed: hasMixed,
+    clashApiAddress: clashApi,
+    routeFinal: readRouteFinal(config),
+    dnsFinal: readDnsFinal(config),
+    routerFriendly: routerFriendly,
+    routerHint: routerFriendly
+        ? ''
+        : '当前草稿没有 TUN / TProxy 入站，仅 Mixed 代理端口无法让局域网设备透明走网关；'
+              '建议在配置生成器中选择 OpenWrt 网关方案，或手动添加 TUN / TProxy 入站。',
+  );
+}

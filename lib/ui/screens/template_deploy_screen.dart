@@ -811,6 +811,18 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
     }
   }
 
+  String _currentTransportHint() {
+    final settings = OpenWrtDeploySettings.fromJson(<String, dynamic>{
+      'host': _hostController.text.trim(),
+      'port': int.tryParse(_portController.text.trim()) ?? 22,
+      'username': _userController.text.trim(),
+      'password': _passwordController.text,
+      'remoteConfigPath': _pathController.text.trim(),
+      'serviceName': _serviceController.text.trim(),
+    });
+    return OpenWrtDeployer(settings: settings).describeTransport();
+  }
+
   @override
   Widget build(BuildContext context) {
     final hPad = MeridianTheme.isCompact(context) ? 14.0 : 20.0;
@@ -888,6 +900,13 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
               ),
               _RouteDraftTab(
                 controller: widget.controller.templateConfig.controller,
+                onImportConfig: _importGeneratedConfig,
+                onOpenDeploy: () => setState(() {
+                  _selectedTab = 2;
+                  _deployTabMounted = true;
+                }),
+                draftName: _activeRecipe.name,
+                isManualDraft: _draft.manual,
               ),
               if (_deployTabMounted)
                 OpenWrtDeployTab(
@@ -937,6 +956,12 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
                     label: '查询状态',
                     action: (deployer) => deployer.serviceStatus(),
                   ),
+                  draftJson: _jsonController.text,
+                  draftName: _activeRecipe.name,
+                  isManualDraft: _draft.manual,
+                  transportHint: _currentTransportHint(),
+                  onClearOutcome: () => setState(() => _outcome = null),
+                  onJumpToGenerator: () => setState(() => _selectedTab = 0),
                 )
               else
                 const SizedBox.shrink(),
@@ -950,26 +975,28 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
 
 /// 路由草稿编辑器：编辑对象是「模板与部署」页共享的配置草稿。
 class _RouteDraftTab extends StatelessWidget {
-  const _RouteDraftTab({required this.controller});
+  const _RouteDraftTab({
+    required this.controller,
+    required this.onImportConfig,
+    required this.onOpenDeploy,
+    required this.draftName,
+    required this.isManualDraft,
+  });
 
   final TextEditingController controller;
+  final VoidCallback onImportConfig;
+  final VoidCallback onOpenDeploy;
+  final String draftName;
+  final bool isManualDraft;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(22, 0, 22, 10),
-          child: TemplateInfoBanner(
-            icon: Icons.info_outline_rounded,
-            text:
-                '此页编辑的是配置生成器产出 / 推送所用的配置草稿，'
-                '不直接影响当前运行配置',
-          ),
-        ),
-        Expanded(child: RouteConfigEditor(controller: controller)),
-      ],
+    return RouteConfigEditor(
+      controller: controller,
+      onImportConfig: onImportConfig,
+      onOpenDeploy: onOpenDeploy,
+      draftName: draftName,
+      isManualDraft: isManualDraft,
     );
   }
 }

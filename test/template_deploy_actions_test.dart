@@ -618,4 +618,74 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'size $size overflowed');
     }
   });
+
+  testWidgets('Tab 2 草稿精编工作台：折叠策略组、DNS 规则切换、实时搜索与快捷流转', (tester) async {
+    controller.templateConfig.reset();
+    await _pumpPageAtSize(tester, controller, const Size(1400, 1200));
+    await tester.tap(find.text('路由草稿编辑'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('不直接影响当前运行配置'), findsOneWidget);
+    expect(find.text('默认兜底策略'), findsOneWidget);
+    expect(find.text('导入为当前配置'), findsWidgets);
+    expect(find.text('前往 OpenWrt 部署'), findsOneWidget);
+
+    // 策略组卡片默认折叠，点击展开后显示「成员」标签。
+    expect(find.text('成员'), findsNothing);
+    final groupCard = find.byKey(const ValueKey('group-card-connect'));
+    await Scrollable.ensureVisible(
+      tester.element(groupCard),
+      alignment: 0.5,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(groupCard);
+    await tester.pumpAndSettle();
+    expect(find.text('成员'), findsOneWidget);
+
+    // 切换至 DNS 规则并验证搜索过滤。
+    await tester.tap(find.textContaining('DNS 规则 (').last);
+    await tester.pumpAndSettle();
+    final searchField = find.widgetWithText(TextField, '搜索 DNS 条件 / 服务器');
+    expect(searchField, findsOneWidget);
+    await tester.enterText(searchField, 'cn');
+    await tester.pumpAndSettle();
+    expect(find.text('筛选中（清除筛选后可拖拽排序）'), findsOneWidget);
+
+    // 点击「前往 OpenWrt 部署」快捷切换至 Tab 3。
+    await tester.tap(find.text('前往 OpenWrt 部署'));
+    await tester.pumpAndSettle();
+    expect(find.text('待推送配置'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Tab 3 OpenWrt 部署：待推送配置摘要卡、密码显隐与 360px/1400px 零溢出', (
+    tester,
+  ) async {
+    controller.templateConfig.reset();
+    for (final size in const [Size(1400, 1200), Size(360, 800)]) {
+      await _pumpPageAtSize(tester, controller, size);
+      await tester.tap(find.text('OpenWrt 部署'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('设备预设'), findsOneWidget);
+      expect(find.text('待推送配置'), findsOneWidget);
+      expect(find.text('JSON 合法'), findsOneWidget);
+      expect(find.textContaining('节点 '), findsWidgets);
+      expect(find.text('TUN'), findsOneWidget);
+
+      // 密码框支持显隐切换。
+      final showPwdBtn = find.byTooltip('显示密码');
+      expect(showPwdBtn, findsOneWidget);
+      await Scrollable.ensureVisible(
+        tester.element(showPwdBtn),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(showPwdBtn);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('隐藏密码'), findsOneWidget);
+
+      expect(tester.takeException(), isNull, reason: 'Tab 3 size $size');
+    }
+  });
 }
