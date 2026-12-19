@@ -363,6 +363,7 @@ class _FacetRow extends StatelessWidget {
         label: item.label,
         size: 20,
         isHost: isHost && !item.isUnknown,
+        processPath: item.processPath,
       );
     }
 

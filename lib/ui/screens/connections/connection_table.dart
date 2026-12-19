@@ -420,7 +420,11 @@ class _ConnectionTableRow extends StatelessWidget {
       ),
       process: Row(
         children: [
-          ConnectionProcessBadge(label: entry.processDisplay, size: 18),
+          ConnectionProcessBadge(
+            label: entry.processDisplay,
+            processPath: entry.processPath,
+            size: 18,
+          ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
@@ -649,7 +653,11 @@ class _ConnectionCompactCard extends StatelessWidget {
                 closed: closed,
               ),
               const SizedBox(width: 6),
-              ConnectionProcessBadge(label: entry.processDisplay, size: 18),
+              ConnectionProcessBadge(
+            label: entry.processDisplay,
+            processPath: entry.processPath,
+            size: 18,
+          ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(

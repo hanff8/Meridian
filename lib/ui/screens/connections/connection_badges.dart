@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
+import '../../../core/platform/process_icon_service.dart';
 import '../../theme/meridian_theme.dart';
 import 'connection_models.dart';
 
@@ -63,11 +66,15 @@ class ConnectionProcessBadge extends StatelessWidget {
     required this.label,
     this.size = 20,
     this.isHost = false,
+    this.processPath = '',
   });
 
   final String label;
   final double size;
   final bool isHost;
+
+  /// 进程可执行文件完整路径；非空时优先尝试展示系统原生图标。
+  final String processPath;
 
   static const List<Color> _fallbackSwatches = <Color>[
     Color(0xFF2563EB),
@@ -120,6 +127,18 @@ class ConnectionProcessBadge extends StatelessWidget {
       );
     }
 
+    return _ProcessIconDisplay(
+      label: trimmed,
+      processPath: processPath.trim(),
+      size: size,
+      borderRadius: borderRadius,
+      fallback: _buildFallback(context, trimmed, lower),
+    );
+  }
+
+  Widget _buildFallback(BuildContext context, String trimmed, String lower) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderRadius = BorderRadius.circular(5);
     final spec = _matchProcessIcon(lower);
     if (spec != null) {
       final fg = isDark ? spec.darkColor : spec.lightColor;
@@ -168,6 +187,29 @@ class ConnectionProcessBadge extends StatelessWidget {
   }
 
   static _ProcessIconSpec? _matchProcessIcon(String lower) {
+    final exact = lower.endsWith('.exe')
+        ? lower.substring(0, lower.length - 4)
+        : lower;
+    if (_exactTerminalNames.contains(exact)) {
+      return const _ProcessIconSpec(
+        icon: Icons.terminal_rounded,
+        lightColor: Color(0xFF4F46E5),
+        darkColor: Color(0xFFA5B4FC),
+      );
+    }
+    if (_containsAny(lower, const [
+      'spotify',
+      'cloudmusic',
+      'qqmusic',
+      'itunes',
+      'applemusic',
+    ])) {
+      return const _ProcessIconSpec(
+        icon: Icons.music_note_rounded,
+        lightColor: Color(0xFF059669),
+        darkColor: Color(0xFF34D399),
+      );
+    }
     if (_containsAny(lower, const [
       'chrome',
       'edge',
@@ -205,6 +247,10 @@ class ConnectionProcessBadge extends StatelessWidget {
       'dart',
       'warp',
       'iterm',
+      'rust',
+      'java',
+      'antigravity',
+      'electron',
     ])) {
       return const _ProcessIconSpec(
         icon: Icons.terminal_rounded,
@@ -276,6 +322,102 @@ class ConnectionProcessBadge extends StatelessWidget {
       if (source.contains(keyword)) return true;
     }
     return false;
+  }
+
+  /// 太短、不适合做子串匹配的进程名（如 `go` 会误匹配 `google`），按完整名匹配。
+  static const Set<String> _exactTerminalNames = <String>{
+    'go',
+    'rustc',
+    'rustup',
+    'java',
+    'javaw',
+    'node',
+    'python',
+    'pythonw',
+    'python3',
+  };
+}
+
+/// 原生进程图标：缓存命中时同步渲染（零闪烁），否则异步加载，
+/// 加载期间与失败时都展示组合好的矢量/首字母徽章。
+class _ProcessIconDisplay extends StatefulWidget {
+  const _ProcessIconDisplay({
+    required this.label,
+    required this.processPath,
+    required this.size,
+    required this.borderRadius,
+    required this.fallback,
+  });
+
+  final String label;
+  final String processPath;
+  final double size;
+  final BorderRadius borderRadius;
+  final Widget fallback;
+
+  @override
+  State<_ProcessIconDisplay> createState() => _ProcessIconDisplayState();
+}
+
+class _ProcessIconDisplayState extends State<_ProcessIconDisplay> {
+  Uint8List? _bytes;
+  String _key = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ProcessIconDisplay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.processPath != widget.processPath ||
+        oldWidget.label != widget.label) {
+      _resolve();
+    }
+  }
+
+  void _resolve() {
+    final service = ProcessIconService.instance;
+    final path = widget.processPath;
+    final name = widget.label;
+    final key = ProcessIconService.cacheKey(
+      processPath: path,
+      processName: name,
+    );
+    _key = key;
+    _bytes = service.getCached(processPath: path, processName: name);
+    if (_bytes != null || key.isEmpty) return;
+    if (service.hasResult(processPath: path, processName: name)) return;
+    if (path.isEmpty && name.isEmpty) return;
+
+    service.load(processPath: path, processName: name).then((bytes) {
+      if (!mounted || bytes == null || _key != key) return;
+      setState(() => _bytes = bytes);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _bytes;
+    if (bytes == null) return widget.fallback;
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: ClipRRect(
+        borderRadius: widget.borderRadius,
+        child: Image.memory(
+          bytes,
+          width: widget.size,
+          height: widget.size,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => widget.fallback,
+        ),
+      ),
+    );
   }
 }
 

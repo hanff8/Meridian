@@ -37,6 +37,7 @@ class ActiveConnection {
     required this.downloadBytes,
     required this.startTime,
     this.processName = '',
+    this.processPath = '',
     this.uploadSpeed = 0,
     this.downloadSpeed = 0,
   });
@@ -52,13 +53,20 @@ class ActiveConnection {
   final DateTime startTime;
   final String processName;
 
+  /// 进程可执行文件完整路径（Clash API `metadata.processPath`），可能为空。
+  final String processPath;
+
   /// 实时上传/下载速度（字节/秒），由控制器对相邻两次采样差分得到。
   final int uploadSpeed;
   final int downloadSpeed;
 
   String get primaryChain => chains.isNotEmpty ? chains.first : 'direct';
 
-  ActiveConnection copyWith({int? uploadSpeed, int? downloadSpeed}) {
+  ActiveConnection copyWith({
+    int? uploadSpeed,
+    int? downloadSpeed,
+    String? processPath,
+  }) {
     return ActiveConnection(
       id: id,
       network: network,
@@ -70,6 +78,7 @@ class ActiveConnection {
       downloadBytes: downloadBytes,
       startTime: startTime,
       processName: processName,
+      processPath: processPath ?? this.processPath,
       uploadSpeed: uploadSpeed ?? this.uploadSpeed,
       downloadSpeed: downloadSpeed ?? this.downloadSpeed,
     );
@@ -88,14 +97,20 @@ class ActiveConnection {
     final rule = (json['rule'] as String?) ?? '';
     final rulePayload = (json['rulePayload'] as String?) ?? '';
     final combinedRule = rulePayload.isNotEmpty ? '$rule ($rulePayload)' : rule;
-    final processPath = (meta['processPath'] as String?) ??
-        (meta['process'] as String?) ??
-        '';
-    final processName = processPath.contains('/')
-        ? processPath.split('/').last
-        : (processPath.contains(r'\')
-            ? processPath.split(r'\').last
-            : processPath);
+    final rawPath = ((meta['processPath'] as String?) ?? '').trim();
+    final rawProcess = (meta['process'] as String?) ?? '';
+    final processPath = rawPath.isNotEmpty
+        ? rawPath
+        : ((rawProcess.contains('/') || rawProcess.contains(r'\'))
+            ? rawProcess.trim()
+            : '');
+    // processName 提取保持原有行为：优先 processPath，其次 process。
+    final nameSource = (meta['processPath'] as String?) ?? rawProcess;
+    final processName = nameSource.contains('/')
+        ? nameSource.split('/').last
+        : (nameSource.contains(r'\')
+            ? nameSource.split(r'\').last
+            : nameSource);
 
     return ActiveConnection(
       id: (json['id'] as String?) ?? '',
@@ -109,6 +124,7 @@ class ActiveConnection {
       startTime: DateTime.tryParse((json['start'] as String?) ?? '') ??
           DateTime.now(),
       processName: processName,
+      processPath: processPath,
     );
   }
 }

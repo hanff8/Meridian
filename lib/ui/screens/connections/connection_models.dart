@@ -60,6 +60,7 @@ class ConnectionFacetItem {
     required this.count,
     this.isAll = false,
     this.isUnknown = false,
+    this.processPath = '',
   });
 
   final String key;
@@ -67,6 +68,9 @@ class ConnectionFacetItem {
   final int count;
   final bool isAll;
   final bool isUnknown;
+
+  /// 该分组内首个非空的进程可执行文件路径（仅「按客户端」维度有意义）。
+  final String processPath;
 }
 
 /// 空进程 / 空主机在分组筛选栏中的保留键值。
@@ -81,6 +85,7 @@ class ConnSortEntry {
     required this.processDisplay,
     required this.processKey,
     required this.processLower,
+    this.processPath = '',
     required this.ruleType,
     required this.rulePayload,
     required this.ruleLower,
@@ -100,6 +105,7 @@ class ConnSortEntry {
   final String processDisplay;
   final String processKey;
   final String processLower;
+  final String processPath;
   final String ruleType;
   final String rulePayload;
   final String ruleLower;
@@ -138,6 +144,7 @@ class ConnSortEntry {
       processDisplay: processDisplay,
       processKey: processKey,
       processLower: processLower,
+      processPath: conn.processPath.trim(),
       ruleType: parsedRule.type,
       rulePayload: parsedRule.payload,
       ruleLower: ruleLower,
@@ -423,9 +430,13 @@ List<ConnectionFacetItem> buildConnectionFacets(
         key: key,
         label: isClient ? entry.processDisplay : rawValue,
         count: 1,
+        processPath: isClient ? entry.processPath : '',
       );
     } else {
       acc.count++;
+      if (isClient && acc.processPath.isEmpty && entry.processPath.isNotEmpty) {
+        acc.processPath = entry.processPath;
+      }
     }
   }
 
@@ -448,6 +459,7 @@ List<ConnectionFacetItem> buildConnectionFacets(
         key: item.key,
         label: item.label,
         count: item.count,
+        processPath: item.processPath,
       ),
     if (unknownCount > 0)
       ConnectionFacetItem(
@@ -464,9 +476,11 @@ class _FacetAccumulator {
     required this.key,
     required this.label,
     required this.count,
+    this.processPath = '',
   });
 
   final String key;
   final String label;
   int count;
+  String processPath;
 }

@@ -90,13 +90,44 @@ void showConnectionDetailDialog({
               label: '客户端/进程',
               copyValue: entry.processDisplay,
               onCopy: () => copyField('客户端/进程', entry.processDisplay),
-              child: Text(
-                entry.processDisplay,
-                style: MeridianTheme.mono(
-                  size: 12,
-                  color: mc.inkPrimary,
-                  height: 1.35,
-                ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  ConnectionProcessBadge(
+                    label: entry.processDisplay,
+                    processPath: entry.processPath,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          entry.processDisplay,
+                          style: MeridianTheme.mono(
+                            size: 12,
+                            color: mc.inkPrimary,
+                            height: 1.35,
+                          ),
+                        ),
+                        if (item.processPath.isNotEmpty &&
+                            item.processPath != entry.processDisplay)
+                          Text(
+                            item.processPath,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: MeridianTheme.mono(
+                              size: 10.5,
+                              color: mc.inkMuted,
+                              height: 1.3,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
             _DetailField(
@@ -310,7 +341,11 @@ class _DetailSummaryBar extends StatelessWidget {
             size: 8,
           ),
           const SizedBox(width: 8),
-          ConnectionProcessBadge(label: entry.processDisplay, size: 28),
+          ConnectionProcessBadge(
+            label: entry.processDisplay,
+            processPath: entry.processPath,
+            size: 28,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
