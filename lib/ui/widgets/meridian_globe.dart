@@ -5,9 +5,10 @@ import '../theme/meridian_theme.dart';
 
 /// 连接区的品牌插画。线条只表示网络连接，不表示真实节点位置。
 class MeridianGlobe extends CustomPainter {
-  const MeridianGlobe(this.colors);
+  const MeridianGlobe(this.colors, {this.glass = false});
 
   final MeridianColors colors;
+  final bool glass;
 
   // 简化的欧亚大陆与周边海岸。在单位球面上采样，边缘自然收窄。
   static final _land = _sampleLand();
@@ -263,33 +264,81 @@ class MeridianGlobe extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final ink = colors.onOcean;
     final glow = colors.routeLight;
-    final radius = math.min(size.width * 0.33, size.height * 0.72);
+    final radius = glass
+        ? math.min(size.width * .263, size.height * .55)
+        : math.min(size.width * 0.33, size.height * 0.72);
     if (radius <= 0) return;
-    final centerX = size.width < 600 ? size.width * 0.865 : size.width * 0.82;
-    final center = Offset(centerX, size.height * .71);
+    final centerX = glass
+        ? size.width - radius * .98
+        : size.width < 600
+        ? size.width * 0.865
+        : size.width * 0.82;
+    final center = Offset(centerX, size.height * (glass ? .56 : .71));
     final r = radius;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     canvas.translate(center.dx, center.dy);
     canvas.rotate(-.22);
     final bounds = Rect.fromCircle(center: Offset.zero, radius: r);
+    if (glass) {
+      final halo = Rect.fromCircle(center: Offset.zero, radius: r * 1.42);
+      canvas.drawCircle(
+        Offset.zero,
+        r * 1.42,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              colors.sky.withValues(alpha: .55),
+              colors.sky.withValues(alpha: 0),
+            ],
+            stops: const [.58, 1],
+          ).createShader(halo),
+      );
+    }
     final orb = Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(-.22, .25),
-        radius: .66,
-        colors: [
-          colors.ocean.withValues(alpha: .08),
-          glow.withValues(alpha: .15),
-          ink.withValues(alpha: .33),
-        ],
-        stops: const [0, .91, 1],
-      ).createShader(bounds);
+      ..shader = glass
+          ? RadialGradient(
+              center: const Alignment(-.39, -.61),
+              radius: .86,
+              colors: [
+                glow.withValues(alpha: .92),
+                colors.sky.withValues(alpha: .86),
+                colors.ocean.withValues(alpha: .94),
+                colors.sky.withValues(alpha: .72),
+              ],
+              stops: const [0, .42, .84, 1],
+            ).createShader(bounds)
+          : RadialGradient(
+              center: const Alignment(-.22, .25),
+              radius: .66,
+              colors: [
+                colors.ocean.withValues(alpha: .08),
+                glow.withValues(alpha: .15),
+                ink.withValues(alpha: .33),
+              ],
+              stops: const [0, .91, 1],
+            ).createShader(bounds);
     canvas.drawCircle(Offset.zero, r, orb);
+    if (glass) {
+      final sheen = Paint()
+        ..shader = RadialGradient(
+          radius: .5,
+          colors: [
+            ink.withValues(alpha: 0),
+            glow.withValues(alpha: .32),
+            ink.withValues(alpha: .95),
+          ],
+          stops: const [.82, .97, 1],
+        ).createShader(bounds);
+      canvas.drawCircle(Offset.zero, r, sheen);
+    }
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = .75;
     for (final ring in [1.0, 1.09, 1.25]) {
-      line.color = ink.withValues(alpha: ring == 1 ? .4 : .14);
+      line.color = glass
+          ? colors.accent.withValues(alpha: .22)
+          : ink.withValues(alpha: ring == 1 ? .4 : .14);
       canvas.drawCircle(Offset.zero, r * ring, line);
     }
     line.color = glow.withValues(alpha: .23);
@@ -302,7 +351,7 @@ class MeridianGlobe extends CustomPainter {
       final x = r * math.cos(i * math.pi / 12);
       canvas.drawLine(Offset(-x, y), Offset(x, y), line);
     }
-    final dot = Paint()..color = ink.withValues(alpha: .48);
+    final dot = Paint()..color = ink.withValues(alpha: glass ? .69 : .48);
     for (final point in _land) {
       canvas.drawCircle(point * r, r * .0065, dot);
     }
@@ -343,5 +392,6 @@ class MeridianGlobe extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(MeridianGlobe oldDelegate) => oldDelegate.colors != colors;
+  bool shouldRepaint(MeridianGlobe oldDelegate) =>
+      oldDelegate.colors != colors || oldDelegate.glass != glass;
 }

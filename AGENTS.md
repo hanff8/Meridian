@@ -357,7 +357,8 @@ native/                                各平台生成的核心动态库与 macO
 
 - 颜色/边框/阴影一律取 `MeridianColors`（`context.mc`）的 token，不要硬编码颜色；亮暗主题都要成立。
 - 数字使用等宽 tabular figures；主强调色是信号蓝，绿色/橙色/红色只用于状态语义（延迟、告警、错误）。
-- 桌面断点 `820px`：以上是侧边栏布局，以下是移动底部导航。移动端底部导航**固定 5 项**（控制台、节点、订阅、连接、工具），二级页面一律 `Navigator.push` 成带返回键的路由，不要恢复 7 项导航或越界索引回退。改动顶栏、导航或卡片后，确保 `360×800`（`test/android_layout_test.dart`）无溢出。
+- 桌面断点 `820px`：以上是侧边栏布局，以下是移动底部导航。移动端 4 项为控制台、策略组、配置、工具，二级页面通过 `Navigator.push` 进入。改动顶栏、导航或卡片后，验证 `360×800` 无溢出，并检查滚动到底后悬浮栏没有遮挡最后一项。
+- Liquid Glass 的背景与边缘高光由 `lib/ui/theme/meridian_glass.dart` 统一绘制。控制台的连接主卡和当前出口使用折射层，遥测、图表与开关底板使用 `MeridianCardSurface.solid`，避免逐项采样背景。修改后运行 `flutter test test/liquid_glass_theme_test.dart test/window_chrome_test.dart test/dashboard_layout_test.dart test/android_layout_test.dart`。
 - 控制台按内容区可用宽度与文字缩放决定是否并排展示连接区和常用开关，窄屏优先显示当前出口。点击出口进入策略组，点击配置名进入订阅与配置。布局、字体缩放和快捷入口由 `test/dashboard_layout_test.dart` 覆盖。
 - 截图测试共用 `test/support/ui_fonts.dart` 加载系统字体和 Material 图标。`test/golden/pages/connected_light.png` 使用模拟流量展示已连接状态，Android 截图在初始化控制器和渲染时均使用移动平台判定。
 - 桌面侧边栏分组：运行监控（控制台、策略组、实时连接、内核日志、DNS 查询）、配置与工具（订阅与配置、路由与 DNS、模板与部署、Sub-Store）、系统（核心设置）。**核心管理不再是独立入口**，已内嵌在「核心设置 · 界面与内核驱动」里（移动端只显示只读内核版本 / ABI 卡片）。

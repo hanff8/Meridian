@@ -250,4 +250,6 @@ bash scripts/package_windows.sh --require-core --with-substore
 
 ## 设计语言
 
-Meridian 采用「仪器控制台」视觉：冷色铝合金浅色画布（`#EEF2F6`）与深色航海底色（`#0B111B`），信号蓝（`#0F62FE` / `#3B82F6`）作为唯一强强调色；表格数字统一使用等宽 tabular figures。首页的 **信号链路（Inbound → Router → Outbound）** 与 **双通道实时流量** 是视觉与信息中心。
+Meridian 默认使用 Material 3。桌面端点击标题栏的调色板，移动端打开「工具 → 外观与主题」，即可切换到 **Liquid Glass**，选择背景和明暗外观。
+
+液态玻璃模式下，控制台用经纬网地球显示连接区，鼠标或手指经过主卡时会出现局部反光。实时流量和统计数据使用低反光底板。开启系统的减少动画选项后，主卡会关闭跟随反光。

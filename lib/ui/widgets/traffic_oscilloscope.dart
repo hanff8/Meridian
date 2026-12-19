@@ -64,9 +64,7 @@ class TrafficOscilloscope extends StatelessWidget {
     final cardPadding = compact
         ? const EdgeInsets.symmetric(horizontal: 14, vertical: 12)
         : EdgeInsets.all(isMobileCompact ? 16 : 20);
-    final chartHeight = isMobileCompact
-        ? 125.0
-        : (compact ? 118.0 : 112.0);
+    final chartHeight = isMobileCompact ? 125.0 : (compact ? 118.0 : 112.0);
 
     Widget rate(
       String label,
@@ -121,6 +119,7 @@ class TrafficOscilloscope extends StatelessWidget {
     );
 
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: cardPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

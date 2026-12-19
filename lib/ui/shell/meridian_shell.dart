@@ -208,10 +208,16 @@ class _MeridianShellState extends State<MeridianShell> {
 
         if (isDesktop) {
           final stageRadius = BorderRadius.circular(MeridianTheme.radiusStage);
-          final stageBg = isGlass
+          final openDashboard =
+              isGlass && _selectedTab == MeridianTab.dashboard;
+          final stageBg = openDashboard
+              ? Colors.transparent
+              : isGlass
               ? colorScheme.surface.withValues(alpha: isDark ? 0.24 : 0.30)
               : mc.canvas;
-          final stageBorderColor = isGlass
+          final stageBorderColor = openDashboard
+              ? Colors.transparent
+              : isGlass
               ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.48)
               : colorScheme.outlineVariant.withValues(alpha: 0.72);
           final windowFrameBg = isDark
@@ -481,23 +487,66 @@ class _MobileGlassNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final mc = context.mc;
+    final count = _mobileNavSpecs.length;
     return SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
         child: MeridianGlassChromePanel(
-          radius: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Row(
+          radius: 34,
+          padding: const EdgeInsets.all(5),
+          child: Stack(
             children: [
-              for (var i = 0; i < _mobileNavSpecs.length; i++)
-                Expanded(
-                  child: _MobileGlassNavItem(
-                    spec: _mobileNavSpecs[i],
-                    selected: i == selectedIndex,
-                    onTap: () => onSelected(i),
+              Positioned.fill(
+                child: AnimatedAlign(
+                  alignment: AlignmentDirectional(
+                    2 * selectedIndex / (count - 1) - 1,
+                    0,
+                  ),
+                  duration: MeridianMotion.duration(
+                    context,
+                    MeridianMotion.medium1,
+                  ),
+                  curve: MeridianMotion.emphasizedDecelerate,
+                  child: FractionallySizedBox(
+                    widthFactor: 1 / count,
+                    heightFactor: 1,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        shape: StadiumBorder(
+                          side: BorderSide(
+                            color: mc.onOcean.withValues(
+                              alpha: dark ? .24 : .86,
+                            ),
+                          ),
+                        ),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            mc.onOcean.withValues(alpha: dark ? .18 : .82),
+                            mc.accent.withValues(alpha: dark ? .22 : .13),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
+              ),
+              Row(
+                children: [
+                  for (var i = 0; i < _mobileNavSpecs.length; i++)
+                    Expanded(
+                      child: _MobileGlassNavItem(
+                        spec: _mobileNavSpecs[i],
+                        selected: i == selectedIndex,
+                        onTap: () => onSelected(i),
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
         ),
@@ -520,17 +569,7 @@ class _MobileGlassNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final fg = selected ? mc.accent : mc.inkSecondary;
-    final pillColor = selected
-        ? Color.alphaBlend(
-            mc.accent.withValues(alpha: isDark ? 0.22 : 0.16),
-            Colors.white.withValues(alpha: isDark ? 0.06 : 0.30),
-          )
-        : Colors.transparent;
-    final pillBorder = selected
-        ? Colors.white.withValues(alpha: isDark ? 0.20 : 0.62)
-        : Colors.transparent;
 
     return Semantics(
       button: true,
@@ -541,15 +580,8 @@ class _MobileGlassNavItem extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: MeridianMotion.duration(context, MeridianMotion.short2),
-          curve: MeridianMotion.standard,
-          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
-          decoration: BoxDecoration(
-            color: pillColor,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: pillBorder, width: 1),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 5),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -667,6 +699,9 @@ class _TabStageState extends State<_TabStage>
 
     if (widget.alignTopCenter) {
       content = Align(alignment: Alignment.topCenter, child: content);
+    } else if (context.isLiquidGlass && tab != MeridianTab.dashboard) {
+      // 控制台在滚动内容末尾留白；其余页的固定工具和操作按钮需避开悬浮栏。
+      content = SafeArea(top: false, left: false, right: false, child: content);
     }
 
     return Offstage(
@@ -1592,11 +1627,11 @@ class _SidebarNavButton extends StatelessWidget {
         ? (isGlass ? colorScheme.primary : colorScheme.onSecondaryContainer)
         : colorScheme.onSurfaceVariant;
     final selectedBg = isGlass
-        ? colorScheme.primary.withValues(alpha: isDark ? 0.22 : 0.14)
+        ? mc.onOcean.withValues(alpha: isDark ? .13 : .64)
         : colorScheme.secondaryContainer;
     final selectedBorderSide = (selected && isGlass)
         ? BorderSide(
-            color: colorScheme.primary.withValues(alpha: isDark ? 0.36 : 0.24),
+            color: mc.onOcean.withValues(alpha: isDark ? .24 : .82),
             width: 1,
           )
         : BorderSide.none;

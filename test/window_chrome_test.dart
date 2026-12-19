@@ -41,12 +41,17 @@ Widget _wrapApp({
   LiquidGlassBackdrop backdrop = LiquidGlassBackdrop.aurora,
 }) {
   return LiquidGlassWidgets.wrap(
+    adaptiveQuality: false,
+    theme: MeridianGlassTheme.themeData(dark: dark),
     child: MeridianThemeStyleScope(
       visualStyle: visualStyle,
       glassBackdrop: backdrop,
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: MeridianTheme.build(dark: dark),
+        theme: MeridianTheme.build(
+          dark: dark,
+          liquidGlass: visualStyle == AppVisualStyle.liquidGlass,
+        ),
         home: child,
       ),
     ),
@@ -252,7 +257,18 @@ void main() {
         expect(find.byType(VerticalDivider), findsNothing);
         if (style == AppVisualStyle.liquidGlass) {
           expect(find.byType(MeridianGlassBackground), findsOneWidget);
-          expect(find.byType(MeridianGlassSurface), findsAtLeastNWidgets(1));
+          // 只有连接主卡和当前出口需要折射，遥测和开关底板不再单独采样。
+          expect(find.byType(MeridianGlassSurface), findsNWidgets(2));
+          expect(find.byType(GlassSwitch), findsNWidgets(4));
+          for (final label in ['实时流量', '内存占用', 'DNS 解析']) {
+            expect(
+              find.ancestor(
+                of: find.text(label),
+                matching: find.byType(MeridianGlassSolidSurface),
+              ),
+              findsOneWidget,
+            );
+          }
           // 仅悬浮侧边栏使用 MeridianGlassChromePanel；标题栏动作胶囊使用
           // MeridianGlassControlGroup（无外层 GlassContainer，Rule 2）。
           final chromePanels = find.byType(MeridianGlassChromePanel);
@@ -372,6 +388,23 @@ void main() {
       }
       expect(find.byType(NodesScreen), findsNothing);
 
+      // 页面允许滚过底栏下方，但滚到底后末张卡片要能完整露出。
+      await tester.drag(find.text('当前配置'), const Offset(0, -1500));
+      await tester.pumpAndSettle();
+      final lastCard = find.ancestor(
+        of: find.text('出站节点 IP 检测'),
+        matching: find.byType(MeridianGlassSolidSurface),
+      );
+      expect(
+        tester.getBottomLeft(lastCard).dy,
+        lessThan(tester.getTopLeft(navPanel).dy),
+      );
+      final indicator = find.descendant(
+        of: navPanel,
+        matching: find.byType(AnimatedAlign),
+      );
+      final initial = tester.widget<AnimatedAlign>(indicator).alignment;
+
       await tester.tap(
         find.descendant(of: navPanel, matching: find.text('策略组')),
       );
@@ -379,6 +412,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.byType(NodesScreen), findsOneWidget);
+      expect(tester.widget<AnimatedAlign>(indicator).alignment, isNot(initial));
     });
   }
 

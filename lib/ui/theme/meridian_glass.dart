@@ -46,7 +46,7 @@ extension MeridianGlassContextExt on BuildContext {
 ///
 /// 遵循质量分级原则（Rule 5）：[GlassThemeVariant.quality] 保持 `null`，
 /// 让导航栏/悬浮控制层/交互指示器保留各自的 [GlassQuality.premium] 默认质量，
-/// 而滚动列表与表单内容卡片使用 [MeridianGlassSolidSurface] 零着色器实色卡片。
+/// 而滚动列表与表单内容卡片使用 [MeridianGlassSolidSurface]，不单独采样背景。
 ///
 /// 在 `liquid_glass_widgets 0.18.1` 中，[GlassThemeData.variantFor] 仅读取
 /// `MediaQuery.platformBrightnessOf`；传入 [dark] 时会将对应变体镜像写入
@@ -93,10 +93,7 @@ class MeridianGlassTheme {
       final activeVariant = dark ? darkVariant : lightVariant;
       return GlassThemeData(light: activeVariant, dark: activeVariant);
     }
-    return const GlassThemeData(
-      light: lightVariant,
-      dark: darkVariant,
-    );
+    return const GlassThemeData(light: lightVariant, dark: darkVariant);
   }
 }
 
@@ -125,41 +122,25 @@ class MeridianBackdropPalette {
     if (dark) {
       return switch (backdrop) {
         LiquidGlassBackdrop.aurora => const MeridianBackdropPalette(
-          baseColors: [
-            Color(0xFF040D1B),
-            Color(0xFF08223A),
-            Color(0xFF0A1229),
-          ],
+          baseColors: [Color(0xFF040D1B), Color(0xFF08223A), Color(0xFF0A1229)],
           primaryGlow: Color(0x7A0FD4BA),
           secondaryGlow: Color(0x702B6BFF),
           tertiaryGlow: Color(0x5A6D4AFF),
         ),
         LiquidGlassBackdrop.ocean => const MeridianBackdropPalette(
-          baseColors: [
-            Color(0xFF041022),
-            Color(0xFF072B54),
-            Color(0xFF081A36),
-          ],
+          baseColors: [Color(0xFF041022), Color(0xFF072B54), Color(0xFF081A36)],
           primaryGlow: Color(0x7A258BFF),
           secondaryGlow: Color(0x7006C2DE),
           tertiaryGlow: Color(0x5738BDF8),
         ),
         LiquidGlassBackdrop.amethyst => const MeridianBackdropPalette(
-          baseColors: [
-            Color(0xFF0E0721),
-            Color(0xFF211044),
-            Color(0xFF0B122E),
-          ],
+          baseColors: [Color(0xFF0E0721), Color(0xFF211044), Color(0xFF0B122E)],
           primaryGlow: Color(0x789353FF),
           secondaryGlow: Color(0x663B82F6),
           tertiaryGlow: Color(0x5CE040FB),
         ),
         LiquidGlassBackdrop.slate => const MeridianBackdropPalette(
-          baseColors: [
-            Color(0xFF0A101A),
-            Color(0xFF132033),
-            Color(0xFF0D1522),
-          ],
+          baseColors: [Color(0xFF0A101A), Color(0xFF132033), Color(0xFF0D1522)],
           primaryGlow: Color(0x635B7499),
           secondaryGlow: Color(0x5A3B82F6),
           tertiaryGlow: Color(0x47748BAA),
@@ -169,41 +150,25 @@ class MeridianBackdropPalette {
 
     return switch (backdrop) {
       LiquidGlassBackdrop.aurora => const MeridianBackdropPalette(
-        baseColors: [
-          Color(0xFFD1EFEF),
-          Color(0xFFDCE7FE),
-          Color(0xFFEAE8FD),
-        ],
+        baseColors: [Color(0xFFD1EFEF), Color(0xFFDCE7FE), Color(0xFFEAE8FD)],
         primaryGlow: Color(0x6614B8A6),
         secondaryGlow: Color(0x5C3B82F6),
         tertiaryGlow: Color(0x4F7C6FF6),
       ),
       LiquidGlassBackdrop.ocean => const MeridianBackdropPalette(
-        baseColors: [
-          Color(0xFFCEE5FF),
-          Color(0xFFD2F0FA),
-          Color(0xFFE1EEFF),
-        ],
+        baseColors: [Color(0xFFCEE5FF), Color(0xFFD2F0FA), Color(0xFFE1EEFF)],
         primaryGlow: Color(0x662563EB),
         secondaryGlow: Color(0x6106B6D4),
         tertiaryGlow: Color(0x5238BDF8),
       ),
       LiquidGlassBackdrop.amethyst => const MeridianBackdropPalette(
-        baseColors: [
-          Color(0xFFE4D8FF),
-          Color(0xFFDDE5FF),
-          Color(0xFFF3DBFA),
-        ],
+        baseColors: [Color(0xFFE4D8FF), Color(0xFFDDE5FF), Color(0xFFF3DBFA)],
         primaryGlow: Color(0x638B5CF6),
         secondaryGlow: Color(0x544F8CFF),
         tertiaryGlow: Color(0x4DD946EF),
       ),
       LiquidGlassBackdrop.slate => const MeridianBackdropPalette(
-        baseColors: [
-          Color(0xFFD5E0EE),
-          Color(0xFFDCE4EF),
-          Color(0xFFE8EEF7),
-        ],
+        baseColors: [Color(0xFFD5E0EE), Color(0xFFDCE4EF), Color(0xFFE8EEF7)],
         primaryGlow: Color(0x5764748B),
         secondaryGlow: Color(0x4D3B82F6),
         tertiaryGlow: Color(0x4294A3B8),
@@ -229,74 +194,113 @@ class MeridianGlassBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = MeridianBackdropPalette.of(backdrop, dark: dark);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: palette.baseColors,
+    return Stack(
+      fit: child == null ? StackFit.expand : StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _MeridianBackdropPainter(
+                  MeridianBackdropPalette.of(backdrop, dark: dark),
+                  dark,
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
-      child: Stack(
-        fit: child == null ? StackFit.expand : StackFit.passthrough,
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(-0.82, -0.78),
-                    radius: 1.05,
-                    colors: [
-                      palette.primaryGlow,
-                      palette.primaryGlow.withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0.88, -0.35),
-                    radius: 0.98,
-                    colors: [
-                      palette.secondaryGlow,
-                      palette.secondaryGlow.withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0.12, 0.92),
-                    radius: 1.12,
-                    colors: [
-                      palette.tertiaryGlow,
-                      palette.tertiaryGlow.withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          ?child,
-        ],
-      ),
+        ?child,
+      ],
     );
   }
 }
 
-/// 轻量级方向性镜面高光描边（左上受光高光 → 右下柔和衰减）。
+/// 沿经纬弧线铺开色带。曲线跨过面板边缘，玻璃折射才有可辨认的参照物。
+/// 背景和遥测分层，只有窗口尺寸、明暗或背景选择变化时才需要重绘。
+class _MeridianBackdropPainter extends CustomPainter {
+  const _MeridianBackdropPainter(this.palette, this.dark);
+
+  final MeridianBackdropPalette palette;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final bounds = Offset.zero & size;
+    final w = size.width;
+    final h = size.height;
+    final white = MeridianColors.light.surface;
+    final paint = Paint();
+    void fill(Gradient gradient) {
+      canvas.drawRect(bounds, paint..shader = gradient.createShader(bounds));
+    }
+
+    fill(
+      LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: palette.baseColors,
+      ),
+    );
+    void glow(Alignment center, Color color) {
+      fill(
+        RadialGradient(
+          center: center,
+          radius: .84,
+          colors: [color, color.withValues(alpha: 0)],
+        ),
+      );
+    }
+
+    glow(const Alignment(-1, .35), palette.primaryGlow);
+    glow(const Alignment(.96, -.57), palette.secondaryGlow);
+    glow(const Alignment(.7, 1), palette.tertiaryGlow);
+
+    // 曲线向右上方收拢，亮边沿曲面衰减。用相对坐标适配竖屏及主题缩略图。
+    void arc(double t, Color color, double strength) {
+      final path = Path()
+        ..moveTo(0, h * (.13 + t * .92))
+        ..cubicTo(
+          w * .33,
+          h * (.95 + t * .48),
+          w * .72,
+          h * (.52 + t * .27),
+          w,
+          h * (-.22 + t * .58),
+        )
+        ..lineTo(w, h)
+        ..lineTo(0, h)
+        ..close();
+      final alpha = strength * (dark ? .59 : 1);
+      paint.shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        stops: const [0, .3, .5, .76, 1],
+        colors: [
+          color.withValues(alpha: 0),
+          color.withValues(alpha: alpha),
+          color.withValues(alpha: alpha * .2),
+          color.withValues(alpha: alpha * .8),
+          color.withValues(alpha: 0),
+        ],
+      ).createShader(bounds);
+      canvas.drawPath(path, paint);
+    }
+
+    arc(0, palette.primaryGlow, .25);
+    arc(.09, white, .28);
+    arc(.10, palette.secondaryGlow, .22);
+    arc(.43, palette.tertiaryGlow, .23);
+    arc(.59, white, .19);
+    arc(.94, palette.secondaryGlow, .21);
+  }
+
+  @override
+  bool shouldRepaint(_MeridianBackdropPainter oldDelegate) =>
+      palette != oldDelegate.palette || dark != oldDelegate.dark;
+}
+
+/// 玻璃上下沿的方向性高光。
 ///
 /// 通过 `CustomPaint.foregroundPainter` 零额外布局开销绘制在玻璃外缘，
 /// 增强折光玻璃的厚度与立体边界感。
@@ -399,10 +403,31 @@ class _MeridianSpecularRimPainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        stops: const [0.0, 0.45, 1.0],
-        colors: [topLeftColor, midColor, bottomRightColor],
+        stops: const [0, .18, .41, .69, .89, 1],
+        colors: [
+          topLeftColor,
+          midColor,
+          bottomRightColor,
+          midColor,
+          Color.lerp(midColor, topLeftColor, .65)!,
+          bottomRightColor,
+        ],
       ).createShader(rect);
     canvas.drawRRect(rrect, paint);
+    // 内缘的反光比外轮廓宽而淡，低画质回退时也能保留玻璃厚度。
+    paint
+      ..strokeWidth = 3 * strokeWidth
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          topLeftColor.withValues(alpha: topLeftColor.a * .24),
+          midColor.withValues(alpha: 0),
+          bottomRightColor.withValues(alpha: 0),
+          topLeftColor.withValues(alpha: topLeftColor.a * .16),
+        ],
+      ).createShader(rect);
+    canvas.drawRRect(rrect.deflate(2 * strokeWidth), paint);
   }
 
   @override
@@ -419,7 +444,7 @@ class _MeridianSpecularRimPainter extends CustomPainter {
 ///
 /// 默认使用 [GlassQuality.standard]（轻量片元着色器，Skia/Impeller/Web 通用），
 /// 并在缺少着色器预热的测试环境中自动降级到毛玻璃渲染。
-/// 密集滚动列表与表单请改用零着色器的 [MeridianGlassSolidSurface]。
+/// 密集滚动列表与表单请改用不折射的 [MeridianGlassSolidSurface]。
 class MeridianGlassSurface extends StatelessWidget {
   const MeridianGlassSurface({
     super.key,
@@ -451,7 +476,8 @@ class MeridianGlassSurface extends StatelessWidget {
     bool highlighted = false,
     Color? tintColor,
   }) {
-    final baseTint = tintColor ??
+    final baseTint =
+        tintColor ??
         (dark
             ? Color.alphaBlend(
                 accent.withValues(alpha: highlighted ? 0.10 : 0.02),
@@ -485,18 +511,19 @@ class MeridianGlassSurface extends StatelessWidget {
     bool highlighted = false,
     Color? tintColor,
   }) {
-    final baseTint = tintColor ??
+    final baseTint =
+        tintColor ??
         (dark
             ? Color.alphaBlend(
                 accent.withValues(alpha: highlighted ? 0.10 : 0.02),
-                const Color(0x5E0F1B30),
+                const Color(0x780F1B30),
               )
             : Color.alphaBlend(
                 accent.withValues(alpha: highlighted ? 0.08 : 0.0),
-                const Color(0x78FFFFFF),
+                const Color(0x99FFFFFF),
               ));
     return LiquidGlassSettings(
-      blur: dark ? 18 : 20,
+      blur: dark ? 12 : 14,
       thickness: 28,
       refractiveIndex: 1.28,
       saturation: dark ? 1.52 : 1.40,
@@ -544,10 +571,8 @@ class MeridianGlassSurface extends StatelessWidget {
   }
 }
 
-/// 密集滚动列表与表单专用的零着色器实色卡片（Rule 1）。
-///
-/// 对齐 iOS 26/27 inset-grouped 实色内容层：不创建任何 [GlassContainer] 或着色器层，
-/// 仅使用高不透明度底色与 1px 清晰边缘描边，保证高对比可读性与 60/120fps 滚动流畅度。
+/// 数据、列表与表单使用的低反光底板。通过渐变透出少量背景色，
+/// 避免为每个列表项或实时读数创建 [GlassContainer]。显式指定底色时保留原色。
 class MeridianGlassSolidSurface extends StatelessWidget {
   const MeridianGlassSolidSurface({
     super.key,
@@ -573,9 +598,7 @@ class MeridianGlassSolidSurface extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final mc = context.mc;
     final accent = highlightColor ?? mc.accent;
-    final baseColor =
-        backgroundColor ??
-        (dark ? const Color(0xE8121B2E) : const Color(0xF2FFFFFF));
+    final baseColor = backgroundColor ?? mc.surface;
     final resolvedColor = highlighted
         ? Color.alphaBlend(
             accent.withValues(alpha: dark ? 0.12 : 0.07),
@@ -592,7 +615,17 @@ class MeridianGlassSolidSurface extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: resolvedColor,
+        color: backgroundColor == null ? null : resolvedColor,
+        gradient: backgroundColor != null
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  resolvedColor.withValues(alpha: dark ? .88 : .87),
+                  resolvedColor.withValues(alpha: dark ? .70 : .65),
+                ],
+              ),
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: rimColor, width: 1.0),
       ),
@@ -727,22 +760,34 @@ class MeridianGlassChromePanel extends StatelessWidget {
           padding: EdgeInsets.zero,
           clipBehavior: Clip.antiAlias,
           shape: superellipse,
-          child: Padding(padding: padding, child: child),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  mc.onOcean.withValues(alpha: dark ? .07 : .38),
+                  mc.surface.withValues(alpha: dark ? .12 : .18),
+                ],
+              ),
+            ),
+            child: Padding(padding: padding, child: child),
+          ),
         ),
       ),
     );
 
     if (!showShadow) return panel;
 
-    // 仅保留一层轻量环境投影，避免多层阴影开销。
+    // 避免投影在玻璃背后形成第二块不透明的底板。
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
         boxShadow: [
           BoxShadow(
-            color: dark ? const Color(0x40020612) : const Color(0x180D285F),
-            blurRadius: dark ? 18 : 14,
-            spreadRadius: 0,
+            color: mc.cardShadow.withValues(alpha: dark ? .30 : .15),
+            blurRadius: 22,
+            spreadRadius: -6,
             offset: const Offset(0, 6),
           ),
         ],

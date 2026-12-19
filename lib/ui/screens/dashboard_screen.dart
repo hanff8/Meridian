@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassSwitch;
 
 import '../../core/models/app_settings.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../core/net/outbound_ip_detector.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
@@ -48,8 +51,17 @@ class DashboardScreen extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     final shortDesktop = size.width >= 820 && size.height < 850;
     final padding = MeridianTheme.pagePadding(context);
+    final glass = context.isLiquidGlass;
+    final mc = context.mc;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return SingleChildScrollView(
-      padding: shortDesktop ? padding.copyWith(top: 14, bottom: 12) : padding,
+      padding: shortDesktop
+          ? padding.copyWith(top: 14, bottom: 12)
+          : glass && size.width < 820
+          ? padding.copyWith(
+              bottom: padding.bottom + MediaQuery.paddingOf(context).bottom,
+            )
+          : padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -145,9 +157,20 @@ class DashboardScreen extends StatelessWidget {
                               ],
                             ),
                             style: TextButton.styleFrom(
-                              foregroundColor: context.mc.inkSecondary,
-                              backgroundColor: context.mc.surface,
-                              side: BorderSide(color: context.mc.border),
+                              foregroundColor: glass
+                                  ? mc.inkPrimary
+                                  : mc.inkSecondary,
+                              backgroundColor: glass
+                                  ? mc.surface.withValues(alpha: .68)
+                                  : mc.surface,
+                              shape: glass ? const StadiumBorder() : null,
+                              side: BorderSide(
+                                color: glass
+                                    ? mc.onOcean.withValues(
+                                        alpha: dark ? .18 : .8,
+                                      )
+                                    : mc.border,
+                              ),
                               minimumSize: const Size(0, 40),
                             ),
                           ),
@@ -361,10 +384,22 @@ class _TelemetryMatrix extends StatelessWidget {
               ),
             ];
 
+            final glass = context.isLiquidGlass;
             final rows = <Widget>[];
             for (var start = 0; start < cards.length; start += columns) {
               final end = (start + columns).clamp(0, cards.length);
-              if (rows.isNotEmpty) rows.add(SizedBox(height: gap));
+              if (rows.isNotEmpty) {
+                rows.add(
+                  glass
+                      ? Divider(
+                          height: 1,
+                          indent: 14,
+                          endIndent: 14,
+                          color: mc.border,
+                        )
+                      : SizedBox(height: gap),
+                );
+              }
               rows.add(
                 SizedBox(
                   height: rowHeight,
@@ -372,7 +407,16 @@ class _TelemetryMatrix extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (var i = start; i < end; i++) ...[
-                        if (i > start) SizedBox(width: gap),
+                        if (i > start)
+                          glass
+                              ? Container(
+                                  width: 1,
+                                  margin: const EdgeInsets.symmetric(
+                                    vertical: 18,
+                                  ),
+                                  color: mc.border,
+                                )
+                              : SizedBox(width: gap),
                         Expanded(child: cards[i]),
                       ],
                     ],
@@ -380,9 +424,15 @@ class _TelemetryMatrix extends StatelessWidget {
                 ),
               );
             }
-            return Column(
+            final grid = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: rows,
+            );
+            if (!glass) return grid;
+            return MeridianCard(
+              surface: MeridianCardSurface.solid,
+              padding: EdgeInsets.zero,
+              child: grid,
             );
           },
         );
@@ -437,99 +487,97 @@ class _MetricCard extends StatelessWidget {
     final padH = compact ? 12.0 : 15.0;
     final padV = short ? 10.0 : (compact ? 11.0 : 13.0);
     final badgeSize = (compact || short) ? 26.0 : 30.0;
-    return MeridianCard(
-      radius: 16,
-      padding: EdgeInsets.zero,
-      child: Material(
-        color: Colors.transparent,
+    final tile = Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          hoverColor: mc.surfaceHover,
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: badgeSize,
-                      height: badgeSize,
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        icon,
-                        size: (compact || short) ? 15 : 16,
-                        color: accent,
+        hoverColor: mc.surfaceHover,
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: badgeSize,
+                    height: badgeSize,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      icon,
+                      size: (compact || short) ? 15 : 16,
+                      color: accent,
+                    ),
+                  ),
+                  SizedBox(width: compact ? 6 : 9),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: compact ? 12.5 : 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    SizedBox(width: compact ? 6 : 9),
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: compact ? 12.5 : 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+                  ),
+                  if (onTap != null)
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: compact ? 16 : 18,
+                      color: mc.inkMuted,
+                    ),
+                ],
+              ),
+              const Spacer(),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Expanded(
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MeridianTheme.tabular(
+                        size: short ? 21 : (compact ? 20 : 24),
+                        weight: FontWeight.w700,
+                        color: colorScheme.onSurface,
                       ),
                     ),
-                    if (onTap != null)
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: compact ? 16 : 18,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 0,
+                    child: Text(
+                      valueLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: compact ? 10.5 : 11.5,
                         color: mc.inkMuted,
                       ),
-                  ],
-                ),
-                const Spacer(),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: MeridianTheme.tabular(
-                          size: short ? 21 : (compact ? 20 : 24),
-                          weight: FontWeight.w700,
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
                     ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      flex: 0,
-                      child: Text(
-                        valueLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: compact ? 10.5 : 11.5,
-                          color: mc.inkMuted,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: short ? 4 : 6),
-                footer,
-              ],
-            ),
+                  ),
+                ],
+              ),
+              SizedBox(height: short ? 4 : 6),
+              footer,
+            ],
           ),
         ),
       ),
     );
+    if (context.isLiquidGlass) return tile;
+    return MeridianCard(radius: 16, padding: EdgeInsets.zero, child: tile);
   }
 }
 
@@ -778,6 +826,7 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
               );
 
         return MeridianCard(
+          surface: MeridianCardSurface.solid,
           radius: 16,
           padding: EdgeInsets.all(MeridianTheme.isCompact(context) ? 14 : 16),
           child: Column(
@@ -1067,6 +1116,8 @@ class _TrafficHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final glass = context.isLiquidGlass;
+    final foreground = glass ? mc.inkPrimary : mc.onOcean;
     final state = controller.lifecycleState;
     final connected = controller.isConnected;
     final busy = state.isBusy;
@@ -1075,45 +1126,49 @@ class _TrafficHeroCard extends StatelessWidget {
       TunnelLifecycleState.starting ||
       TunnelLifecycleState.stopping => mc.warning,
       TunnelLifecycleState.error => mc.danger,
-      TunnelLifecycleState.disconnected => mc.onOcean,
+      TunnelLifecycleState.disconnected => glass ? mc.inkMuted : mc.onOcean,
     };
     final version = controller.engineStatus.coreVersion;
     final driver = controller.settings.isMobilePlatform
         ? 'sing-box'
         : controller.engineStatus.driverName;
-    return MeridianCard(
-      radius: 16,
+    final radius = glass ? 24.0 : MeridianTheme.radiusCard;
+    final card = MeridianCard(
+      radius: radius,
       padding: EdgeInsets.zero,
-      backgroundGradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [mc.ocean, mc.sky],
-      ),
+      backgroundGradient: glass
+          ? null
+          : LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [mc.ocean, mc.sky],
+            ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(glass ? radius : radius - 1),
         child: Stack(
           children: [
             Positioned.fill(
               child: RepaintBoundary(
-                child: CustomPaint(painter: MeridianGlobe(mc)),
+                child: CustomPaint(painter: MeridianGlobe(mc, glass: glass)),
               ),
             ),
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [
-                      mc.ocean.withValues(alpha: 0.86),
-                      mc.ocean.withValues(alpha: 0.48),
-                      Colors.transparent,
-                    ],
-                    stops: const [0.0, 0.54, 0.82],
+            if (!glass)
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        mc.ocean.withValues(alpha: 0.86),
+                        mc.ocean.withValues(alpha: 0.48),
+                        Colors.transparent,
+                      ],
+                      stops: const [0.0, 0.54, 0.82],
+                    ),
                   ),
                 ),
               ),
-            ),
             LayoutBuilder(
               builder: (context, box) {
                 final compact = box.maxWidth < 460;
@@ -1139,7 +1194,7 @@ class _TrafficHeroCard extends StatelessWidget {
                                   : Icons.shield_moon_outlined,
                               key: ValueKey<bool>(connected),
                               size: 17,
-                              color: mc.onOcean,
+                              color: foreground,
                             ),
                           ),
                           const SizedBox(width: 7),
@@ -1153,7 +1208,7 @@ class _TrafficHeroCard extends StatelessWidget {
                               style: MeridianTheme.tabular(
                                 size: 13,
                                 weight: FontWeight.w600,
-                                color: mc.onOcean,
+                                color: foreground,
                               ),
                             ),
                           ),
@@ -1167,7 +1222,7 @@ class _TrafficHeroCard extends StatelessWidget {
                                   _uptime(),
                                   style: MeridianTheme.tabular(
                                     size: 13,
-                                    color: mc.onOcean,
+                                    color: foreground,
                                   ),
                                 ),
                               ),
@@ -1201,7 +1256,7 @@ class _TrafficHeroCard extends StatelessWidget {
                                 state.label,
                                 key: ValueKey<TunnelLifecycleState>(state),
                                 style: TextStyle(
-                                  color: mc.onOcean,
+                                  color: foreground,
                                   fontSize: compact ? 28 : 35,
                                   fontWeight: FontWeight.w700,
                                   height: 1.15,
@@ -1241,7 +1296,7 @@ class _TrafficHeroCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: mc.onOcean.withValues(alpha: .86),
+                            color: foreground.withValues(alpha: .86),
                             fontSize: compact ? 12 : 13.5,
                           ),
                         ),
@@ -1250,14 +1305,32 @@ class _TrafficHeroCard extends StatelessWidget {
                       FilledButton.icon(
                         onPressed: busy ? null : controller.toggleTunnel,
                         style: FilledButton.styleFrom(
-                          backgroundColor: mc.onOcean,
-                          disabledBackgroundColor: mc.onOcean.withValues(
-                            alpha: .8,
-                          ),
-                          foregroundColor: connected
+                          backgroundColor: glass
+                              ? (connected
+                                    ? MeridianColors.light.danger
+                                    : mc.brand)
+                              : mc.onOcean,
+                          disabledBackgroundColor:
+                              (glass ? mc.brand : mc.onOcean).withValues(
+                                alpha: .8,
+                              ),
+                          foregroundColor: glass
+                              ? mc.onOcean
+                              : connected
                               ? MeridianColors.light.danger
                               : mc.brand,
-                          disabledForegroundColor: mc.brand,
+                          disabledForegroundColor: glass
+                              ? mc.onOcean
+                              : mc.brand,
+                          side: glass
+                              ? BorderSide(
+                                  color: mc.onOcean.withValues(alpha: .42),
+                                )
+                              : null,
+                          elevation: glass ? 4 : null,
+                          shadowColor: glass
+                              ? mc.brand.withValues(alpha: .36)
+                              : null,
                           minimumSize: Size(
                             compact ? 132 : 156,
                             compact ? 44 : 48,
@@ -1282,7 +1355,7 @@ class _TrafficHeroCard extends StatelessWidget {
                                   dimension: 16,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: mc.brand,
+                                    color: glass ? mc.onOcean : mc.brand,
                                   ),
                                 )
                               : Icon(
@@ -1326,7 +1399,107 @@ class _TrafficHeroCard extends StatelessWidget {
         ),
       ),
     );
+    if (!glass || MediaQuery.disableAnimationsOf(context)) return card;
+    return _ConnectionReflection(radius: radius, child: card);
   }
+}
+
+/// 鼠标和触控共用局部坐标。仅重绘反光层，不让指针移动重建地球或按钮。
+class _ConnectionReflection extends StatefulWidget {
+  const _ConnectionReflection({required this.radius, required this.child});
+
+  final double radius;
+  final Widget child;
+
+  @override
+  State<_ConnectionReflection> createState() => _ConnectionReflectionState();
+}
+
+class _ConnectionReflectionState extends State<_ConnectionReflection> {
+  final _position = ValueNotifier<Offset?>(null);
+
+  @override
+  void dispose() {
+    _position.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onHover: (e) => _position.value = e.localPosition,
+      onExit: (_) => _position.value = null,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (e) => _position.value = e.localPosition,
+        onPointerMove: (e) => _position.value = e.localPosition,
+        onPointerUp: (_) => _position.value = null,
+        onPointerCancel: (_) => _position.value = null,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            widget.child,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _ReflectionPainter(
+                      _position,
+                      widget.radius,
+                      context.mc.onOcean,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReflectionPainter extends CustomPainter {
+  _ReflectionPainter(this.position, this.radius, this.light)
+    : super(repaint: position);
+
+  final ValueNotifier<Offset?> position;
+  final double radius;
+  final Color light;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final point = position.value;
+    if (point == null || size.isEmpty) return;
+    final lens = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(radius),
+    );
+    final glow = Paint()
+      ..shader =
+          RadialGradient(
+            colors: [
+              light,
+              light.withValues(alpha: .35),
+              light.withValues(alpha: 0),
+            ],
+            stops: const [0, .48, 1],
+          ).createShader(
+            Rect.fromCircle(center: point, radius: size.shortestSide * .65),
+          );
+    canvas.drawRRect(lens, glow..color = light.withValues(alpha: .15));
+    glow
+      ..color = light.withValues(alpha: .92)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    canvas.drawRRect(lens.deflate(1), glow);
+  }
+
+  @override
+  bool shouldRepaint(_ReflectionPainter oldDelegate) =>
+      position != oldDelegate.position ||
+      radius != oldDelegate.radius ||
+      light != oldDelegate.light;
 }
 
 // -----------------------------------------------------------------------------
@@ -1512,15 +1685,50 @@ class _ControlBentoCluster extends StatelessWidget {
         if (expandToFill)
           Expanded(child: primaryRow)
         else
-          SizedBox(
-            height: 104 * scale.clamp(1.0, 1.6),
-            child: primaryRow,
-          ),
+          SizedBox(height: 104 * scale.clamp(1.0, 1.6), child: primaryRow),
         SizedBox(height: innerGap),
         routingTile,
         SizedBox(height: innerGap),
         miniRow,
       ],
+    );
+  }
+}
+
+class _DashboardSwitch extends StatelessWidget {
+  const _DashboardSwitch({
+    required this.label,
+    required this.height,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final double height;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: label,
+      child: SizedBox(
+        height: height,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: context.isLiquidGlass
+              ? GlassSwitch(
+                  width: 48,
+                  height: 24,
+                  useOwnLayer: true,
+                  activeColor: context.mc.brand,
+                  value: value,
+                  onChanged: onChanged,
+                )
+              : Switch(value: value, onChanged: onChanged),
+        ),
+      ),
     );
   }
 }
@@ -1549,6 +1757,7 @@ class _BentoToggleTile extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final badgeSize = compact ? 28.0 : 30.0;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 16,
       highlighted: value,
       highlightColor: mc.accent,
@@ -1588,16 +1797,11 @@ class _BentoToggleTile extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
-                    Semantics(
+                    _DashboardSwitch(
                       label: title,
-                      child: SizedBox(
-                        height: badgeSize,
-                        child: FittedBox(
-                          fit: BoxFit.contain,
-                          alignment: Alignment.centerRight,
-                          child: Switch(value: value, onChanged: onChanged),
-                        ),
-                      ),
+                      height: badgeSize,
+                      value: value,
+                      onChanged: onChanged,
                     ),
                   ],
                 ),
@@ -1657,6 +1861,7 @@ class _BentoMiniToggleTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 16,
       highlighted: value,
       highlightColor: mc.accent,
@@ -1676,11 +1881,7 @@ class _BentoMiniToggleTile extends StatelessWidget {
                 : const EdgeInsets.fromLTRB(12, 6, 8, 6),
             child: Row(
               children: [
-                Icon(
-                  icon,
-                  size: 15,
-                  color: value ? mc.accent : mc.inkMuted,
-                ),
+                Icon(icon, size: 15, color: value ? mc.accent : mc.inkMuted),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -1694,16 +1895,11 @@ class _BentoMiniToggleTile extends StatelessWidget {
                     ),
                   ),
                 ),
-                Semantics(
+                _DashboardSwitch(
                   label: title,
-                  child: SizedBox(
-                    height: 28,
-                    child: FittedBox(
-                      fit: BoxFit.contain,
-                      alignment: Alignment.centerRight,
-                      child: Switch(value: value, onChanged: onChanged),
-                    ),
-                  ),
+                  height: 28,
+                  value: value,
+                  onChanged: onChanged,
                 ),
               ],
             ),
@@ -1734,6 +1930,7 @@ class _BentoStatusTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 16,
       highlighted: highlighted,
       highlightColor: mc.accent,
@@ -1778,11 +1975,7 @@ class _BentoStatusTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          MeridianPill(
-            text: pillText,
-            fg: mc.accent,
-            bg: mc.accentSoft,
-          ),
+          MeridianPill(text: pillText, fg: mc.accent, bg: mc.accentSoft),
         ],
       ),
     );
@@ -1806,6 +1999,7 @@ class _RoutingModeBentoTile extends StatelessWidget {
     final mc = context.mc;
     final active = value != RoutingMode.direct;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 16,
       padding: compact
           ? const EdgeInsets.fromLTRB(13, 8, 13, 9)
@@ -1912,6 +2106,7 @@ class _MobileKeepAliveTileState extends State<_MobileKeepAliveTile> {
         : mc.inkSecondary;
 
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 16,
       highlighted: _ignoringBatteryOptimizations,
       highlightColor: mc.signalUp,
@@ -2031,6 +2226,7 @@ class _MobilePerAppTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 16,
       padding: EdgeInsets.zero,
       child: Material(
@@ -2057,7 +2253,11 @@ class _MobilePerAppTile extends StatelessWidget {
                         borderRadius: BorderRadius.circular(9),
                       ),
                       alignment: Alignment.center,
-                      child: Icon(Icons.apps_rounded, size: 15, color: mc.accent),
+                      child: Icon(
+                        Icons.apps_rounded,
+                        size: 15,
+                        color: mc.accent,
+                      ),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
