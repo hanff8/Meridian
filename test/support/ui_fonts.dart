@@ -3,8 +3,16 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 /// flutter test 环境只有测量用的测试字体，汉字会画成方块。
-/// 这里把系统字体注册到主题实际引用的家族名下，让基准图可读。
+/// 这里优先注册仓库内置的 Noto Sans SC 静态字重，缺失时回退系统字体，
+/// 保持测试与 Golden 渲染同实机字体一致。
+const _bundledSansFonts = <String>[
+  'assets/fonts/NotoSansSC-Regular.otf',
+  'assets/fonts/NotoSansSC-Medium.otf',
+  'assets/fonts/NotoSansSC-Bold.otf',
+];
+
 const _cjkFonts = <String>[
+  r'C:\Windows\Fonts\Noto Sans SC (TrueType).otf',
   r'C:\Windows\Fonts\NotoSansSC-VF.ttf',
   r'C:\Windows\Fonts\msyh.ttc',
   r'C:\Windows\Fonts\Deng.ttf',
@@ -33,6 +41,7 @@ List<String> _iconFontPaths() {
 /// 主题里 sans 家族会回退到这些名字，正文则走默认家族，
 /// 所以全部注册同一份中文字体。
 const _sansFamilies = <String>[
+  'MeridianSans',
   'Roboto',
   'Segoe UI',
   'Microsoft YaHei UI',
@@ -50,20 +59,30 @@ const _monoFamilies = <String>[
 ];
 
 Future<void> _register(List<String> families, List<String> paths) async {
+  final loadedBytes = <Uint8List>[];
   for (final path in paths) {
     final file = File(path);
     if (!file.existsSync()) continue;
-    final bytes = await file.readAsBytes();
-    for (final family in families) {
-      final loader = FontLoader(family)
-        ..addFont(Future.value(ByteData.sublistView(bytes)));
-      await loader.load();
+    loadedBytes.add(await file.readAsBytes());
+  }
+  if (loadedBytes.isEmpty) return;
+  for (final family in families) {
+    final loader = FontLoader(family);
+    for (final bytes in loadedBytes) {
+      loader.addFont(Future.value(ByteData.sublistView(bytes)));
     }
+    await loader.load();
   }
 }
 
 Future<void> loadSystemFonts() async {
-  await _register(_sansFamilies, _cjkFonts);
+  final bundled = _bundledSansFonts.where((p) => File(p).existsSync()).toList();
+  if (bundled.isNotEmpty) {
+    await _register(_sansFamilies, bundled);
+  } else {
+    final fallback = _cjkFonts.where((p) => File(p).existsSync()).take(1).toList();
+    await _register(_sansFamilies, fallback);
+  }
   await _register(_monoFamilies, _monoFonts);
   final icons = _iconFontPaths();
   if (icons.isNotEmpty) {

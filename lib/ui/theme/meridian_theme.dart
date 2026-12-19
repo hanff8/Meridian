@@ -223,6 +223,7 @@ extension MeridianContextExt on BuildContext {
 
 class MeridianTheme {
   static List<String> get _sansFallback => <String>[
+    'MeridianSans',
     if (!kIsWeb && Platform.isMacOS) ...['.AppleSystemUIFont', 'PingFang SC'],
     if (!kIsWeb && Platform.isWindows) ...['Segoe UI', 'Microsoft YaHei UI'],
     'Noto Sans CJK SC',
