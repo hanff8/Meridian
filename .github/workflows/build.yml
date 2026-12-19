@@ -279,13 +279,17 @@ jobs:
           }
           & $iscc "windows\packaging\Meridian.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC.exe failed" }
+          # 放到仓库根目录再上传：upload-artifact 多路径时按公共根目录保留相对路径，
+          # 否则下载回来是 dist/build/windows/installer/...，checksums 与 release
+          # 里的 *.exe 匹配不到，安装包会悄悄漏发。
+          Copy-Item "build\windows\installer\Meridian-setup.exe" "Meridian-windows-x64-setup.exe" -Force
 
       - uses: actions/upload-artifact@v4
         with:
           name: Meridian-windows
           path: |
             Meridian-windows-x64.msi
-            build/windows/installer/Meridian-setup.exe
+            Meridian-windows-x64-setup.exe
           if-no-files-found: error
 
   linux:
