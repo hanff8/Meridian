@@ -5,6 +5,8 @@ import 'dns_route_options.dart';
 class AppPreferences {
   const AppPreferences({
     this.darkMode = false,
+    this.visualStyle = AppVisualStyle.material3,
+    this.glassBackdrop = LiquidGlassBackdrop.aurora,
     this.launchAtStartup = false,
     this.minimizeToTrayOnClose = false,
     this.restoreSystemProxyOnExit = true,
@@ -31,6 +33,8 @@ class AppPreferences {
   });
 
   final bool darkMode;
+  final AppVisualStyle visualStyle;
+  final LiquidGlassBackdrop glassBackdrop;
   final bool launchAtStartup;
   final bool minimizeToTrayOnClose;
   final bool restoreSystemProxyOnExit;
@@ -59,6 +63,8 @@ class AppPreferences {
 
   AppPreferences copyWith({
     bool? darkMode,
+    AppVisualStyle? visualStyle,
+    LiquidGlassBackdrop? glassBackdrop,
     bool? launchAtStartup,
     bool? minimizeToTrayOnClose,
     bool? restoreSystemProxyOnExit,
@@ -85,6 +91,8 @@ class AppPreferences {
   }) {
     return AppPreferences(
       darkMode: darkMode ?? this.darkMode,
+      visualStyle: visualStyle ?? this.visualStyle,
+      glassBackdrop: glassBackdrop ?? this.glassBackdrop,
       launchAtStartup: launchAtStartup ?? this.launchAtStartup,
       minimizeToTrayOnClose:
           minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
@@ -118,6 +126,8 @@ class AppPreferences {
 
   Map<String, dynamic> toJson() => {
     'darkMode': darkMode,
+    'visualStyle': visualStyle.id,
+    'glassBackdrop': glassBackdrop.id,
     'launchAtStartup': launchAtStartup,
     'minimizeToTrayOnClose': minimizeToTrayOnClose,
     'restoreSystemProxyOnExit': restoreSystemProxyOnExit,
@@ -165,6 +175,10 @@ class AppPreferences {
     }
     return AppPreferences(
       darkMode: (json['darkMode'] as bool?) ?? false,
+      visualStyle: AppVisualStyle.fromId(json['visualStyle'] as String?),
+      glassBackdrop: LiquidGlassBackdrop.fromId(
+        json['glassBackdrop'] as String?,
+      ),
       launchAtStartup: (json['launchAtStartup'] as bool?) ?? false,
       minimizeToTrayOnClose: (json['minimizeToTrayOnClose'] as bool?) ?? false,
       restoreSystemProxyOnExit:
@@ -205,6 +219,8 @@ class AppPreferences {
   factory AppPreferences.fromLegacyAppSettings(AppSettings legacy) {
     return AppPreferences(
       darkMode: legacy.darkMode,
+      visualStyle: legacy.visualStyle,
+      glassBackdrop: legacy.glassBackdrop,
       launchAtStartup: legacy.launchAtStartup,
       minimizeToTrayOnClose: legacy.minimizeToTrayOnClose,
       restoreSystemProxyOnExit: legacy.restoreSystemProxyOnExit,

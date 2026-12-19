@@ -74,6 +74,41 @@ enum PerAppProxyMode {
       );
 }
 
+enum AppVisualStyle {
+  material3('material3', 'Material 3', '柔和色阶与极速纯色渲染'),
+  liquidGlass('liquid_glass', 'Liquid Glass', '液态玻璃折光与通透层次感');
+
+  const AppVisualStyle(this.id, this.label, this.summary);
+  final String id;
+  final String label;
+  final String summary;
+
+  static AppVisualStyle fromId(String? id) {
+    return AppVisualStyle.values.firstWhere(
+      (style) => style.id == id,
+      orElse: () => AppVisualStyle.material3,
+    );
+  }
+}
+
+enum LiquidGlassBackdrop {
+  aurora('aurora', '极光深海'),
+  ocean('ocean', '晨曦海蓝'),
+  amethyst('amethyst', '暮光紫韵'),
+  slate('slate', '静谧石墨');
+
+  const LiquidGlassBackdrop(this.id, this.label);
+  final String id;
+  final String label;
+
+  static LiquidGlassBackdrop fromId(String? id) {
+    return LiquidGlassBackdrop.values.firstWhere(
+      (backdrop) => backdrop.id == id,
+      orElse: () => LiquidGlassBackdrop.aurora,
+    );
+  }
+}
+
 class AppSettings {
   const AppSettings({
     this.mixedPort = 7890,
@@ -96,6 +131,8 @@ class AppSettings {
     this.customLibraryPath = '',
     this.logLevel = 'info',
     this.darkMode = false,
+    this.visualStyle = AppVisualStyle.material3,
+    this.glassBackdrop = LiquidGlassBackdrop.aurora,
     this.dnsEnabled = true,
     this.dnsFinal = 'dns-remote',
     this.dnsIndependentCache = true,
@@ -178,6 +215,8 @@ class AppSettings {
   final String customLibraryPath;
   final String logLevel;
   final bool darkMode;
+  final AppVisualStyle visualStyle;
+  final LiquidGlassBackdrop glassBackdrop;
 
   // DNS 设置
   final bool dnsEnabled; // 默认 true
@@ -384,6 +423,8 @@ class AppSettings {
     String? customLibraryPath,
     String? logLevel,
     bool? darkMode,
+    AppVisualStyle? visualStyle,
+    LiquidGlassBackdrop? glassBackdrop,
     bool? dnsEnabled,
     String? dnsFinal,
     bool? dnsIndependentCache,
@@ -459,6 +500,8 @@ class AppSettings {
       customLibraryPath: customLibraryPath ?? this.customLibraryPath,
       logLevel: logLevel ?? this.logLevel,
       darkMode: darkMode ?? this.darkMode,
+      visualStyle: visualStyle ?? this.visualStyle,
+      glassBackdrop: glassBackdrop ?? this.glassBackdrop,
       dnsEnabled: dnsEnabled ?? this.dnsEnabled,
       dnsFinal: dnsFinal ?? this.dnsFinal,
       dnsIndependentCache: dnsIndependentCache ?? this.dnsIndependentCache,
@@ -543,6 +586,8 @@ class AppSettings {
       'customLibraryPath': customLibraryPath,
       'logLevel': logLevel,
       'darkMode': darkMode,
+      'visualStyle': visualStyle.id,
+      'glassBackdrop': glassBackdrop.id,
       'dnsEnabled': dnsEnabled,
       'dnsFinal': dnsFinal,
       'dnsIndependentCache': dnsIndependentCache,
@@ -622,6 +667,10 @@ class AppSettings {
       customLibraryPath: (json['customLibraryPath'] as String?) ?? '',
       logLevel: (json['logLevel'] as String?) ?? 'info',
       darkMode: (json['darkMode'] as bool?) ?? false,
+      visualStyle: AppVisualStyle.fromId(json['visualStyle'] as String?),
+      glassBackdrop: LiquidGlassBackdrop.fromId(
+        json['glassBackdrop'] as String?,
+      ),
       dnsEnabled: (json['dnsEnabled'] as bool?) ?? true,
       dnsFinal: (json['dnsFinal'] as String?) ?? 'dns-remote',
       dnsIndependentCache: (json['dnsIndependentCache'] as bool?) ?? true,

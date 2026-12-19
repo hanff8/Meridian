@@ -196,6 +196,8 @@ class AppController extends ChangeNotifier {
       customLibraryPath: _preferences.customLibraryPath,
       logLevel: _runtimeSettings.logLevel,
       darkMode: _preferences.darkMode,
+      visualStyle: _preferences.visualStyle,
+      glassBackdrop: _preferences.glassBackdrop,
       dnsEnabled: isManaged ? dns.enabled : true,
       dnsFinal: isManaged && dns.finalServer.isNotEmpty
           ? dns.finalServer
@@ -296,10 +298,23 @@ class AppController extends ChangeNotifier {
   final ValueNotifier<bool> _darkMode = ValueNotifier<bool>(false);
   ValueListenable<bool> get darkModeListenable => _darkMode;
 
+  final ValueNotifier<AppVisualStyle> _visualStyle =
+      ValueNotifier<AppVisualStyle>(AppVisualStyle.material3);
+  ValueListenable<AppVisualStyle> get visualStyleListenable => _visualStyle;
+  AppVisualStyle get visualStyle => _preferences.visualStyle;
+
+  final ValueNotifier<LiquidGlassBackdrop> _glassBackdrop =
+      ValueNotifier<LiquidGlassBackdrop>(LiquidGlassBackdrop.aurora);
+  ValueListenable<LiquidGlassBackdrop> get glassBackdropListenable =>
+      _glassBackdrop;
+  LiquidGlassBackdrop get glassBackdrop => _preferences.glassBackdrop;
+
   /// 每次通知前同步主题值；值未变化时 [ValueNotifier] 不会触发监听者。
   @override
   void notifyListeners() {
     _darkMode.value = _settings.darkMode;
+    _visualStyle.value = _settings.visualStyle;
+    _glassBackdrop.value = _settings.glassBackdrop;
     super.notifyListeners();
   }
 
@@ -2987,6 +3002,20 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setVisualStyle(AppVisualStyle style) async {
+    if (_preferences.visualStyle == style) return;
+    _preferences = _preferences.copyWith(visualStyle: style);
+    await _persistAppSettingsBundle();
+    notifyListeners();
+  }
+
+  Future<void> setGlassBackdrop(LiquidGlassBackdrop backdrop) async {
+    if (_preferences.glassBackdrop == backdrop) return;
+    _preferences = _preferences.copyWith(glassBackdrop: backdrop);
+    await _persistAppSettingsBundle();
+    notifyListeners();
+  }
+
   /// 更新纯客户端软件偏好（主题、托盘、启动、引擎路径、Sub-Store、规则集镜像等）。
   Future<void> updatePreferences(
     AppPreferences updated, {
@@ -4024,6 +4053,8 @@ class AppController extends ChangeNotifier {
     _coreLogs.dispose();
     _nodeLatency.dispose();
     _darkMode.dispose();
+    _visualStyle.dispose();
+    _glassBackdrop.dispose();
     super.dispose();
   }
 }

@@ -14,6 +14,7 @@ import 'routing_screen.dart';
 import 'settings_screen.dart';
 import 'substore_screen.dart';
 import 'template_deploy_screen.dart';
+import 'theme_gallery_screen.dart';
 
 /// 移动端二级功能聚合页。
 ///
@@ -145,6 +146,16 @@ class ToolsScreen extends StatelessWidget {
           _ToolGroup(
             title: '应用与核心',
             children: [
+              _ToolTile(
+                icon: Icons.palette_outlined,
+                title: '外观与主题',
+                subtitle: 'Material 3 / Liquid Glass 风格与背景氛围预览',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ThemeGalleryScreen(controller: controller),
+                  ),
+                ),
+              ),
               _ToolTile(
                 icon: Icons.settings_outlined,
                 title: '设置',

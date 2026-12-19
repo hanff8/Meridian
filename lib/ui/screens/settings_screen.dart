@@ -14,6 +14,7 @@ import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import 'core_download_screen.dart';
 import 'routing_screen.dart';
+import 'theme_gallery_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -495,6 +496,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: Icons.tune_rounded,
                 ),
                 const SizedBox(height: 10),
+
+              // 外观与主题入口
+              ListenableBuilder(
+                listenable: widget.controller.visualStyleListenable,
+                builder: (context, _) {
+                  final style = widget.controller.visualStyle;
+                  final isGlass = style == AppVisualStyle.liquidGlass;
+                  return _SettingsSectionCard(
+                    title: '外观与主题',
+                    icon: Icons.palette_outlined,
+                    children: [
+                      _SettingRow(
+                        title: '界面视觉风格',
+                        subtitle: style.summary,
+                        trailing: MeridianPill(
+                          text: style.label,
+                          dotColor: isGlass ? mc.accent : mc.signalUp,
+                          fg: isGlass ? mc.accent : mc.signalUp,
+                          bg: isGlass ? mc.accentSoft : mc.signalUpSoft,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (final item in AppVisualStyle.values)
+                            ChoiceChip(
+                              label: Text(item.label),
+                              selected: style == item,
+                              onSelected: (_) =>
+                                  widget.controller.setVisualStyle(item),
+                            ),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ThemeGalleryScreen(
+                                    controller: widget.controller,
+                                  ),
+                                ),
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.auto_awesome_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('打开主题页'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
 
               // 3. 内核与驱动
               _SettingsSectionCard(

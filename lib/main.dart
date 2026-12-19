@@ -4,16 +4,23 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/engine/core_watchdog.dart';
 import 'state/app_controller.dart';
 import 'ui/shell/meridian_shell.dart';
+import 'ui/theme/meridian_glass.dart';
 import 'ui/theme/meridian_motion.dart';
 import 'ui/theme/meridian_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+    try {
+      await LiquidGlassWidgets.initialize();
+    } catch (_) {}
+  }
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     await windowManager.ensureInitialized();
     const WindowOptions windowOptions = WindowOptions(
@@ -83,32 +90,44 @@ class _MeridianAppState extends State<MeridianApp> {
 
   @override
   Widget build(BuildContext context) {
-    // 根节点只监听主题明暗：其余状态由页面 / 子 Notifier 局部监听，
+    final ctrl = widget.controller;
+    // 根节点只监听主题明暗与视觉风格：其余状态由页面 / 子 Notifier 局部监听，
     // 高频遥测与日志不会再把整个 MaterialApp 重建一遍。
-    return ValueListenableBuilder<bool>(
-      valueListenable: widget.controller.darkModeListenable,
-      builder: (context, dark, _) {
-        return MaterialApp(
-          title: 'Meridian',
-          debugShowCheckedModeBanner: false,
-          locale: const Locale('zh', 'CN'),
-          supportedLocales: const <Locale>[
-            Locale('zh', 'CN'),
-            Locale('en', 'US'),
-          ],
-          localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          theme: MeridianTheme.build(dark: false),
-          darkTheme: MeridianTheme.build(dark: true),
-          themeMode: dark ? ThemeMode.dark : ThemeMode.light,
-          themeAnimationDuration: const Duration(milliseconds: 220),
-          themeAnimationCurve: Curves.easeOutCubic,
-          home: _StartupNoticeGate(
-            controller: widget.controller,
-            child: MeridianShell(controller: widget.controller),
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        ctrl.darkModeListenable,
+        ctrl.visualStyleListenable,
+        ctrl.glassBackdropListenable,
+      ]),
+      builder: (context, _) {
+        final dark = ctrl.darkModeListenable.value;
+        return LiquidGlassWidgets.wrap(
+          child: MeridianThemeStyleScope(
+            visualStyle: ctrl.visualStyle,
+            glassBackdrop: ctrl.glassBackdrop,
+            child: MaterialApp(
+              title: 'Meridian',
+              debugShowCheckedModeBanner: false,
+              locale: const Locale('zh', 'CN'),
+              supportedLocales: const <Locale>[
+                Locale('zh', 'CN'),
+                Locale('en', 'US'),
+              ],
+              localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              theme: MeridianTheme.build(dark: false),
+              darkTheme: MeridianTheme.build(dark: true),
+              themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+              themeAnimationDuration: const Duration(milliseconds: 220),
+              themeAnimationCurve: Curves.easeOutCubic,
+              home: _StartupNoticeGate(
+                controller: ctrl,
+                child: MeridianShell(controller: ctrl),
+              ),
+            ),
           ),
         );
       },

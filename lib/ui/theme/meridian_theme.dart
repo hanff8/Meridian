@@ -222,6 +222,12 @@ extension MeridianContextExt on BuildContext {
 }
 
 class MeridianTheme {
+  /// 统一圆角令牌（供卡片、浮层舞台、控件与徽章复用）。
+  static const double radiusStage = 18.0;
+  static const double radiusCard = 16.0;
+  static const double radiusControl = 12.0;
+  static const double radiusBadge = 8.0;
+
   static List<String> get _sansFallback => <String>[
     'MeridianSans',
     if (!kIsWeb && Platform.isMacOS) ...['.AppleSystemUIFont', 'PingFang SC'],
@@ -444,7 +450,7 @@ class MeridianTheme {
     );
 
     final buttonRadius = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(radiusControl),
     );
 
     return base.copyWith(
@@ -502,9 +508,9 @@ class MeridianTheme {
           fontWeight: FontWeight.w400,
         ),
       ),
-      dividerColor: palette.borderSubtle,
+      dividerColor: palette.borderSubtle.withValues(alpha: 0.7),
       dividerTheme: DividerThemeData(
-        color: palette.borderSubtle,
+        color: palette.borderSubtle.withValues(alpha: 0.7),
         thickness: 1,
         space: 1,
       ),
@@ -514,7 +520,7 @@ class MeridianTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(radiusCard),
           side: BorderSide(color: colorScheme.outlineVariant, width: 1),
         ),
       ),
@@ -617,7 +623,9 @@ class MeridianTheme {
           fontWeight: FontWeight.w600,
           color: colorScheme.onSecondaryContainer,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radiusBadge),
+        ),
         side: WidgetStateBorderSide.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return BorderSide(
@@ -713,15 +721,15 @@ class MeridianTheme {
         labelStyle: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12.5),
         hintStyle: TextStyle(color: palette.inkMuted, fontSize: 12.5),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(radiusControl),
           borderSide: BorderSide(color: colorScheme.outlineVariant),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(radiusControl),
           borderSide: BorderSide(color: colorScheme.outlineVariant),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(radiusControl),
           borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
         ),
       ),
@@ -736,7 +744,7 @@ class MeridianTheme {
           height: 1.5,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(radiusStage),
           side: BorderSide(color: colorScheme.outlineVariant),
         ),
       ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 
@@ -204,6 +205,16 @@ class MeridianCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.isLiquidGlass && backgroundGradient == null) {
+      return MeridianGlassSurface(
+        padding: padding,
+        radius: radius,
+        highlighted: highlighted,
+        highlightColor: highlightColor,
+        backgroundColor: backgroundColor,
+        child: child,
+      );
+    }
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final mc = context.mc;
