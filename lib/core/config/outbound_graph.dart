@@ -8,6 +8,8 @@
 /// 这里只做纯逻辑检查，不依赖 Flutter，也不修改传入的配置。
 library;
 
+import 'node_grouper.dart';
+
 /// sing-box 约定俗成的特殊出站 tag。
 ///
 /// 这些 tag 通常由模板显式声明（type 为 direct / block / dns）；即使模板
@@ -145,7 +147,8 @@ void _collectStructureIssues(
     }
   }
 
-  bool isRegion(String tag) => tag.startsWith('region-');
+  // 兼容旧版 region-* 与新版带国旗地区标签（例如 `🇭🇰 香港`）。
+  bool isRegion(String tag) => isRegionGroupTag(tag);
   bool isApp(String tag) => tag.startsWith('app-');
 
   for (final entry in groupMembers.entries) {

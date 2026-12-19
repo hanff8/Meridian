@@ -2,6 +2,7 @@ import '../models/config_generator_recipe.dart';
 import '../models/profile_entry.dart';
 import '../models/proxy_node.dart';
 import 'config_policy.dart';
+import 'node_grouper.dart';
 
 /// 同一次合成只解析一次订阅与过滤词，保留订阅原始顺序。
 class GeneratorNodes {
@@ -74,7 +75,7 @@ class GeneratorNodes {
           duplicates++;
           continue;
         }
-        final reserved = name.startsWith('app-') || name.startsWith('region-');
+        final reserved = name.startsWith('app-') || isRegionGroupTag(name);
         outbound['tag'] = _dedupeTag(reserved ? 'node-$name' : name, usedTags);
         result.add(outbound);
       }

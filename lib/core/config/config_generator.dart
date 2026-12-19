@@ -172,7 +172,7 @@ class ConfigGenerator {
     final regions = recipe.enableRegionGroups && hasNodes
         ? groupByRegion(nodeTags)
         : const <RegionGroup, List<String>>{};
-    final regionTags = <String>[for (final r in regions.keys) 'region-${r.id}'];
+    final regionTags = <String>[for (final r in regions.keys) r.groupTag];
 
     final enabledAppIds = recipe.enabledAppGroupIds.toSet();
     final apps = <AppGroup>[
@@ -216,7 +216,7 @@ class ConfigGenerator {
 
     // (b) 地区分组。
     for (final entry in regions.entries) {
-      final tag = 'region-${entry.key.id}';
+      final tag = entry.key.groupTag;
       if (recipe.regionGroupType == GeneratorGroupType.selector) {
         outbounds.add({
           'type': 'selector',
@@ -260,7 +260,7 @@ class ConfigGenerator {
       if (cleanTag.isEmpty) continue;
       if (_reservedTags.contains(cleanTag) ||
           cleanTag.startsWith('app-') ||
-          cleanTag.startsWith('region-') ||
+          isRegionGroupTag(cleanTag) ||
           usedOutboundTags.contains(cleanTag)) {
         warnings.add('自定义策略组「$cleanTag」与内置或已有出站重名，已跳过。');
         continue;
@@ -421,7 +421,7 @@ class ConfigGenerator {
     );
 
     final routeBlock = <String, dynamic>{
-      'auto_detect_interface': settings.routeAutoDetectInterface,
+      'auto_detect_interface': recipe.routeAutoDetectInterface,
       if (recipe.enableDns) 'default_domain_resolver': 'dns-direct',
       if (ruleSetEntries.isNotEmpty) 'rule_set': ruleSetEntries,
       'rules': routeRules,
@@ -629,8 +629,11 @@ class ConfigGenerator {
     final serverTags = <String>{for (final s in servers) s['tag'] as String};
 
     final rules = <Map<String, dynamic>>[
-      // 节点的解析不能经由正在建立的代理，也不能命中 FakeIP。
-      if (routing.nodeDomains.isNotEmpty)
+      // 黑名单模式下需显式引导代理节点域名直连解析，避免陷入代理或 FakeIP 循环；
+      // 白名单模式（defaultsToProxy == true）已由 route.default_domain_resolver
+      // 负责代理出站域名解析，不再输出冗长的引导规则。
+      if (!recipe.finalPolicy.defaultsToProxy &&
+          routing.nodeDomains.isNotEmpty)
         {'domain': routing.nodeDomains, 'server': 'dns-direct'},
       ...dnsRulePrelude(
         settings,
@@ -643,6 +646,8 @@ class ConfigGenerator {
           'domain_suffix': DnsRouteDefaults.lanDomainSuffixes,
           'server': 'dns-local',
         },
+      if (routing.customRejectDomains.isNotEmpty)
+        {'domain_suffix': routing.customRejectDomains, 'action': 'reject'},
       if (routing.ads != null) {...routing.ads!, 'action': 'reject'},
     ];
     if (recipe.includeSettingsUserRules) {
@@ -719,17 +724,39 @@ class ConfigGenerator {
     required Set<String> knownRuleSetTags,
     required Set<String> outboundTags,
   }) {
+    final rawPrelude = routeRulePrelude(
+      settings.copyWith(bypassLanAndChina: recipe.bypassLanAndChina),
+      hasNodes: hasNodes,
+      proxyTag: primaryProxyTag,
+    );
+    final prelude = <Map<String, dynamic>>[];
+    var quicInserted = false;
+    for (final rule in rawPrelude) {
+      final action = rule['action'];
+      if (action == 'sniff' && !recipe.enableSniff) continue;
+      if (action == 'hijack-dns' && !recipe.enableHijackDns) continue;
+      if (recipe.blockQuic &&
+          !quicInserted &&
+          action != 'sniff' &&
+          action != 'hijack-dns') {
+        prelude.add({'protocol': 'quic', 'action': 'reject'});
+        quicInserted = true;
+      }
+      prelude.add(rule);
+    }
+    if (recipe.blockQuic && !quicInserted) {
+      prelude.add({'protocol': 'quic', 'action': 'reject'});
+    }
+
     final rules = <Map<String, dynamic>>[
-      ...routeRulePrelude(
-        settings.copyWith(bypassLanAndChina: recipe.bypassLanAndChina),
-        hasNodes: hasNodes,
-        proxyTag: primaryProxyTag,
-      ),
+      ...prelude,
       if (recipe.bypassLanAndChina)
         {
           'domain_suffix': DnsRouteDefaults.lanDomainSuffixes,
           'outbound': 'direct',
         },
+      if (routing.customRejectDomains.isNotEmpty)
+        {'domain_suffix': routing.customRejectDomains, 'action': 'reject'},
       if (routing.ads != null) {...routing.ads!, 'action': 'reject'},
     ];
     if (recipe.includeSettingsUserRules) {

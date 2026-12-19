@@ -217,6 +217,13 @@ class ConfigGeneratorRecipe {
     this.bypassLanAndChina = true,
     this.blockAds = false,
     this.includeSettingsUserRules = true,
+    this.routeAutoDetectInterface = true,
+    this.enableSniff = true,
+    this.enableHijackDns = true,
+    this.blockQuic = false,
+    this.customDirectDomains = const <String>[],
+    this.customProxyDomains = const <String>[],
+    this.customRejectDomains = const <String>[],
     this.overrides = const {},
     this.extensions = const {},
   });
@@ -299,6 +306,13 @@ class ConfigGeneratorRecipe {
   final bool bypassLanAndChina;
   final bool blockAds;
   final bool includeSettingsUserRules;
+  final bool routeAutoDetectInterface;
+  final bool enableSniff;
+  final bool enableHijackDns;
+  final bool blockQuic;
+  final List<String> customDirectDomains;
+  final List<String> customProxyDomains;
+  final List<String> customRejectDomains;
 
   /// 用户显式指定的 JSON Merge Patch。与未识别的方案元数据分开保存。
   final Map<String, dynamic> overrides;
@@ -353,6 +367,13 @@ class ConfigGeneratorRecipe {
     bool? bypassLanAndChina,
     bool? blockAds,
     bool? includeSettingsUserRules,
+    bool? routeAutoDetectInterface,
+    bool? enableSniff,
+    bool? enableHijackDns,
+    bool? blockQuic,
+    List<String>? customDirectDomains,
+    List<String>? customProxyDomains,
+    List<String>? customRejectDomains,
     Map<String, dynamic>? overrides,
   }) {
     return ConfigGeneratorRecipe(
@@ -399,6 +420,14 @@ class ConfigGeneratorRecipe {
       blockAds: blockAds ?? this.blockAds,
       includeSettingsUserRules:
           includeSettingsUserRules ?? this.includeSettingsUserRules,
+      routeAutoDetectInterface:
+          routeAutoDetectInterface ?? this.routeAutoDetectInterface,
+      enableSniff: enableSniff ?? this.enableSniff,
+      enableHijackDns: enableHijackDns ?? this.enableHijackDns,
+      blockQuic: blockQuic ?? this.blockQuic,
+      customDirectDomains: customDirectDomains ?? this.customDirectDomains,
+      customProxyDomains: customProxyDomains ?? this.customProxyDomains,
+      customRejectDomains: customRejectDomains ?? this.customRejectDomains,
       overrides: overrides ?? this.overrides,
       extensions: extensions,
     );
@@ -448,6 +477,13 @@ class ConfigGeneratorRecipe {
     'bypassLanAndChina': bypassLanAndChina,
     'blockAds': blockAds,
     'includeSettingsUserRules': includeSettingsUserRules,
+    'routeAutoDetectInterface': routeAutoDetectInterface,
+    'enableSniff': enableSniff,
+    'enableHijackDns': enableHijackDns,
+    'blockQuic': blockQuic,
+    'customDirectDomains': customDirectDomains,
+    'customProxyDomains': customProxyDomains,
+    'customRejectDomains': customRejectDomains,
   };
 
   factory ConfigGeneratorRecipe.fromJson(Map<String, dynamic> json) {
@@ -568,6 +604,13 @@ class ConfigGeneratorRecipe {
       bypassLanAndChina: readBool('bypassLanAndChina', true),
       blockAds: readBool('blockAds', false),
       includeSettingsUserRules: readBool('includeSettingsUserRules', true),
+      routeAutoDetectInterface: readBool('routeAutoDetectInterface', true),
+      enableSniff: readBool('enableSniff', true),
+      enableHijackDns: readBool('enableHijackDns', true),
+      blockQuic: readBool('blockQuic', false),
+      customDirectDomains: readStrList('customDirectDomains', const <String>[]),
+      customProxyDomains: readStrList('customProxyDomains', const <String>[]),
+      customRejectDomains: readStrList('customRejectDomains', const <String>[]),
       overrides: json['overrides'] is Map
           ? Map<String, dynamic>.from(json['overrides'])
           : const {},

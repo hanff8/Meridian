@@ -60,7 +60,7 @@ class BuiltinTemplate {
     required AppSettings settings,
   }) {
     final regionTags = <String>[
-      for (final region in regionCatalog) 'region-${region.id}',
+      for (final region in regionCatalog) region.groupTag,
     ];
     final outbounds = <Map<String, dynamic>>[];
 
@@ -79,7 +79,7 @@ class BuiltinTemplate {
     for (final region in regionCatalog) {
       outbounds.add({
         'type': 'urltest',
-        'tag': 'region-${region.id}',
+        'tag': region.groupTag,
         'outbounds': <String>['{all}'],
         'filter': [
           {'action': 'include', 'keywords': region.keywords},
@@ -154,7 +154,7 @@ class BuiltinTemplate {
 
     // ---- outbounds ------------------------------------------------------
     final outbounds = <Map<String, dynamic>>[];
-    final regionTags = regions.keys.map((r) => 'region-${r.id}').toList();
+    final regionTags = regions.keys.map((r) => r.groupTag).toList();
     final defaultTarget = hasNodes ? 'connect' : 'direct';
     final autoTarget = hasNodes ? 'auto' : 'direct';
 
@@ -179,7 +179,7 @@ class BuiltinTemplate {
     for (final entry in regions.entries) {
       outbounds.add({
         'type': 'urltest',
-        'tag': 'region-${entry.key.id}',
+        'tag': entry.key.groupTag,
         'outbounds': entry.value,
         'url': settings.latencyTestUrl,
         'interval': '3m',

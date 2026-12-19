@@ -28,6 +28,9 @@ class RegionGroup {
 
   /// 国旗 emoji，用于 UI 展示；不参与匹配。
   final String emoji;
+
+  /// 策略组出站 tag，带国旗 emoji 前缀（例如 `🇭🇰 香港`）。
+  String get groupTag => emoji.isNotEmpty ? '$emoji $label' : label;
 }
 
 /// 内置地区表。
@@ -188,6 +191,25 @@ Map<RegionGroup, List<String>> groupByRegion(List<String> tags) {
     }
   }
   return result;
+}
+
+/// 全部内置地区的带旗帜策略组 tag 集合。
+final Set<String> allRegionGroupTags = {
+  for (final r in regionCatalog) r.groupTag,
+};
+
+/// 判断给定出站 tag 是否为地区策略组（兼容旧版 `region-*` 与新版国旗标签）。
+bool isRegionGroupTag(String tag) =>
+    tag.startsWith('region-') || allRegionGroupTags.contains(tag);
+
+/// 按策略组 tag 反查对应的地区定义（兼容新版国旗标签与旧版 `region-<id>`）。
+RegionGroup? regionByGroupTag(String tag) {
+  for (final region in regionCatalog) {
+    if (region.groupTag == tag || tag == 'region-${region.id}') {
+      return region;
+    }
+  }
+  return null;
 }
 
 /// 识别不出地区的节点。

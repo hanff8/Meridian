@@ -7,6 +7,7 @@ class _GeneratorRouting {
   const _GeneratorRouting({
     required this.domains,
     required this.nodeDomains,
+    required this.customRejectDomains,
     required this.ads,
     required this.routeFinal,
     required this.dnsFinal,
@@ -14,6 +15,7 @@ class _GeneratorRouting {
 
   final List<_DomainRoute> domains;
   final List<String> nodeDomains;
+  final List<String> customRejectDomains;
   final Map<String, dynamic>? ads;
   final String routeFinal;
   final String dnsFinal;
@@ -44,6 +46,18 @@ class _GeneratorRouting {
       if (host.isNotEmpty && !isIpAddress(host)) hosts.add(host);
     }
 
+    final customDirect = _cleanDomainList(recipe.customDirectDomains);
+    final customProxy = _cleanDomainList(recipe.customProxyDomains);
+    final customReject = _cleanDomainList(recipe.customRejectDomains);
+    final customDirectRule = <_DomainRoute>[
+      if (customDirect.isNotEmpty)
+        (match: {'domain_suffix': customDirect}, outbound: 'direct'),
+    ];
+    final customProxyRule = <_DomainRoute>[
+      if (hasNodes && customProxy.isNotEmpty)
+        (match: {'domain_suffix': customProxy}, outbound: primaryProxyTag),
+    ];
+
     final direct = <_DomainRoute>[
       if (recipe.bypassLanAndChina)
         (
@@ -73,10 +87,13 @@ class _GeneratorRouting {
       ],
     ];
 
-    // 先处理与默认出口相反的例外，再处理同方向的精细分组。
+    // 先处理用户自定义高优先级域名例外，再按默认出口相反/相同方向处理常规规则。
     return _GeneratorRouting(
-      domains: proxyDefault ? [...direct, ...proxy] : [...proxy, ...direct],
+      domains: proxyDefault
+          ? [...customDirectRule, ...customProxyRule, ...direct, ...proxy]
+          : [...customDirectRule, ...customProxyRule, ...proxy, ...direct],
       nodeDomains: hosts.toList(),
+      customRejectDomains: customReject,
       ads: !recipe.blockAds
           ? null
           : {
@@ -113,6 +130,17 @@ class _GeneratorRouting {
     }
     if (recipe.enableFakeIp && proxyFallback) yield fakeIp;
   }
+}
+
+List<String> _cleanDomainList(List<String> raw) {
+  final seen = <String>{};
+  final cleaned = <String>[];
+  for (final item in raw) {
+    final normalized = item.trim().toLowerCase();
+    if (normalized.isEmpty || !seen.add(normalized)) continue;
+    cleaned.add(normalized);
+  }
+  return cleaned;
 }
 
 /// 设置页也会附带未编辑的内置规则，重复插入会提前终止匹配。

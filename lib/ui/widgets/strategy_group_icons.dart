@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/config/node_grouper.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_dialog.dart';
 
@@ -146,7 +147,9 @@ IconData resolveStrategyGroupIcon({
   if (lower == 'app-apple') return Icons.phone_iphone_rounded;
   if (lower == 'app-microsoft') return Icons.window_rounded;
   if (lower == 'app-game') return Icons.sports_esports_outlined;
-  if (lower.startsWith('region-')) return Icons.public_rounded;
+  if (lower.startsWith('region-') || regionByGroupTag(groupName.trim()) != null) {
+    return Icons.public_rounded;
+  }
   if (lower == 'final') return Icons.shield_outlined;
   if (lower == 'auto') return Icons.bolt_rounded;
   return isSelectable ? Icons.alt_route_rounded : Icons.speed_rounded;

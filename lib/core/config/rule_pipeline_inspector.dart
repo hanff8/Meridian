@@ -773,7 +773,22 @@ class RulePipelineInspector {
       );
     }
 
-    // 5. 广告拦截 / 拒绝
+    // 5. 广告拦截 / QUIC 屏蔽 / 拒绝
+    final protocols = _stringList(rule['protocol']);
+    if (protocols.length == 1 &&
+        protocols.first.toLowerCase() == 'quic' &&
+        (action == 'reject' || outboundTypes[outbound] == 'block')) {
+      return _ClassifiedRule(
+        index: index,
+        kind: RuleStageKind.ads,
+        tone: RuleStageTone.reject,
+        title: '屏蔽 QUIC (UDP 443)',
+        matcher: 'protocol: quic',
+        target: target,
+        matcherKey: matcherKey,
+        rawJson: rawJson,
+      );
+    }
     if (action == 'reject' ||
         outboundTypes[outbound] == 'block' ||
         ruleSets.contains('category-ads-all')) {
