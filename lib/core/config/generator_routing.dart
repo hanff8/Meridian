@@ -5,18 +5,32 @@ typedef _DomainRoute = ({Map<String, dynamic> match, String outbound});
 
 class _GeneratorRouting {
   const _GeneratorRouting({
-    required this.domains,
     required this.nodeDomains,
     required this.customRejectDomains,
+    required this.customDirectDomains,
+    required this.customProxyDomains,
+    required this.customRejectIps,
+    required this.customDirectIps,
+    required this.customProxyIps,
     required this.ads,
+    required this.chinaDomainRule,
+    required this.appAndCustomGroupRules,
+    required this.intlRuleSetRule,
     required this.routeFinal,
     required this.dnsFinal,
   });
 
-  final List<_DomainRoute> domains;
   final List<String> nodeDomains;
   final List<String> customRejectDomains;
+  final List<String> customDirectDomains;
+  final List<String> customProxyDomains;
+  final List<String> customRejectIps;
+  final List<String> customDirectIps;
+  final List<String> customProxyIps;
   final Map<String, dynamic>? ads;
+  final _DomainRoute? chinaDomainRule;
+  final List<_DomainRoute> appAndCustomGroupRules;
+  final _DomainRoute? intlRuleSetRule;
   final String routeFinal;
   final String dnsFinal;
 
@@ -49,51 +63,51 @@ class _GeneratorRouting {
     final customDirect = _cleanDomainList(recipe.customDirectDomains);
     final customProxy = _cleanDomainList(recipe.customProxyDomains);
     final customReject = _cleanDomainList(recipe.customRejectDomains);
-    final customDirectRule = <_DomainRoute>[
-      if (customDirect.isNotEmpty)
-        (match: {'domain_suffix': customDirect}, outbound: 'direct'),
-    ];
-    final customProxyRule = <_DomainRoute>[
-      if (hasNodes && customProxy.isNotEmpty)
-        (match: {'domain_suffix': customProxy}, outbound: primaryProxyTag),
-    ];
+    final customDirectIps = _cleanIpList(recipe.customDirectIps);
+    final customProxyIps = _cleanIpList(recipe.customProxyIps);
+    final customRejectIps = _cleanIpList(recipe.customRejectIps);
 
-    final direct = <_DomainRoute>[
-      if (recipe.bypassLanAndChina)
-        (
-          match: {
-            if (knownRuleSetTags.contains('geosite-cn'))
-              'rule_set': 'geosite-cn'
-            else
-              'domain_suffix': DnsRouteDefaults.chinaDomainSuffixes
-                  .where((s) => !DnsRouteDefaults.lanDomainSuffixes.contains(s))
-                  .toList(),
-          },
-          outbound: 'direct',
-        ),
-    ];
-    final proxy = <_DomainRoute>[
+    final _DomainRoute? chinaDomainRule = !recipe.bypassChina
+        ? null
+        : (
+            match: {
+              if (knownRuleSetTags.contains('geosite-cn'))
+                'rule_set': 'geosite-cn'
+              else
+                'domain_suffix': DnsRouteDefaults.chinaDomainSuffixes
+                    .where(
+                      (s) => !DnsRouteDefaults.lanDomainSuffixes.contains(s),
+                    )
+                    .toList(),
+            },
+            outbound: 'direct',
+          );
+
+    final appAndCustomGroupRules = <_DomainRoute>[
       for (final group in customGroups)
         if (group.domainSuffixes.isNotEmpty)
           (match: {'domain_suffix': group.domainSuffixes}, outbound: group.tag),
-      if (hasNodes) ...[
+      if (hasNodes)
         for (final app in apps)
           (match: {'domain_suffix': app.domains}, outbound: 'app-${app.id}'),
-        if (knownRuleSetTags.contains('geosite-geolocation-!cn'))
-          (
-            match: {'rule_set': 'geosite-geolocation-!cn'},
-            outbound: primaryProxyTag,
-          ),
-      ],
     ];
 
-    // 先处理用户自定义高优先级域名例外，再按默认出口相反/相同方向处理常规规则。
+    final _DomainRoute? intlRuleSetRule =
+        hasNodes && knownRuleSetTags.contains('geosite-geolocation-!cn')
+        ? (
+            match: {'rule_set': 'geosite-geolocation-!cn'},
+            outbound: primaryProxyTag,
+          )
+        : null;
+
     return _GeneratorRouting(
-      domains: proxyDefault
-          ? [...customDirectRule, ...customProxyRule, ...direct, ...proxy]
-          : [...customDirectRule, ...customProxyRule, ...proxy, ...direct],
       nodeDomains: hosts.toList(),
       customRejectDomains: customReject,
+      customDirectDomains: customDirect,
+      customProxyDomains: customProxy,
+      customRejectIps: customRejectIps,
+      customDirectIps: customDirectIps,
+      customProxyIps: customProxyIps,
       ads: !recipe.blockAds
           ? null
           : {
@@ -102,6 +116,9 @@ class _GeneratorRouting {
               else
                 'domain_suffix': ConfigGenerator._builtinAdDomainSuffixes,
             },
+      chinaDomainRule: chinaDomainRule,
+      appAndCustomGroupRules: appAndCustomGroupRules,
+      intlRuleSetRule: intlRuleSetRule,
       routeFinal: selector
           ? 'final'
           : proxyDefault
@@ -111,25 +128,25 @@ class _GeneratorRouting {
     );
   }
 
-  Iterable<Map<String, dynamic>> dnsRules(ConfigGeneratorRecipe recipe) sync* {
-    final fakeIp = {
-      'query_type': ['A', if (recipe.enableIpv6) 'AAAA'],
-      'server': 'dns-fakeip',
-    };
+  List<Map<String, dynamic>> proxyDnsRules(ConfigGeneratorRecipe recipe) {
     final proxyFallback = dnsFinal == 'dns-remote';
-    for (final rule in domains) {
-      if (rule.outbound == 'direct') {
-        yield {...rule.match, 'server': 'dns-direct'};
-      } else if (!proxyFallback) {
-        // 白名单模式（dns.final == dns-remote）下，代理域名均由末尾兜底
-        // （含 FakeIP 兜底规则）统一接管，无需在 dns.rules 中重复列出。
-        // 黑名单模式（dns.final == dns-direct）才需显式把代理域名指向 dns-remote。
-        if (recipe.enableFakeIp) yield {...rule.match, ...fakeIp};
-        yield {...rule.match, 'server': 'dns-remote'};
-      }
+    if (proxyFallback) return const <Map<String, dynamic>>[];
+    final fakeIp = _fakeIpRule(recipe);
+    final rules = <Map<String, dynamic>>[];
+    for (final rule in [...appAndCustomGroupRules, ?intlRuleSetRule]) {
+      if (recipe.enableFakeIp) rules.add({...rule.match, ...fakeIp});
+      rules.add({...rule.match, 'server': 'dns-remote'});
     }
-    if (recipe.enableFakeIp && proxyFallback) yield fakeIp;
+    return rules;
   }
+
+  Map<String, dynamic> fakeIpRule(ConfigGeneratorRecipe recipe) =>
+      _fakeIpRule(recipe);
+
+  static Map<String, dynamic> _fakeIpRule(ConfigGeneratorRecipe recipe) => {
+    'query_type': ['A', if (recipe.enableIpv6) 'AAAA'],
+    'server': 'dns-fakeip',
+  };
 }
 
 List<String> _cleanDomainList(List<String> raw) {
@@ -137,6 +154,17 @@ List<String> _cleanDomainList(List<String> raw) {
   final cleaned = <String>[];
   for (final item in raw) {
     final normalized = item.trim().toLowerCase();
+    if (normalized.isEmpty || !seen.add(normalized)) continue;
+    cleaned.add(normalized);
+  }
+  return cleaned;
+}
+
+List<String> _cleanIpList(List<String> raw) {
+  final seen = <String>{};
+  final cleaned = <String>[];
+  for (final item in raw) {
+    final normalized = item.trim();
     if (normalized.isEmpty || !seen.add(normalized)) continue;
     cleaned.add(normalized);
   }

@@ -6,6 +6,324 @@
 library;
 
 import '../config/app_grouper.dart';
+import '../config/dns_route_builder.dart';
+
+/// 生成器 DNS 规则业务阶段 ID（不含系统前置锁定规则与末尾兜底规则）。
+class GeneratorDnsStageIds {
+  const GeneratorDnsStageIds._();
+
+  static const String lanDomain = 'lan_domain';
+  static const String ads = 'ads';
+  static const String customReject = 'custom_reject';
+  static const String customDnsRules = 'custom_dns_rules';
+  static const String customDirect = 'custom_direct';
+  static const String customProxy = 'custom_proxy';
+  static const String settingsUserRules = 'settings_user_rules';
+  static const String chinaDomain = 'china_domain';
+  static const String proxyDomains = 'proxy_domains';
+}
+
+/// 生成器路由规则业务阶段 ID（不含系统前置锁定规则与末尾兜底规则）。
+class GeneratorRouteStageIds {
+  const GeneratorRouteStageIds._();
+
+  static const String blockQuic = 'block_quic';
+  static const String lanDomain = 'lan_domain';
+  static const String ads = 'ads';
+  static const String customReject = 'custom_reject';
+  static const String customRouteRules = 'custom_route_rules';
+  static const String customDirect = 'custom_direct';
+  static const String customProxy = 'custom_proxy';
+  static const String settingsUserRules = 'settings_user_rules';
+  static const String chinaDomain = 'china_domain';
+  static const String appGroups = 'app_groups';
+  static const String intlRuleSet = 'intl_ruleset';
+  static const String chinaIp = 'china_ip';
+}
+
+/// 规则阶段排序的遮蔽或短路风险提示。
+class RuleOrderIssue {
+  const RuleOrderIssue({
+    required this.title,
+    required this.detail,
+    required this.isRoute,
+    this.isError = false,
+  });
+
+  final String title;
+  final String detail;
+  final bool isRoute;
+  final bool isError;
+}
+
+/// 默认的 DNS 业务阶段顺序（与生成器既有行为完全一致）。
+List<String> defaultDnsStageOrder({required bool whitelist}) => whitelist
+    ? const <String>[
+        GeneratorDnsStageIds.lanDomain,
+        GeneratorDnsStageIds.customReject,
+        GeneratorDnsStageIds.ads,
+        GeneratorDnsStageIds.settingsUserRules,
+        GeneratorDnsStageIds.customDnsRules,
+        GeneratorDnsStageIds.customDirect,
+        GeneratorDnsStageIds.customProxy,
+        GeneratorDnsStageIds.chinaDomain,
+        GeneratorDnsStageIds.proxyDomains,
+      ]
+    : const <String>[
+        GeneratorDnsStageIds.lanDomain,
+        GeneratorDnsStageIds.customReject,
+        GeneratorDnsStageIds.ads,
+        GeneratorDnsStageIds.settingsUserRules,
+        GeneratorDnsStageIds.customDnsRules,
+        GeneratorDnsStageIds.customDirect,
+        GeneratorDnsStageIds.customProxy,
+        GeneratorDnsStageIds.proxyDomains,
+        GeneratorDnsStageIds.chinaDomain,
+      ];
+
+/// 默认的路由业务阶段顺序（与生成器既有行为完全一致）。
+List<String> defaultRouteStageOrder({required bool whitelist}) => whitelist
+    ? const <String>[
+        GeneratorRouteStageIds.blockQuic,
+        GeneratorRouteStageIds.lanDomain,
+        GeneratorRouteStageIds.customReject,
+        GeneratorRouteStageIds.ads,
+        GeneratorRouteStageIds.settingsUserRules,
+        GeneratorRouteStageIds.customRouteRules,
+        GeneratorRouteStageIds.customDirect,
+        GeneratorRouteStageIds.customProxy,
+        GeneratorRouteStageIds.chinaDomain,
+        GeneratorRouteStageIds.appGroups,
+        GeneratorRouteStageIds.intlRuleSet,
+        GeneratorRouteStageIds.chinaIp,
+      ]
+    : const <String>[
+        GeneratorRouteStageIds.blockQuic,
+        GeneratorRouteStageIds.lanDomain,
+        GeneratorRouteStageIds.customReject,
+        GeneratorRouteStageIds.ads,
+        GeneratorRouteStageIds.settingsUserRules,
+        GeneratorRouteStageIds.customRouteRules,
+        GeneratorRouteStageIds.customDirect,
+        GeneratorRouteStageIds.customProxy,
+        GeneratorRouteStageIds.appGroups,
+        GeneratorRouteStageIds.intlRuleSet,
+        GeneratorRouteStageIds.chinaDomain,
+        GeneratorRouteStageIds.chinaIp,
+      ];
+
+/// 归一化阶段顺序：去重、过滤未知 ID，并按 [defaults] 顺序补齐缺失 ID。
+List<String> normalizeStageOrder(List<String> custom, List<String> defaults) {
+  final allowed = defaults.toSet();
+  final seen = <String>{};
+  final result = <String>[];
+  for (final id in custom) {
+    final trimmed = id.trim();
+    if (trimmed.isEmpty || !allowed.contains(trimmed)) continue;
+    if (seen.add(trimmed)) result.add(trimmed);
+  }
+  for (final id in defaults) {
+    if (seen.add(id)) result.add(id);
+  }
+  return result;
+}
+
+/// 校验自定义 DNS 与路由阶段顺序是否存在典型遮蔽或短路失效风险。
+List<RuleOrderIssue> validateRuleStageOrder({
+  required bool whitelist,
+  required List<String> dnsOrder,
+  required List<String> routeOrder,
+}) {
+  final issues = <RuleOrderIssue>[];
+  final normDns = normalizeStageOrder(
+    dnsOrder,
+    defaultDnsStageOrder(whitelist: whitelist),
+  );
+  final normRoute = normalizeStageOrder(
+    routeOrder,
+    defaultRouteStageOrder(whitelist: whitelist),
+  );
+
+  // --- Route 校验 ---
+  final rChinaIp = normRoute.indexOf(GeneratorRouteStageIds.chinaIp);
+  final rChinaDomain = normRoute.indexOf(GeneratorRouteStageIds.chinaDomain);
+  final rCustomDirect = normRoute.indexOf(GeneratorRouteStageIds.customDirect);
+  final rCustomProxy = normRoute.indexOf(GeneratorRouteStageIds.customProxy);
+  final rCustomReject = normRoute.indexOf(GeneratorRouteStageIds.customReject);
+  final rAds = normRoute.indexOf(GeneratorRouteStageIds.ads);
+  final rAppGroups = normRoute.indexOf(GeneratorRouteStageIds.appGroups);
+  final rIntl = normRoute.indexOf(GeneratorRouteStageIds.intlRuleSet);
+  final rLan = normRoute.indexOf(GeneratorRouteStageIds.lanDomain);
+
+  if (rChinaIp >= 0) {
+    final shadowed = <String>[
+      if (rCustomProxy > rChinaIp) '自定义代理',
+      if (rAppGroups > rChinaIp) '应用分组',
+      if (rIntl > rChinaIp) '国际域名规则集',
+    ];
+    if (shadowed.isNotEmpty) {
+      issues.add(
+        RuleOrderIssue(
+          title: '国内 IP 段可能遮蔽代理分流',
+          detail:
+              '路由阶段「国内 IP 网段」位于「${shadowed.join(' / ')}」之前，可能导致命中国内 CDN 的代理流量被提前直连。',
+          isRoute: true,
+          isError: true,
+        ),
+      );
+    }
+    if (rAds > rChinaIp || rCustomReject > rChinaIp) {
+      issues.add(
+        const RuleOrderIssue(
+          title: '国内 IP 段可能绕过拒绝规则',
+          detail: '路由阶段「国内 IP 网段」排在广告拦截或自定义拒绝之前，国内托管的拒绝流量可能被提前放行。',
+          isRoute: true,
+        ),
+      );
+    }
+  }
+
+  if (!whitelist && rChinaDomain >= 0) {
+    final shadowed = <String>[
+      if (rAppGroups > rChinaDomain) '应用分组',
+      if (rIntl > rChinaDomain) '国际域名规则集',
+    ];
+    if (shadowed.isNotEmpty) {
+      issues.add(
+        RuleOrderIssue(
+          title: '黑名单模式下国内域名过早匹配',
+          detail:
+              '当前为默认直连模式，路由阶段「国内域名」位于「${shadowed.join(' / ')}」之前，重叠域名会被优先直连而无法进入代理例外。',
+          isRoute: true,
+          isError: true,
+        ),
+      );
+    }
+  }
+
+  if (rChinaDomain >= 0 && rCustomProxy > rChinaDomain) {
+    issues.add(
+      const RuleOrderIssue(
+        title: '自定义代理域名位于国内域名之后',
+        detail: '路由阶段「国内域名」排在「自定义代理」之前，若自定义代理列表中包含国内域名，将被提前直连短路。',
+        isRoute: true,
+      ),
+    );
+  }
+
+  if (rAds >= 0) {
+    final bypassBefore = <String>[
+      if (rCustomDirect >= 0 && rCustomDirect < rAds) '自定义直连',
+      if (rChinaDomain >= 0 && rChinaDomain < rAds) '国内域名',
+      if (rCustomProxy >= 0 && rCustomProxy < rAds) '自定义代理',
+    ];
+    if (bypassBefore.isNotEmpty) {
+      issues.add(
+        RuleOrderIssue(
+          title: '广告拦截位于放行规则之后',
+          detail:
+              '路由阶段「广告拦截」位于「${bypassBefore.join(' / ')}」之后，命中的广告子域可能被提前放行而无法拦截。',
+          isRoute: true,
+        ),
+      );
+    }
+  }
+
+  if (rCustomReject >= 0) {
+    final bypassBefore = <String>[
+      if (rCustomDirect >= 0 && rCustomDirect < rCustomReject) '自定义直连',
+      if (rChinaDomain >= 0 && rChinaDomain < rCustomReject) '国内域名',
+      if (rCustomProxy >= 0 && rCustomProxy < rCustomReject) '自定义代理',
+    ];
+    if (bypassBefore.isNotEmpty) {
+      issues.add(
+        RuleOrderIssue(
+          title: '自定义拒绝位于放行规则之后',
+          detail:
+              '路由阶段「自定义拒绝」位于「${bypassBefore.join(' / ')}」之后，相关拒绝规则可能被提前短路而失效。',
+          isRoute: true,
+        ),
+      );
+    }
+  }
+
+  if (rLan >= 0 && rIntl >= 0 && rLan > rIntl) {
+    issues.add(
+      const RuleOrderIssue(
+        title: '局域网域名位于国际规则集之后',
+        detail: '路由阶段「局域网域名」应靠前放置，避免被宽泛规则覆盖。',
+        isRoute: true,
+      ),
+    );
+  }
+
+  // --- DNS 校验 ---
+  final dChinaDomain = normDns.indexOf(GeneratorDnsStageIds.chinaDomain);
+  final dProxy = normDns.indexOf(GeneratorDnsStageIds.proxyDomains);
+  final dCustomDirect = normDns.indexOf(GeneratorDnsStageIds.customDirect);
+  final dCustomProxy = normDns.indexOf(GeneratorDnsStageIds.customProxy);
+  final dCustomReject = normDns.indexOf(GeneratorDnsStageIds.customReject);
+  final dAds = normDns.indexOf(GeneratorDnsStageIds.ads);
+
+  if (!whitelist && dChinaDomain >= 0 && dProxy > dChinaDomain) {
+    issues.add(
+      const RuleOrderIssue(
+        title: 'DNS 黑名单模式下国内域名过早匹配',
+        detail: '当前为默认直连模式，DNS 阶段「国内域名」位于「代理域名」之前，重叠域名会优先走直连 DNS。',
+        isRoute: false,
+        isError: true,
+      ),
+    );
+  }
+
+  if (dChinaDomain >= 0 && dCustomProxy > dChinaDomain) {
+    issues.add(
+      const RuleOrderIssue(
+        title: 'DNS 自定义代理位于国内域名之后',
+        detail: 'DNS 阶段「国内域名」排在「自定义代理」之前，重叠域名的 DNS 查询会被提前分流到直连服务器。',
+        isRoute: false,
+      ),
+    );
+  }
+
+  if (dAds >= 0) {
+    final bypassBefore = <String>[
+      if (dCustomDirect >= 0 && dCustomDirect < dAds) '自定义直连',
+      if (dChinaDomain >= 0 && dChinaDomain < dAds) '国内域名',
+      if (dCustomProxy >= 0 && dCustomProxy < dAds) '自定义代理',
+    ];
+    if (bypassBefore.isNotEmpty) {
+      issues.add(
+        RuleOrderIssue(
+          title: 'DNS 广告拦截位于放行规则之后',
+          detail:
+              'DNS 阶段「广告拦截」位于「${bypassBefore.join(' / ')}」之后，广告域名可能被提前解析放行。',
+          isRoute: false,
+        ),
+      );
+    }
+  }
+
+  if (dCustomReject >= 0) {
+    final bypassBefore = <String>[
+      if (dCustomDirect >= 0 && dCustomDirect < dCustomReject) '自定义直连',
+      if (dChinaDomain >= 0 && dChinaDomain < dCustomReject) '国内域名',
+      if (dCustomProxy >= 0 && dCustomProxy < dCustomReject) '自定义代理',
+    ];
+    if (bypassBefore.isNotEmpty) {
+      issues.add(
+        RuleOrderIssue(
+          title: 'DNS 自定义拒绝位于放行规则之后',
+          detail:
+              'DNS 阶段「自定义拒绝」位于「${bypassBefore.join(' / ')}」之后，相关域名可能被提前解析而无法拒绝。',
+          isRoute: false,
+        ),
+      );
+    }
+  }
+
+  return issues;
+}
 
 /// 生成器目标运行场景。
 enum GeneratorScenario {
@@ -214,16 +532,29 @@ class ConfigGeneratorRecipe {
     this.dnsStrategy = 'prefer_ipv4',
     this.enableFakeIp = false,
     this.ruleSource = GeneratorRuleSource.builtinOffline,
-    this.bypassLanAndChina = true,
+    this.bypassLan = true,
+    this.bypassChina = true,
     this.blockAds = false,
     this.includeSettingsUserRules = true,
     this.routeAutoDetectInterface = true,
+    this.routeDefaultInterface = '',
+    this.routeDefaultMark,
+    this.findProcess = false,
+    this.ruleSetDownloadDetour = '',
+    this.ruleSetUpdateInterval = '',
     this.enableSniff = true,
     this.enableHijackDns = true,
     this.blockQuic = false,
     this.customDirectDomains = const <String>[],
     this.customProxyDomains = const <String>[],
     this.customRejectDomains = const <String>[],
+    this.customDirectIps = const <String>[],
+    this.customProxyIps = const <String>[],
+    this.customRejectIps = const <String>[],
+    this.customDnsRules = const <DnsRule>[],
+    this.customRouteRules = const <RouteRule>[],
+    this.dnsStageOrder = const <String>[],
+    this.routeStageOrder = const <String>[],
     this.overrides = const {},
     this.extensions = const {},
   });
@@ -303,16 +634,32 @@ class ConfigGeneratorRecipe {
   final String dnsStrategy;
   final bool enableFakeIp;
   final GeneratorRuleSource ruleSource;
-  final bool bypassLanAndChina;
+  final bool bypassLan;
+  final bool bypassChina;
+  bool get bypassLanAndChina => bypassLan || bypassChina;
   final bool blockAds;
   final bool includeSettingsUserRules;
   final bool routeAutoDetectInterface;
+  final String routeDefaultInterface;
+  final int? routeDefaultMark;
+  final bool findProcess;
+  final String ruleSetDownloadDetour;
+  final String ruleSetUpdateInterval;
   final bool enableSniff;
   final bool enableHijackDns;
   final bool blockQuic;
   final List<String> customDirectDomains;
   final List<String> customProxyDomains;
   final List<String> customRejectDomains;
+  final List<String> customDirectIps;
+  final List<String> customProxyIps;
+  final List<String> customRejectIps;
+  final List<DnsRule> customDnsRules;
+  final List<RouteRule> customRouteRules;
+  final List<String> dnsStageOrder;
+  final List<String> routeStageOrder;
+
+  static const Object _unset = Object();
 
   /// 用户显式指定的 JSON Merge Patch。与未识别的方案元数据分开保存。
   final Map<String, dynamic> overrides;
@@ -364,18 +711,35 @@ class ConfigGeneratorRecipe {
     String? dnsStrategy,
     bool? enableFakeIp,
     GeneratorRuleSource? ruleSource,
+    bool? bypassLan,
+    bool? bypassChina,
     bool? bypassLanAndChina,
     bool? blockAds,
     bool? includeSettingsUserRules,
     bool? routeAutoDetectInterface,
+    String? routeDefaultInterface,
+    Object? routeDefaultMark = _unset,
+    bool? findProcess,
+    String? ruleSetDownloadDetour,
+    String? ruleSetUpdateInterval,
     bool? enableSniff,
     bool? enableHijackDns,
     bool? blockQuic,
     List<String>? customDirectDomains,
     List<String>? customProxyDomains,
     List<String>? customRejectDomains,
+    List<String>? customDirectIps,
+    List<String>? customProxyIps,
+    List<String>? customRejectIps,
+    List<DnsRule>? customDnsRules,
+    List<RouteRule>? customRouteRules,
+    List<String>? dnsStageOrder,
+    List<String>? routeStageOrder,
     Map<String, dynamic>? overrides,
   }) {
+    final resolvedBypassLan = bypassLan ?? bypassLanAndChina ?? this.bypassLan;
+    final resolvedBypassChina =
+        bypassChina ?? bypassLanAndChina ?? this.bypassChina;
     return ConfigGeneratorRecipe(
       id: id ?? this.id,
       name: name ?? this.name,
@@ -416,18 +780,36 @@ class ConfigGeneratorRecipe {
       dnsStrategy: dnsStrategy ?? this.dnsStrategy,
       enableFakeIp: enableFakeIp ?? this.enableFakeIp,
       ruleSource: ruleSource ?? this.ruleSource,
-      bypassLanAndChina: bypassLanAndChina ?? this.bypassLanAndChina,
+      bypassLan: resolvedBypassLan,
+      bypassChina: resolvedBypassChina,
       blockAds: blockAds ?? this.blockAds,
       includeSettingsUserRules:
           includeSettingsUserRules ?? this.includeSettingsUserRules,
       routeAutoDetectInterface:
           routeAutoDetectInterface ?? this.routeAutoDetectInterface,
+      routeDefaultInterface:
+          routeDefaultInterface ?? this.routeDefaultInterface,
+      routeDefaultMark: identical(routeDefaultMark, _unset)
+          ? this.routeDefaultMark
+          : routeDefaultMark as int?,
+      findProcess: findProcess ?? this.findProcess,
+      ruleSetDownloadDetour:
+          ruleSetDownloadDetour ?? this.ruleSetDownloadDetour,
+      ruleSetUpdateInterval:
+          ruleSetUpdateInterval ?? this.ruleSetUpdateInterval,
       enableSniff: enableSniff ?? this.enableSniff,
       enableHijackDns: enableHijackDns ?? this.enableHijackDns,
       blockQuic: blockQuic ?? this.blockQuic,
       customDirectDomains: customDirectDomains ?? this.customDirectDomains,
       customProxyDomains: customProxyDomains ?? this.customProxyDomains,
       customRejectDomains: customRejectDomains ?? this.customRejectDomains,
+      customDirectIps: customDirectIps ?? this.customDirectIps,
+      customProxyIps: customProxyIps ?? this.customProxyIps,
+      customRejectIps: customRejectIps ?? this.customRejectIps,
+      customDnsRules: customDnsRules ?? this.customDnsRules,
+      customRouteRules: customRouteRules ?? this.customRouteRules,
+      dnsStageOrder: dnsStageOrder ?? this.dnsStageOrder,
+      routeStageOrder: routeStageOrder ?? this.routeStageOrder,
       overrides: overrides ?? this.overrides,
       extensions: extensions,
     );
@@ -474,16 +856,30 @@ class ConfigGeneratorRecipe {
     'dnsStrategy': dnsStrategy,
     'enableFakeIp': enableFakeIp,
     'ruleSource': ruleSource.id,
+    'bypassLan': bypassLan,
+    'bypassChina': bypassChina,
     'bypassLanAndChina': bypassLanAndChina,
     'blockAds': blockAds,
     'includeSettingsUserRules': includeSettingsUserRules,
     'routeAutoDetectInterface': routeAutoDetectInterface,
+    'routeDefaultInterface': routeDefaultInterface,
+    'routeDefaultMark': routeDefaultMark,
+    'findProcess': findProcess,
+    'ruleSetDownloadDetour': ruleSetDownloadDetour,
+    'ruleSetUpdateInterval': ruleSetUpdateInterval,
     'enableSniff': enableSniff,
     'enableHijackDns': enableHijackDns,
     'blockQuic': blockQuic,
     'customDirectDomains': customDirectDomains,
     'customProxyDomains': customProxyDomains,
     'customRejectDomains': customRejectDomains,
+    'customDirectIps': customDirectIps,
+    'customProxyIps': customProxyIps,
+    'customRejectIps': customRejectIps,
+    'customDnsRules': customDnsRules.map((r) => r.toJson()).toList(),
+    'customRouteRules': customRouteRules.map((r) => r.toJson()).toList(),
+    'dnsStageOrder': dnsStageOrder,
+    'routeStageOrder': routeStageOrder,
   };
 
   factory ConfigGeneratorRecipe.fromJson(Map<String, dynamic> json) {
@@ -530,6 +926,39 @@ class ConfigGeneratorRecipe {
               )
               .toList()
         : const <CustomGeneratorGroup>[];
+
+    final legacyBypass = readBool('bypassLanAndChina', true);
+    final bypassLan = json.containsKey('bypassLan')
+        ? readBool('bypassLan', legacyBypass)
+        : legacyBypass;
+    final bypassChina = json.containsKey('bypassChina')
+        ? readBool('bypassChina', legacyBypass)
+        : legacyBypass;
+
+    final rawMark = json['routeDefaultMark'];
+    final int? routeDefaultMark = switch (rawMark) {
+      int v when v > 0 => v,
+      num v when v.toInt() > 0 => v.toInt(),
+      _ => null,
+    };
+
+    final rawCustomDnsRules = json['customDnsRules'];
+    final customDnsRules = rawCustomDnsRules is List
+        ? rawCustomDnsRules
+              .whereType<Map>()
+              .map((item) => DnsRule.fromJson(Map<String, dynamic>.from(item)))
+              .toList()
+        : const <DnsRule>[];
+
+    final rawCustomRouteRules = json['customRouteRules'];
+    final customRouteRules = rawCustomRouteRules is List
+        ? rawCustomRouteRules
+              .whereType<Map>()
+              .map(
+                (item) => RouteRule.fromJson(Map<String, dynamic>.from(item)),
+              )
+              .toList()
+        : const <RouteRule>[];
 
     return ConfigGeneratorRecipe(
       id: readStr('id').trim().isEmpty ? 'custom' : readStr('id').trim(),
@@ -601,16 +1030,29 @@ class ConfigGeneratorRecipe {
           : 'prefer_ipv4',
       enableFakeIp: readBool('enableFakeIp', false),
       ruleSource: GeneratorRuleSource.fromId(json['ruleSource'] as String?),
-      bypassLanAndChina: readBool('bypassLanAndChina', true),
+      bypassLan: bypassLan,
+      bypassChina: bypassChina,
       blockAds: readBool('blockAds', false),
       includeSettingsUserRules: readBool('includeSettingsUserRules', true),
       routeAutoDetectInterface: readBool('routeAutoDetectInterface', true),
+      routeDefaultInterface: readStr('routeDefaultInterface').trim(),
+      routeDefaultMark: routeDefaultMark,
+      findProcess: readBool('findProcess', false),
+      ruleSetDownloadDetour: readStr('ruleSetDownloadDetour').trim(),
+      ruleSetUpdateInterval: readStr('ruleSetUpdateInterval').trim(),
       enableSniff: readBool('enableSniff', true),
       enableHijackDns: readBool('enableHijackDns', true),
       blockQuic: readBool('blockQuic', false),
       customDirectDomains: readStrList('customDirectDomains', const <String>[]),
       customProxyDomains: readStrList('customProxyDomains', const <String>[]),
       customRejectDomains: readStrList('customRejectDomains', const <String>[]),
+      customDirectIps: readStrList('customDirectIps', const <String>[]),
+      customProxyIps: readStrList('customProxyIps', const <String>[]),
+      customRejectIps: readStrList('customRejectIps', const <String>[]),
+      customDnsRules: customDnsRules,
+      customRouteRules: customRouteRules,
+      dnsStageOrder: readStrList('dnsStageOrder', const <String>[]),
+      routeStageOrder: readStrList('routeStageOrder', const <String>[]),
       overrides: json['overrides'] is Map
           ? Map<String, dynamic>.from(json['overrides'])
           : const {},
@@ -654,7 +1096,8 @@ class ConfigGeneratorCatalog {
     dnsStrategy: 'prefer_ipv4',
     enableFakeIp: false,
     ruleSource: GeneratorRuleSource.builtinOffline,
-    bypassLanAndChina: true,
+    bypassLan: true,
+    bypassChina: true,
     blockAds: false,
     includeSettingsUserRules: true,
   );
@@ -690,7 +1133,8 @@ class ConfigGeneratorCatalog {
     dnsStrategy: 'prefer_ipv4',
     enableFakeIp: true,
     ruleSource: GeneratorRuleSource.srsRuleSets,
-    bypassLanAndChina: true,
+    bypassLan: true,
+    bypassChina: true,
     blockAds: true,
     includeSettingsUserRules: true,
   );
@@ -719,7 +1163,8 @@ class ConfigGeneratorCatalog {
     dnsStrategy: 'prefer_ipv4',
     enableFakeIp: false,
     ruleSource: GeneratorRuleSource.builtinOffline,
-    bypassLanAndChina: true,
+    bypassLan: true,
+    bypassChina: true,
     blockAds: false,
     includeSettingsUserRules: true,
   );

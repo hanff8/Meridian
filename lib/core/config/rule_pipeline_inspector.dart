@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../models/config_generator_recipe.dart';
 import 'app_grouper.dart';
 import 'dns_route_builder.dart';
 
@@ -50,6 +51,8 @@ class RuleStageDetail {
     required this.target,
     required this.tone,
     required this.rawJson,
+    this.stageKey,
+    this.locked = false,
   });
 
   /// 在原始 `rules` 数组中的 1-based 序号。
@@ -59,6 +62,8 @@ class RuleStageDetail {
   final String target;
   final RuleStageTone tone;
   final String rawJson;
+  final String? stageKey;
+  final bool locked;
 }
 
 /// 规则链中的一个可视化阶段（严格保持原数组自上而下的先后顺序，仅折叠严格相邻的同类规则）。
@@ -540,6 +545,7 @@ class RulePipelineInspector {
         matcherKey: matcherKey,
         rawJson: rawJson,
         note: '避免代理服务器域名自身陷入代理或 FakeIP 循环',
+        locked: true,
       );
     }
 
@@ -554,6 +560,7 @@ class RulePipelineInspector {
         target: targetDisplay,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        locked: true,
       );
     }
 
@@ -570,6 +577,7 @@ class RulePipelineInspector {
         target: targetDisplay,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        stageKey: GeneratorDnsStageIds.lanDomain,
       );
     }
 
@@ -587,6 +595,9 @@ class RulePipelineInspector {
         target: targetDisplay,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        stageKey: isAds
+            ? GeneratorDnsStageIds.ads
+            : GeneratorDnsStageIds.customReject,
       );
     }
 
@@ -608,6 +619,7 @@ class RulePipelineInspector {
         target: server,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        locked: true,
       );
     }
 
@@ -624,6 +636,7 @@ class RulePipelineInspector {
         target: targetDisplay,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        stageKey: GeneratorDnsStageIds.chinaDomain,
       );
     }
 
@@ -638,6 +651,7 @@ class RulePipelineInspector {
         target: targetDisplay,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        stageKey: GeneratorDnsStageIds.proxyDomains,
       );
     }
 
@@ -656,6 +670,7 @@ class RulePipelineInspector {
           matcherKey: matcherKey,
           rawJson: rawJson,
           groupKey: 'app-${app.id}',
+          stageKey: GeneratorDnsStageIds.proxyDomains,
         );
       }
       final customTag = customDomainToTag[key];
@@ -670,6 +685,7 @@ class RulePipelineInspector {
           matcherKey: matcherKey,
           rawJson: rawJson,
           groupKey: customTag,
+          stageKey: GeneratorDnsStageIds.proxyDomains,
         );
       }
     }
@@ -723,6 +739,7 @@ class RulePipelineInspector {
         target: action,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        locked: true,
       );
     }
 
@@ -740,6 +757,7 @@ class RulePipelineInspector {
         target: target,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        locked: true,
       );
     }
 
@@ -754,6 +772,7 @@ class RulePipelineInspector {
         target: target,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        locked: true,
       );
     }
 
@@ -770,6 +789,7 @@ class RulePipelineInspector {
         target: target,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        stageKey: GeneratorRouteStageIds.lanDomain,
       );
     }
 
@@ -787,6 +807,7 @@ class RulePipelineInspector {
         target: target,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        stageKey: GeneratorRouteStageIds.blockQuic,
       );
     }
     if (action == 'reject' ||
@@ -804,6 +825,9 @@ class RulePipelineInspector {
         target: target,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        stageKey: isAds
+            ? GeneratorRouteStageIds.ads
+            : GeneratorRouteStageIds.customReject,
       );
     }
 
@@ -820,6 +844,7 @@ class RulePipelineInspector {
         target: target,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        stageKey: GeneratorRouteStageIds.chinaDomain,
       );
     }
 
@@ -834,6 +859,7 @@ class RulePipelineInspector {
         target: target,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        stageKey: GeneratorRouteStageIds.intlRuleSet,
       );
     }
 
@@ -853,6 +879,7 @@ class RulePipelineInspector {
         matcherKey: matcherKey,
         rawJson: rawJson,
         groupKey: outbound,
+        stageKey: GeneratorRouteStageIds.appGroups,
       );
     }
 
@@ -870,6 +897,7 @@ class RulePipelineInspector {
         target: target,
         matcherKey: matcherKey,
         rawJson: rawJson,
+        stageKey: GeneratorRouteStageIds.chinaIp,
       );
     }
 
@@ -891,6 +919,7 @@ class RulePipelineInspector {
         matcherKey: matcherKey,
         rawJson: rawJson,
         groupKey: outbound,
+        stageKey: GeneratorRouteStageIds.appGroups,
       );
     }
 
@@ -1177,6 +1206,8 @@ class RulePipelineInspector {
     target: item.target,
     tone: item.tone,
     rawJson: item.rawJson,
+    stageKey: item.stageKey,
+    locked: item.locked,
   );
 
   static bool _looksLikeChinaSuffixes(List<String> suffixes) {
@@ -1267,6 +1298,8 @@ class _ClassifiedRule {
     required this.rawJson,
     this.groupKey,
     this.note,
+    this.stageKey,
+    this.locked = false,
   });
 
   final int index;
@@ -1279,4 +1312,6 @@ class _ClassifiedRule {
   final String rawJson;
   final String? groupKey;
   final String? note;
+  final String? stageKey;
+  final bool locked;
 }

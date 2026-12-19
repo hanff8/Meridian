@@ -410,6 +410,14 @@ class ConfigGenerator {
           )
         : null;
 
+    final dnsServerTags = dnsBlock == null
+        ? const <String>{}
+        : <String>{
+            for (final s
+                in (dnsBlock['servers'] as List? ?? const []).whereType<Map>())
+              if (s['tag'] is String) s['tag'] as String,
+          };
+
     final routeRules = _buildRouteRules(
       recipe: recipe,
       settings: ruleSettings,
@@ -418,10 +426,16 @@ class ConfigGenerator {
       routing: routing,
       knownRuleSetTags: knownRuleSetTags,
       outboundTags: outboundTags,
+      dnsServerTags: dnsServerTags,
     );
 
     final routeBlock = <String, dynamic>{
       'auto_detect_interface': recipe.routeAutoDetectInterface,
+      if (recipe.routeDefaultInterface.trim().isNotEmpty)
+        'default_interface': recipe.routeDefaultInterface.trim(),
+      if (recipe.routeDefaultMark != null && recipe.routeDefaultMark! > 0)
+        'default_mark': recipe.routeDefaultMark,
+      if (recipe.findProcess) 'find_process': true,
       if (recipe.enableDns) 'default_domain_resolver': 'dns-direct',
       if (ruleSetEntries.isNotEmpty) 'rule_set': ruleSetEntries,
       'rules': routeRules,
@@ -547,10 +561,19 @@ class ConfigGenerator {
     if (recipe.ruleSource == GeneratorRuleSource.srsRuleSets) {
       final wantTags = <String>[
         if (recipe.blockAds) 'category-ads-all',
-        if (recipe.bypassLanAndChina) 'geosite-cn',
-        if (recipe.bypassLanAndChina) 'geoip-cn',
+        if (recipe.bypassChina) 'geosite-cn',
+        if (recipe.bypassChina) 'geoip-cn',
         'geosite-geolocation-!cn',
       ];
+      final configuredDetour = recipe.ruleSetDownloadDetour.trim();
+      final effectiveDetour =
+          configuredDetour.isNotEmpty && outboundTags.contains(configuredDetour)
+          ? configuredDetour
+          : (hasNodes ? primaryProxyTag : '');
+      final configuredInterval = recipe.ruleSetUpdateInterval.trim();
+      final effectiveInterval = configuredInterval.isNotEmpty
+          ? configuredInterval
+          : '1d';
       for (final tag in wantTags) {
         final preset = findRuleSetPreset(tag);
         if (preset == null) continue;
@@ -575,8 +598,8 @@ class ConfigGenerator {
           'type': 'remote',
           'format': 'binary',
           'url': entry.url,
-          if (hasNodes) 'download_detour': primaryProxyTag,
-          'update_interval': '1d',
+          if (effectiveDetour.isNotEmpty) 'download_detour': effectiveDetour,
+          'update_interval': effectiveInterval,
         });
         addedTags.add(tag);
       }
@@ -629,9 +652,8 @@ class ConfigGenerator {
     final serverTags = <String>{for (final s in servers) s['tag'] as String};
 
     final rules = <Map<String, dynamic>>[
-      // 黑名单模式下需显式引导代理节点域名直连解析，避免陷入代理或 FakeIP 循环；
-      // 白名单模式（defaultsToProxy == true）已由 route.default_domain_resolver
-      // 负责代理出站域名解析，不再输出冗长的引导规则。
+      // 系统前置锁定规则（不可被业务排序打乱）：
+      // 黑名单模式下显式引导代理节点域名直连解析，避免陷入代理或 FakeIP 循环。
       if (!recipe.finalPolicy.defaultsToProxy &&
           routing.nodeDomains.isNotEmpty)
         {'domain': routing.nodeDomains, 'server': 'dns-direct'},
@@ -641,71 +663,88 @@ class ConfigGenerator {
         directTag: 'dns-direct',
         remoteTag: 'dns-remote',
       ),
-      if (recipe.bypassLanAndChina)
-        {
-          'domain_suffix': DnsRouteDefaults.lanDomainSuffixes,
-          'server': 'dns-local',
-        },
-      if (routing.customRejectDomains.isNotEmpty)
-        {'domain_suffix': routing.customRejectDomains, 'action': 'reject'},
-      if (routing.ads != null) {...routing.ads!, 'action': 'reject'},
     ];
-    if (recipe.includeSettingsUserRules) {
-      final remapped = userDnsRules(
-        settings,
-        knownRuleSetTags: knownRuleSetTags,
-      );
-      const responseOnlyKeys = <String>{
-        'ip_cidr',
-        'ip_is_private',
-        'ip_accept_any',
-        'response_rcode',
-        'response_answer',
-        'response_ns',
-        'response_extra',
-      };
-      const metaKeys = <String>{
-        'action',
-        'server',
-        'strategy',
-        'disable_cache',
-        'disable_optimistic_cache',
-        'rewrite_ttl',
-        'client_subnet',
-        'method',
-        'no_drop',
-        'rcode',
-        'answer',
-        'invert',
-        'match_response',
-      };
-      for (final rule in remapped) {
-        final copy = Map<String, dynamic>.from(rule);
-        // sing-box v1.14 要求含响应匹配字段（ip_is_private / ip_cidr 等）的
-        // DNS 规则必须显式启用 match_response（尤其开启 FakeIP 时严格校验）。
-        if (copy['match_response'] != true) {
-          for (final key in responseOnlyKeys) {
-            copy.remove(key);
+
+    final proxyFallback = routing.dnsFinal == 'dns-remote';
+    final dnsOrder = normalizeStageOrder(
+      recipe.dnsStageOrder,
+      defaultDnsStageOrder(whitelist: recipe.finalPolicy.defaultsToProxy),
+    );
+    final settingsDnsRules = recipe.includeSettingsUserRules
+        ? _compileDnsRuleMaps(
+            userDnsRules(settings, knownRuleSetTags: knownRuleSetTags),
+            settings: settings,
+            serverTags: serverTags,
+          )
+        : const <Map<String, dynamic>>[];
+    final customDnsRules = recipe.customDnsRules.isNotEmpty
+        ? _compileDnsRuleMaps(
+            buildDnsRules(
+              recipe.customDnsRules,
+              knownRuleSetTags: knownRuleSetTags,
+            ),
+            settings: settings,
+            serverTags: serverTags,
+          )
+        : const <Map<String, dynamic>>[];
+
+    for (final stageId in dnsOrder) {
+      switch (stageId) {
+        case GeneratorDnsStageIds.lanDomain:
+          if (recipe.bypassLan) {
+            rules.add({
+              'domain_suffix': DnsRouteDefaults.lanDomainSuffixes,
+              'server': 'dns-local',
+            });
           }
-          final hasMatcher = copy.keys.any((k) => !metaKeys.contains(k));
-          if (!hasMatcher) continue;
-        }
-        final target = copy['server'];
-        if (target is String && target.isNotEmpty) {
-          if (target == settings.effectiveDnsDirectServerTag) {
-            copy['server'] = 'dns-direct';
-          } else if (target == settings.effectiveDnsRemoteServerTag) {
-            copy['server'] = 'dns-remote';
-          } else if (target == settings.effectiveDnsLocalServerTag) {
-            copy['server'] = 'dns-local';
+        case GeneratorDnsStageIds.customReject:
+          if (routing.customRejectDomains.isNotEmpty) {
+            rules.add({
+              'domain_suffix': routing.customRejectDomains,
+              'action': 'reject',
+            });
           }
-          if (!serverTags.contains(copy['server'])) continue;
-        }
-        rules.add(copy);
+        case GeneratorDnsStageIds.ads:
+          if (routing.ads != null) {
+            rules.add({...routing.ads!, 'action': 'reject'});
+          }
+        case GeneratorDnsStageIds.settingsUserRules:
+          rules.addAll(settingsDnsRules);
+        case GeneratorDnsStageIds.customDnsRules:
+          rules.addAll(customDnsRules);
+        case GeneratorDnsStageIds.customDirect:
+          if (routing.customDirectDomains.isNotEmpty) {
+            rules.add({
+              'domain_suffix': routing.customDirectDomains,
+              'server': 'dns-direct',
+            });
+          }
+        case GeneratorDnsStageIds.customProxy:
+          if (hasNodes &&
+              routing.customProxyDomains.isNotEmpty &&
+              !proxyFallback) {
+            final match = {'domain_suffix': routing.customProxyDomains};
+            if (recipe.enableFakeIp) {
+              rules.add({...match, ...routing.fakeIpRule(recipe)});
+            }
+            rules.add({...match, 'server': 'dns-remote'});
+          }
+        case GeneratorDnsStageIds.chinaDomain:
+          if (routing.chinaDomainRule != null) {
+            rules.add({
+              ...routing.chinaDomainRule!.match,
+              'server': 'dns-direct',
+            });
+          }
+        case GeneratorDnsStageIds.proxyDomains:
+          rules.addAll(routing.proxyDnsRules(recipe));
       }
     }
 
-    rules.addAll(routing.dnsRules(recipe));
+    // 末尾兜底锁定规则：白名单模式下 FakeIP 兜底接管 A/AAAA。
+    if (recipe.enableFakeIp && proxyFallback) {
+      rules.add(routing.fakeIpRule(recipe));
+    }
 
     return {
       'servers': servers,
@@ -713,6 +752,66 @@ class ConfigGenerator {
       'final': routing.dnsFinal,
       'strategy': recipe.dnsStrategy,
     };
+  }
+
+  List<Map<String, dynamic>> _compileDnsRuleMaps(
+    List<Map<String, dynamic>> rawRules, {
+    required AppSettings settings,
+    required Set<String> serverTags,
+  }) {
+    const responseOnlyKeys = <String>{
+      'ip_cidr',
+      'ip_is_private',
+      'ip_accept_any',
+      'response_rcode',
+      'response_answer',
+      'response_ns',
+      'response_extra',
+    };
+    const metaKeys = <String>{
+      'action',
+      'server',
+      'strategy',
+      'disable_cache',
+      'disable_optimistic_cache',
+      'rewrite_ttl',
+      'client_subnet',
+      'method',
+      'no_drop',
+      'rcode',
+      'answer',
+      'invert',
+      'match_response',
+    };
+    final out = <Map<String, dynamic>>[];
+    for (final rule in rawRules) {
+      final copy = Map<String, dynamic>.from(rule);
+      // sing-box v1.14 要求含响应匹配字段（ip_is_private / ip_cidr 等）的
+      // DNS 规则必须显式启用 match_response（尤其开启 FakeIP 时严格校验）。
+      if (copy['match_response'] != true) {
+        for (final key in responseOnlyKeys) {
+          copy.remove(key);
+        }
+        final hasMatcher = copy.keys.any((k) => !metaKeys.contains(k));
+        if (!hasMatcher) continue;
+      }
+      final action = copy['action']?.toString() ?? 'route';
+      final target = copy['server'];
+      if (target is String && target.isNotEmpty) {
+        if (target == settings.effectiveDnsDirectServerTag) {
+          copy['server'] = 'dns-direct';
+        } else if (target == settings.effectiveDnsRemoteServerTag) {
+          copy['server'] = 'dns-remote';
+        } else if (target == settings.effectiveDnsLocalServerTag) {
+          copy['server'] = 'dns-local';
+        }
+        if (!serverTags.contains(copy['server'])) continue;
+      } else if (action == 'route' || action == 'evaluate') {
+        continue;
+      }
+      out.add(copy);
+    }
+    return out;
   }
 
   List<Map<String, dynamic>> _buildRouteRules({
@@ -723,72 +822,199 @@ class ConfigGenerator {
     required _GeneratorRouting routing,
     required Set<String> knownRuleSetTags,
     required Set<String> outboundTags,
+    required Set<String> dnsServerTags,
   }) {
+    // 系统前置锁定规则（不可被业务排序打乱）：
+    // sniff -> hijack-dns -> ip_is_private(bypassLan) -> clash_mode。
     final rawPrelude = routeRulePrelude(
-      settings.copyWith(bypassLanAndChina: recipe.bypassLanAndChina),
+      settings.copyWith(bypassLanAndChina: recipe.bypassLan),
       hasNodes: hasNodes,
       proxyTag: primaryProxyTag,
     );
-    final prelude = <Map<String, dynamic>>[];
-    var quicInserted = false;
-    for (final rule in rawPrelude) {
-      final action = rule['action'];
-      if (action == 'sniff' && !recipe.enableSniff) continue;
-      if (action == 'hijack-dns' && !recipe.enableHijackDns) continue;
-      if (recipe.blockQuic &&
-          !quicInserted &&
-          action != 'sniff' &&
-          action != 'hijack-dns') {
-        prelude.add({'protocol': 'quic', 'action': 'reject'});
-        quicInserted = true;
-      }
-      prelude.add(rule);
-    }
-    if (recipe.blockQuic && !quicInserted) {
-      prelude.add({'protocol': 'quic', 'action': 'reject'});
-    }
-
     final rules = <Map<String, dynamic>>[
-      ...prelude,
-      if (recipe.bypassLanAndChina)
-        {
-          'domain_suffix': DnsRouteDefaults.lanDomainSuffixes,
-          'outbound': 'direct',
-        },
-      if (routing.customRejectDomains.isNotEmpty)
-        {'domain_suffix': routing.customRejectDomains, 'action': 'reject'},
-      if (routing.ads != null) {...routing.ads!, 'action': 'reject'},
+      for (final rule in rawPrelude)
+        if ((rule['action'] != 'sniff' || recipe.enableSniff) &&
+            (rule['action'] != 'hijack-dns' || recipe.enableHijackDns))
+          rule,
     ];
-    if (recipe.includeSettingsUserRules) {
-      final userRules = userRouteRules(
-        settings,
-        proxyTag: primaryProxyTag,
-        knownRuleSetTags: knownRuleSetTags,
-      );
-      for (final rule in userRules) {
-        final target = rule['outbound'];
-        if (target is String &&
-            target.isNotEmpty &&
-            !outboundTags.contains(target)) {
-          continue;
-        }
-        rules.add(rule);
-      }
-    }
 
-    for (final rule in routing.domains) {
-      rules.add({...rule.match, 'outbound': rule.outbound});
-    }
-    if (recipe.bypassLanAndChina) {
-      rules.add({
-        if (knownRuleSetTags.contains('geoip-cn'))
-          'rule_set': 'geoip-cn'
-        else
-          'ip_cidr': _chinaCidrs,
-        'outbound': 'direct',
-      });
+    final routeOrder = normalizeStageOrder(
+      recipe.routeStageOrder,
+      defaultRouteStageOrder(whitelist: recipe.finalPolicy.defaultsToProxy),
+    );
+    final settingsRouteRules = recipe.includeSettingsUserRules
+        ? _compileRouteRuleMaps(
+            userRouteRules(
+              settings,
+              proxyTag: primaryProxyTag,
+              knownRuleSetTags: knownRuleSetTags,
+            ),
+            outboundTags: outboundTags,
+            dnsServerTags: dnsServerTags,
+            dnsEnabled: recipe.enableDns,
+            requireMatcher: false,
+          )
+        : const <Map<String, dynamic>>[];
+    final customRouteRules = recipe.customRouteRules.isNotEmpty
+        ? _compileRouteRuleMaps(
+            buildRouteRules(
+              recipe.customRouteRules,
+              proxyTag: primaryProxyTag,
+              directTag: 'direct',
+              knownRuleSetTags: knownRuleSetTags,
+            ),
+            outboundTags: outboundTags,
+            dnsServerTags: dnsServerTags,
+            dnsEnabled: recipe.enableDns,
+            requireMatcher: true,
+          )
+        : const <Map<String, dynamic>>[];
+
+    for (final stageId in routeOrder) {
+      switch (stageId) {
+        case GeneratorRouteStageIds.blockQuic:
+          if (recipe.blockQuic) {
+            rules.add({'protocol': 'quic', 'action': 'reject'});
+          }
+        case GeneratorRouteStageIds.lanDomain:
+          if (recipe.bypassLan) {
+            rules.add({
+              'domain_suffix': DnsRouteDefaults.lanDomainSuffixes,
+              'outbound': 'direct',
+            });
+          }
+        case GeneratorRouteStageIds.customReject:
+          if (routing.customRejectDomains.isNotEmpty) {
+            rules.add({
+              'domain_suffix': routing.customRejectDomains,
+              'action': 'reject',
+            });
+          }
+          if (routing.customRejectIps.isNotEmpty) {
+            rules.add({'ip_cidr': routing.customRejectIps, 'action': 'reject'});
+          }
+        case GeneratorRouteStageIds.ads:
+          if (routing.ads != null) {
+            rules.add({...routing.ads!, 'action': 'reject'});
+          }
+        case GeneratorRouteStageIds.settingsUserRules:
+          rules.addAll(settingsRouteRules);
+        case GeneratorRouteStageIds.customRouteRules:
+          rules.addAll(customRouteRules);
+        case GeneratorRouteStageIds.customDirect:
+          if (routing.customDirectDomains.isNotEmpty) {
+            rules.add({
+              'domain_suffix': routing.customDirectDomains,
+              'outbound': 'direct',
+            });
+          }
+          if (routing.customDirectIps.isNotEmpty) {
+            rules.add({
+              'ip_cidr': routing.customDirectIps,
+              'outbound': 'direct',
+            });
+          }
+        case GeneratorRouteStageIds.customProxy:
+          if (hasNodes && routing.customProxyDomains.isNotEmpty) {
+            rules.add({
+              'domain_suffix': routing.customProxyDomains,
+              'outbound': primaryProxyTag,
+            });
+          }
+          if (hasNodes && routing.customProxyIps.isNotEmpty) {
+            rules.add({
+              'ip_cidr': routing.customProxyIps,
+              'outbound': primaryProxyTag,
+            });
+          }
+        case GeneratorRouteStageIds.chinaDomain:
+          if (routing.chinaDomainRule != null) {
+            rules.add({
+              ...routing.chinaDomainRule!.match,
+              'outbound': routing.chinaDomainRule!.outbound,
+            });
+          }
+        case GeneratorRouteStageIds.appGroups:
+          for (final rule in routing.appAndCustomGroupRules) {
+            rules.add({...rule.match, 'outbound': rule.outbound});
+          }
+        case GeneratorRouteStageIds.intlRuleSet:
+          if (routing.intlRuleSetRule != null) {
+            rules.add({
+              ...routing.intlRuleSetRule!.match,
+              'outbound': routing.intlRuleSetRule!.outbound,
+            });
+          }
+        case GeneratorRouteStageIds.chinaIp:
+          if (recipe.bypassChina) {
+            rules.add({
+              if (knownRuleSetTags.contains('geoip-cn'))
+                'rule_set': 'geoip-cn'
+              else
+                'ip_cidr': _chinaCidrs,
+              'outbound': 'direct',
+            });
+          }
+      }
     }
     return rules;
+  }
+
+  List<Map<String, dynamic>> _compileRouteRuleMaps(
+    List<Map<String, dynamic>> rawRules, {
+    required Set<String> outboundTags,
+    required Set<String> dnsServerTags,
+    required bool dnsEnabled,
+    required bool requireMatcher,
+  }) {
+    const metaKeys = <String>{
+      'action',
+      'outbound',
+      'method',
+      'no_drop',
+      'override_address',
+      'override_port',
+      'udp_disable_domain_unmapping',
+      'udp_connect',
+      'udp_timeout',
+      'tls_fragment',
+      'tls_record_fragment',
+      'sniffer',
+      'timeout',
+      'server',
+      'strategy',
+      'disable_cache',
+      'rewrite_ttl',
+      'client_subnet',
+      'invert',
+      'rule_set_ip_cidr_match_source',
+    };
+    final out = <Map<String, dynamic>>[];
+    for (final rule in rawRules) {
+      final copy = Map<String, dynamic>.from(rule);
+      final action = copy['action']?.toString() ?? 'route';
+      if (requireMatcher && action != 'sniff' && action != 'hijack-dns') {
+        final hasMatcher = copy.keys.any((k) => !metaKeys.contains(k));
+        if (!hasMatcher) continue;
+      }
+      final target = copy['outbound'];
+      if (target is String &&
+          target.isNotEmpty &&
+          !outboundTags.contains(target)) {
+        continue;
+      }
+      if (action == 'resolve') {
+        if (!dnsEnabled) continue;
+        final server = copy['server'];
+        if (server is String &&
+            server.isNotEmpty &&
+            !dnsServerTags.contains(server)) {
+          continue;
+        }
+      }
+      out.add(copy);
+    }
+    return out;
   }
 }
 

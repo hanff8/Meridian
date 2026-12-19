@@ -6,6 +6,7 @@ import 'package:meridian/core/config/config_compatibility.dart';
 import 'package:meridian/core/config/config_document.dart';
 import 'package:meridian/core/config/config_generator.dart';
 import 'package:meridian/core/config/dns_route_builder.dart';
+import 'package:meridian/core/config/rule_pipeline_inspector.dart';
 import 'package:meridian/core/engine/ffi_engine.dart';
 import 'package:meridian/core/models/app_settings.dart';
 import 'package:meridian/core/models/config_generator_recipe.dart';
@@ -310,6 +311,387 @@ void main() {
         (item) => item['tag'] == 'final',
       )['default'],
       'connect',
+    );
+  });
+
+  test('bypassLan / bypassChina 独立开关与旧 bypassLanAndChina 向后兼容', () {
+    final legacyFalse = ConfigGeneratorRecipe.fromJson({
+      'id': 'legacy-false',
+      'name': 'legacy',
+      'bypassLanAndChina': false,
+    });
+    expect(legacyFalse.bypassLan, isFalse);
+    expect(legacyFalse.bypassChina, isFalse);
+    expect(legacyFalse.bypassLanAndChina, isFalse);
+
+    final lanOnly = ConfigGeneratorCatalog.tunGrouped.copyWith(
+      bypassLan: true,
+      bypassChina: false,
+    );
+    expect(lanOnly.bypassLanAndChina, isTrue);
+    final json = lanOnly.toJson();
+    expect(json['bypassLan'], isTrue);
+    expect(json['bypassChina'], isFalse);
+    expect(json['bypassLanAndChina'], isTrue);
+
+    final reloaded = ConfigGeneratorRecipe.fromJson(json);
+    expect(reloaded.bypassLan, isTrue);
+    expect(reloaded.bypassChina, isFalse);
+
+    final cleared = lanOnly.copyWith(bypassLanAndChina: false);
+    expect(cleared.bypassLan, isFalse);
+    expect(cleared.bypassChina, isFalse);
+
+    final lanCfg = _generate(lanOnly);
+    expect(_first(lanCfg['route'], _unknown, private: true), 'direct');
+    expect(_first(lanCfg['route'], 'router.lan'), 'direct');
+    expect(_first(lanCfg['route'], 'mail.qq.com'), 'final');
+    expect(_first(lanCfg['dns'], 'mail.qq.com', dns: true), 'dns-remote');
+
+    final chinaOnly = ConfigGeneratorCatalog.tunGrouped.copyWith(
+      bypassLan: false,
+      bypassChina: true,
+    );
+    final chinaCfg = _generate(chinaOnly);
+    expect(_first(chinaCfg['route'], _unknown, private: true), 'final');
+    expect(_first(chinaCfg['route'], 'router.lan'), 'final');
+    expect(_first(chinaCfg['route'], 'mail.qq.com'), 'direct');
+  });
+
+  test('新增路由字段、rule_set 下载选项与自定义 IP 规则编译', () {
+    final recipe = ConfigGeneratorCatalog.tunGrouped.copyWith(
+      ruleSource: GeneratorRuleSource.srsRuleSets,
+      routeDefaultInterface: 'eth0',
+      routeDefaultMark: 255,
+      findProcess: true,
+      ruleSetDownloadDetour: 'direct',
+      ruleSetUpdateInterval: '12h',
+      customDirectIps: const ['1.2.3.4/32'],
+      customProxyIps: const ['5.6.7.8/32'],
+      customRejectIps: const ['9.9.9.9/32'],
+    );
+    final cfg = _generate(recipe);
+    final route = cfg['route'] as Map<String, dynamic>;
+    expect(route['default_interface'], 'eth0');
+    expect(route['default_mark'], 255);
+    expect(route['find_process'], isTrue);
+
+    final ruleSets = (route['rule_set'] as List).cast<Map>();
+    expect(ruleSets, isNotEmpty);
+    for (final rs in ruleSets) {
+      expect(rs['download_detour'], 'direct');
+      expect(rs['update_interval'], '12h');
+    }
+
+    final rules = (route['rules'] as List).cast<Map>();
+    expect(
+      rules.any(
+        (r) =>
+            (r['ip_cidr'] as List?)?.contains('1.2.3.4/32') == true &&
+            r['outbound'] == 'direct',
+      ),
+      isTrue,
+    );
+    expect(
+      rules.any(
+        (r) =>
+            (r['ip_cidr'] as List?)?.contains('5.6.7.8/32') == true &&
+            r['outbound'] == 'connect',
+      ),
+      isTrue,
+    );
+    expect(
+      rules.any(
+        (r) =>
+            (r['ip_cidr'] as List?)?.contains('9.9.9.9/32') == true &&
+            r['action'] == 'reject',
+      ),
+      isTrue,
+    );
+
+    // 悬空 download_detour 安全回退到主代理出口；mark <= 0 不输出。
+    final fallbackCfg = _generate(
+      recipe.copyWith(
+        routeDefaultMark: 0,
+        ruleSetDownloadDetour: 'missing-outbound',
+      ),
+    );
+    final fbRoute = fallbackCfg['route'] as Map<String, dynamic>;
+    expect(fbRoute.containsKey('default_mark'), isFalse);
+    for (final rs in (fbRoute['rule_set'] as List).cast<Map>()) {
+      expect(rs['download_detour'], 'connect');
+    }
+
+    // copyWith 显式传 null 可清空 routeDefaultMark。
+    expect(recipe.copyWith(routeDefaultMark: null).routeDefaultMark, isNull);
+    final reloaded = ConfigGeneratorRecipe.fromJson(recipe.toJson());
+    expect(reloaded.routeDefaultInterface, 'eth0');
+    expect(reloaded.routeDefaultMark, 255);
+    expect(reloaded.findProcess, isTrue);
+    expect(reloaded.ruleSetDownloadDetour, 'direct');
+    expect(reloaded.ruleSetUpdateInterval, '12h');
+    expect(reloaded.customDirectIps, ['1.2.3.4/32']);
+    expect(reloaded.customProxyIps, ['5.6.7.8/32']);
+    expect(reloaded.customRejectIps, ['9.9.9.9/32']);
+  });
+
+  test('自定义 DnsRule / RouteRule 编译过滤无效项、悬空引用与 FakeIP 响应字段', () {
+    final recipe = ConfigGeneratorCatalog.tunGrouped.copyWith(
+      enableFakeIp: true,
+      customDnsRules: const [
+        DnsRule(
+          id: 'ok-dns',
+          domainSuffixes: ['corp.internal.test'],
+          server: 'dns-direct',
+        ),
+        DnsRule(
+          id: 'disabled-dns',
+          domainSuffixes: ['disabled.test'],
+          server: 'dns-direct',
+          enabled: false,
+        ),
+        DnsRule(
+          id: 'dangling-dns',
+          domainSuffixes: ['dangling.test'],
+          server: 'nonexistent-dns',
+        ),
+        DnsRule(
+          id: 'response-only-dns',
+          ipIsPrivate: true,
+          server: 'dns-direct',
+        ),
+        DnsRule(
+          id: 'empty-dns',
+          server: 'dns-direct',
+        ),
+      ],
+      customRouteRules: const [
+        RouteRule(
+          id: 'ok-route',
+          domainSuffixes: ['corp.internal.test'],
+          outbound: 'proxy',
+        ),
+        RouteRule(
+          id: 'disabled-route',
+          domainSuffixes: ['disabled.test'],
+          outbound: 'direct',
+          enabled: false,
+        ),
+        RouteRule(
+          id: 'dangling-route',
+          domainSuffixes: ['dangling.test'],
+          outbound: 'nonexistent-out',
+        ),
+        RouteRule(
+          id: 'empty-route',
+          outbound: 'direct',
+        ),
+        RouteRule(
+          id: 'resolve-route',
+          domainSuffixes: ['resolve.test'],
+          action: RouteRuleAction.resolve,
+          resolveServer: 'dns-direct',
+        ),
+      ],
+    );
+
+    final cfg = _generate(recipe);
+    final dnsRules = (cfg['dns']['rules'] as List).cast<Map>();
+    expect(
+      dnsRules.any(
+        (r) =>
+            (r['domain_suffix'] as List?)?.contains('corp.internal.test') ==
+                true &&
+            r['server'] == 'dns-direct',
+      ),
+      isTrue,
+    );
+    expect(jsonEncode(dnsRules), isNot(contains('disabled.test')));
+    expect(jsonEncode(dnsRules), isNot(contains('dangling.test')));
+    expect(
+      dnsRules.any((r) => r['ip_is_private'] == true),
+      isFalse,
+      reason: 'FakeIP 下无 match_response 的响应字段必须移除',
+    );
+
+    final routeRules = (cfg['route']['rules'] as List).cast<Map>();
+    expect(
+      routeRules.any(
+        (r) =>
+            (r['domain_suffix'] as List?)?.contains('corp.internal.test') ==
+                true &&
+            r['outbound'] == 'connect',
+      ),
+      isTrue,
+    );
+    expect(jsonEncode(routeRules), isNot(contains('disabled.test')));
+    expect(jsonEncode(routeRules), isNot(contains('dangling.test')));
+    expect(
+      routeRules.any(
+        (r) =>
+            (r['domain_suffix'] as List?)?.contains('resolve.test') == true &&
+            r['action'] == 'resolve',
+      ),
+      isTrue,
+    );
+
+    // 禁用 DNS 时 resolve 规则应被跳过。
+    final noDnsCfg = _generate(recipe.copyWith(enableDns: false));
+    expect(
+      jsonEncode(noDnsCfg['route']['rules']),
+      isNot(contains('resolve.test')),
+    );
+
+    // JSON 往返保留 customDnsRules / customRouteRules。
+    final reloaded = ConfigGeneratorRecipe.fromJson(recipe.toJson());
+    expect(reloaded.customDnsRules.length, 5);
+    expect(reloaded.customRouteRules.length, 5);
+    expect(reloaded.customDnsRules.first.id, 'ok-dns');
+    expect(reloaded.customRouteRules.first.id, 'ok-route');
+  });
+
+  test('规则阶段自定义排序、系统前置锁定与 validateRuleStageOrder 风险校验', () {
+    // 默认白名单与黑名单顺序零警告。
+    expect(
+      validateRuleStageOrder(
+        whitelist: true,
+        dnsOrder: defaultDnsStageOrder(whitelist: true),
+        routeOrder: defaultRouteStageOrder(whitelist: true),
+      ),
+      isEmpty,
+    );
+    expect(
+      validateRuleStageOrder(
+        whitelist: false,
+        dnsOrder: defaultDnsStageOrder(whitelist: false),
+        routeOrder: defaultRouteStageOrder(whitelist: false),
+      ),
+      isEmpty,
+    );
+
+    // normalizeStageOrder 去重、忽略未知 ID 并补齐缺失阶段。
+    final normalized = normalizeStageOrder(
+      ['china_ip', 'unknown_stage', 'china_ip', 'ads'],
+      defaultRouteStageOrder(whitelist: true),
+    );
+    expect(normalized.take(2), ['china_ip', 'ads']);
+    expect(normalized, isNot(contains('unknown_stage')));
+    expect(normalized.length, defaultRouteStageOrder(whitelist: true).length);
+
+    // 风险检测：chinaIp 前置 + 黑名单 chinaDomain 前置 + ads 后置。
+    final issues = validateRuleStageOrder(
+      whitelist: false,
+      dnsOrder: const [
+        GeneratorDnsStageIds.chinaDomain,
+        GeneratorDnsStageIds.proxyDomains,
+        GeneratorDnsStageIds.ads,
+      ],
+      routeOrder: const [
+        GeneratorRouteStageIds.chinaIp,
+        GeneratorRouteStageIds.chinaDomain,
+        GeneratorRouteStageIds.appGroups,
+        GeneratorRouteStageIds.intlRuleSet,
+        GeneratorRouteStageIds.ads,
+      ],
+    );
+    expect(issues.any((i) => i.isRoute && i.isError && i.title.contains('IP')), isTrue);
+    expect(issues.any((i) => i.isRoute && i.isError && i.title.contains('国内域名')), isTrue);
+    expect(issues.any((i) => i.isRoute && i.title.contains('广告')), isTrue);
+    expect(issues.any((i) => !i.isRoute && i.isError), isTrue);
+    expect(issues.any((i) => !i.isRoute && i.title.contains('广告')), isTrue);
+
+    // 自定义排序真实改变规则输出顺序，但系统前置与 FakeIP 兜底始终锁定。
+    final reordered = ConfigGeneratorCatalog.tunGrouped.copyWith(
+      finalPolicy: GeneratorFinalPolicy.direct,
+      enableFakeIp: false,
+      blockAds: true,
+      blockQuic: true,
+      customGroups: const [_custom],
+      customRejectDomains: const ['deny.example.test'],
+      routeStageOrder: const [
+        GeneratorRouteStageIds.chinaDomain,
+        GeneratorRouteStageIds.appGroups,
+        GeneratorRouteStageIds.blockQuic,
+      ],
+      dnsStageOrder: const [
+        GeneratorDnsStageIds.chinaDomain,
+        GeneratorDnsStageIds.proxyDomains,
+        GeneratorDnsStageIds.ads,
+      ],
+    );
+    final cfg = _generate(reordered);
+    final routeRules = (cfg['route']['rules'] as List).cast<Map>();
+    expect(routeRules[0], {'action': 'sniff'});
+    expect(routeRules[1], {'protocol': 'dns', 'action': 'hijack-dns'});
+    expect(routeRules[2], {'ip_is_private': true, 'outbound': 'direct'});
+    expect(routeRules[3]['clash_mode'], 'direct');
+    expect(routeRules[4]['clash_mode'], 'global');
+    expect(
+      _first(cfg['route'], _overlap),
+      'direct',
+      reason: 'chinaDomain 被显式拖到 appGroups 之前后应优先直连',
+    );
+    expect(
+      _first(cfg['dns'], _overlap, dns: true),
+      'dns-direct',
+      reason: 'DNS chinaDomain 被显式拖到 proxyDomains 之前后应优先直连解析',
+    );
+
+    // RulePipelineInspector 准确标记 locked 与 stageKey。
+    final report = RulePipelineInspector.inspect(jsonEncode(cfg));
+    final routeDetails = [
+      for (final s in report.route.stages) ...s.details,
+    ];
+    final dnsDetails = [
+      for (final s in report.dns.stages) ...s.details,
+    ];
+    expect(
+      routeDetails
+          .where((d) => d.rawJson.contains('"sniff"') || d.rawJson.contains('"hijack-dns"') || d.rawJson.contains('"ip_is_private"') || d.rawJson.contains('"clash_mode"'))
+          .every((d) => d.locked),
+      isTrue,
+    );
+    expect(
+      routeDetails.any((d) => d.stageKey == GeneratorRouteStageIds.blockQuic),
+      isTrue,
+    );
+    expect(
+      routeDetails.any((d) => d.stageKey == GeneratorRouteStageIds.lanDomain),
+      isTrue,
+    );
+    expect(
+      routeDetails.any((d) => d.stageKey == GeneratorRouteStageIds.ads),
+      isTrue,
+    );
+    expect(
+      routeDetails.any((d) => d.stageKey == GeneratorRouteStageIds.customReject),
+      isTrue,
+    );
+    expect(
+      routeDetails.any((d) => d.stageKey == GeneratorRouteStageIds.chinaDomain),
+      isTrue,
+    );
+    expect(
+      routeDetails.any((d) => d.stageKey == GeneratorRouteStageIds.appGroups),
+      isTrue,
+    );
+    expect(
+      routeDetails.any((d) => d.stageKey == GeneratorRouteStageIds.chinaIp),
+      isTrue,
+    );
+    expect(
+      dnsDetails
+          .where((d) => d.rawJson.contains('"clash_mode"') || d.rawJson.contains('edge.google.com'))
+          .every((d) => d.locked),
+      isTrue,
+    );
+    expect(
+      dnsDetails.any((d) => d.stageKey == GeneratorDnsStageIds.chinaDomain),
+      isTrue,
+    );
+    expect(
+      dnsDetails.any((d) => d.stageKey == GeneratorDnsStageIds.proxyDomains),
+      isTrue,
     );
   });
 
