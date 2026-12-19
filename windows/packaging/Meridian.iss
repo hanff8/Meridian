@@ -1,5 +1,5 @@
 #define MyAppName "Meridian"
-#define MyAppVersion "1.1.1"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "Meridian"
 #define MyAppExeName "Meridian.exe"
 #ifndef SourceDir
