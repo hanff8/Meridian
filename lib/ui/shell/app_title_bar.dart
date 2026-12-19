@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../state/app_controller.dart';
@@ -26,6 +27,70 @@ class AppTitleBar extends StatelessWidget {
     );
   }
 
+  /// Liquid Glass 模式：两枚真实圆形 [GlassIconButton] 共享外层单一玻璃层
+  /// （[MeridianGlassControlGroup]，无外层 GlassContainer，零嵌套折射）。
+  Widget _buildGlassButtons(BuildContext context, AppController ctrl) {
+    final mc = context.mc;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Tooltip(
+          message: '外观与主题',
+          child: GlassIconButton(
+            size: 32,
+            iconSize: 17,
+            shape: GlassIconButtonShape.circle,
+            useOwnLayer: false,
+            onPressed: () => _openThemeGallery(context, ctrl),
+            icon: Icon(Icons.palette_outlined, color: mc.accent),
+          ),
+        ),
+        const SizedBox(width: 6),
+        ValueListenableBuilder<bool>(
+          valueListenable: ctrl.darkModeListenable,
+          builder: (context, darkMode, _) {
+            return Tooltip(
+              message: darkMode ? '切换浅色主题' : '切换暗色主题',
+              child: GlassIconButton(
+                size: 32,
+                iconSize: 17,
+                shape: GlassIconButtonShape.circle,
+                useOwnLayer: false,
+                onPressed: ctrl.toggleDarkMode,
+                icon: AnimatedSwitcher(
+                  duration: MeridianMotion.duration(
+                    context,
+                    MeridianMotion.short2,
+                  ),
+                  switchInCurve: MeridianMotion.emphasizedDecelerate,
+                  switchOutCurve: MeridianMotion.emphasizedAccelerate,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: RotationTransition(
+                      turns: Tween<double>(
+                        begin: 0.85,
+                        end: 1.0,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: Icon(
+                    darkMode
+                        ? Icons.light_mode_outlined
+                        : Icons.dark_mode_outlined,
+                    key: ValueKey<bool>(darkMode),
+                    color: mc.inkPrimary,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
@@ -37,6 +102,10 @@ class AppTitleBar extends StatelessWidget {
     final shellBg = isGlass
         ? Colors.transparent
         : (isDark ? colorScheme.surfaceContainerLowest : mc.canvas);
+
+    final Widget? glassButtons = ctrl == null || !isGlass
+        ? null
+        : _buildGlassButtons(context, ctrl);
 
     final actionButtons = Row(
       mainAxisSize: MainAxisSize.min,
@@ -141,15 +210,15 @@ class AppTitleBar extends StatelessWidget {
                 top: 0,
                 bottom: 0,
                 child: Center(
-                  child: isGlass
-                      ? MeridianGlassChromePanel(
+                  child: glassButtons != null
+                      ? MeridianGlassControlGroup(
                           radius: 999,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
                             vertical: 2,
                           ),
                           showShadow: false,
-                          child: actionButtons,
+                          child: glassButtons,
                         )
                       : DecoratedBox(
                           decoration: ShapeDecoration(

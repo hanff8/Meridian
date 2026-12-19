@@ -289,10 +289,7 @@ class _MeridianShellState extends State<MeridianShell> {
                       shellColumn,
                     ],
                   )
-                : ColoredBox(
-                    color: windowFrameBg,
-                    child: shellColumn,
-                  ),
+                : ColoredBox(color: windowFrameBg, child: shellColumn),
           );
         }
 
@@ -302,6 +299,8 @@ class _MeridianShellState extends State<MeridianShell> {
 
         final mobileScaffold = Scaffold(
           backgroundColor: isGlass ? Colors.transparent : mc.canvas,
+          // Liquid Glass：悬浮玻璃底栏下方让内容延伸，折射真实页面内容。
+          extendBody: isGlass,
           appBar: AppBar(
             backgroundColor: isGlass ? Colors.transparent : mc.canvas,
             surfaceTintColor: Colors.transparent,
@@ -390,55 +389,55 @@ class _MeridianShellState extends State<MeridianShell> {
             visitedTabs: _visitedTabs,
             pageBuilder: (tab) => _pageFor(tab),
           ),
-          bottomNavigationBar: DecoratedBox(
-            decoration: BoxDecoration(
-              color: isGlass
-                  ? colorScheme.surface.withValues(alpha: isDark ? 0.54 : 0.72)
-                  : colorScheme.surfaceContainer,
-              border: Border(
-                top: BorderSide(
-                  color: isGlass
-                      ? Colors.white.withValues(alpha: isDark ? 0.12 : 0.5)
-                      : colorScheme.outlineVariant.withValues(alpha: 0.6),
-                  width: 1,
+          bottomNavigationBar: isGlass
+              ? _MobileGlassNavBar(
+                  selectedIndex: selectedIndex,
+                  onSelected: (idx) => _openTab(_mobilePrimaryTabs[idx]),
+                )
+              : DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainer,
+                    border: Border(
+                      top: BorderSide(
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.6,
+                        ),
+                        width: 1,
+                      ),
+                    ),
+                  ),
+                  child: NavigationBar(
+                    selectedIndex: selectedIndex,
+                    backgroundColor: Colors.transparent,
+                    surfaceTintColor: Colors.transparent,
+                    indicatorColor: colorScheme.secondaryContainer,
+                    height: 68,
+                    onDestinationSelected: (idx) =>
+                        _openTab(_mobilePrimaryTabs[idx]),
+                    destinations: const [
+                      NavigationDestination(
+                        icon: Icon(Icons.grid_view_outlined),
+                        selectedIcon: Icon(Icons.grid_view_rounded),
+                        label: '控制台',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.hub_outlined),
+                        selectedIcon: Icon(Icons.hub_rounded),
+                        label: '策略组',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.layers_outlined),
+                        selectedIcon: Icon(Icons.layers_rounded),
+                        label: '配置',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.widgets_outlined),
+                        selectedIcon: Icon(Icons.widgets_rounded),
+                        label: '工具',
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
-            child: NavigationBar(
-              selectedIndex: selectedIndex,
-              backgroundColor: Colors.transparent,
-              surfaceTintColor: Colors.transparent,
-              indicatorColor: isGlass
-                  ? colorScheme.secondaryContainer.withValues(
-                      alpha: isDark ? 0.72 : 0.84,
-                    )
-                  : colorScheme.secondaryContainer,
-              height: 68,
-              onDestinationSelected: (idx) => _openTab(_mobilePrimaryTabs[idx]),
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.grid_view_outlined),
-                  selectedIcon: Icon(Icons.grid_view_rounded),
-                  label: '控制台',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.hub_outlined),
-                  selectedIcon: Icon(Icons.hub_rounded),
-                  label: '策略组',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.layers_outlined),
-                  selectedIcon: Icon(Icons.layers_rounded),
-                  label: '配置',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.widgets_outlined),
-                  selectedIcon: Icon(Icons.widgets_rounded),
-                  label: '工具',
-                ),
-              ],
-            ),
-          ),
         );
 
         if (isGlass) {
@@ -450,6 +449,131 @@ class _MeridianShellState extends State<MeridianShell> {
         }
         return mobileScaffold;
       },
+    );
+  }
+}
+
+class _MobileNavSpec {
+  const _MobileNavSpec(this.icon, this.selectedIcon, this.label);
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+}
+
+const List<_MobileNavSpec> _mobileNavSpecs = <_MobileNavSpec>[
+  _MobileNavSpec(Icons.grid_view_outlined, Icons.grid_view_rounded, '控制台'),
+  _MobileNavSpec(Icons.hub_outlined, Icons.hub_rounded, '策略组'),
+  _MobileNavSpec(Icons.layers_outlined, Icons.layers_rounded, '配置'),
+  _MobileNavSpec(Icons.widgets_outlined, Icons.widgets_rounded, '工具'),
+];
+
+/// Liquid Glass 移动端悬浮圆角玻璃底栏：单个 [MeridianGlassChromePanel]
+/// 内承载 4 个主页签，选中项使用半透明发光胶囊指示器（有限时长动画，无无限动画）。
+class _MobileGlassNavBar extends StatelessWidget {
+  const _MobileGlassNavBar({
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: MeridianGlassChromePanel(
+          radius: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Row(
+            children: [
+              for (var i = 0; i < _mobileNavSpecs.length; i++)
+                Expanded(
+                  child: _MobileGlassNavItem(
+                    spec: _mobileNavSpecs[i],
+                    selected: i == selectedIndex,
+                    onTap: () => onSelected(i),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileGlassNavItem extends StatelessWidget {
+  const _MobileGlassNavItem({
+    required this.spec,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _MobileNavSpec spec;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fg = selected ? mc.accent : mc.inkSecondary;
+    final pillColor = selected
+        ? Color.alphaBlend(
+            mc.accent.withValues(alpha: isDark ? 0.22 : 0.16),
+            Colors.white.withValues(alpha: isDark ? 0.06 : 0.30),
+          )
+        : Colors.transparent;
+    final pillBorder = selected
+        ? Colors.white.withValues(alpha: isDark ? 0.20 : 0.62)
+        : Colors.transparent;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: spec.label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: MeridianMotion.duration(context, MeridianMotion.short2),
+          curve: MeridianMotion.standard,
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+          decoration: BoxDecoration(
+            color: pillColor,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: pillBorder, width: 1),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                selected ? spec.selectedIcon : spec.icon,
+                size: 22,
+                color: fg,
+              ),
+              const SizedBox(height: 3),
+              Text(
+                spec.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.1,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: fg,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
