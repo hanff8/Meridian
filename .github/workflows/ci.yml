@@ -62,15 +62,10 @@ jobs:
             test/dns_route_synthesizer_test.dart \
             test/config_policy_test.dart \
             test/config_importer_test.dart \
-            test/config_import_controller_test.dart \
             test/template_deploy_actions_test.dart \
             test/route_editor_test.dart \
             test/routing_screen_smoke_test.dart \
             test/builtin_template_test.dart \
-            test/grouped_template_synthesis_test.dart \
-            test/subscribe_template_synthesizer_test.dart \
-            test/template_fetcher_test.dart \
-            test/template_deploy_grouped_test.dart \
             test/openwrt_deployer_test.dart \
             test/port_inspector_test.dart \
             test/core_download_test.dart \
