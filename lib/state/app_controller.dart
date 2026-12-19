@@ -3153,9 +3153,12 @@ class AppController extends ChangeNotifier {
     final result = await _fetcher.fetchFromUrl(url);
     final nodes = result.payload.nodes;
     final id = 'sub-${DateTime.now().millisecondsSinceEpoch}';
+    final suggested = result.suggestedName?.trim();
     final resolvedName = (customName != null && customName.trim().isNotEmpty)
         ? customName.trim()
-        : (result.suggestedName ?? Uri.parse(url.trim()).host);
+        : (suggested != null && suggested.isNotEmpty
+              ? suggested
+              : Uri.parse(url.trim()).host);
 
     final sub = Subscription(
       id: id,
@@ -3233,7 +3236,13 @@ class AppController extends ChangeNotifier {
     if (target.subscriptionUrl.trim().isEmpty) return;
 
     final result = await _fetcher.fetchFromUrl(target.subscriptionUrl);
+    final nextName = _resolveRefreshedSubscriptionName(
+      currentName: target.name,
+      subscriptionUrl: target.subscriptionUrl,
+      suggestedName: result.suggestedName,
+    );
     final updated = target.copyWith(
+      name: nextName,
       updatedAt: DateTime.now(),
       nodes: result.payload.nodes,
       quota: result.quota ?? target.quota,
@@ -3247,6 +3256,39 @@ class AppController extends ChangeNotifier {
     _pushAppLog('info', _infoBanner!);
     notifyListeners();
     await _reloadIfSubscriptionAffectsActiveConfig(id);
+  }
+
+  static String _resolveRefreshedSubscriptionName({
+    required String currentName,
+    required String subscriptionUrl,
+    required String? suggestedName,
+  }) {
+    final suggested = suggestedName?.trim();
+    if (suggested == null || suggested.isEmpty) return currentName;
+
+    final host = Uri.tryParse(subscriptionUrl.trim())?.host.trim() ?? '';
+    if (host.isNotEmpty && suggested.toLowerCase() == host.toLowerCase()) {
+      return currentName;
+    }
+
+    if (_isFallbackSubscriptionName(currentName, host)) {
+      return suggested;
+    }
+    return currentName;
+  }
+
+  static bool _isFallbackSubscriptionName(String name, String host) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed == '远程订阅') return true;
+    final lower = trimmed.toLowerCase();
+    if (lower == 'localhost' || lower == '127.0.0.1' || lower == '::1') {
+      return true;
+    }
+    if (host.isNotEmpty && lower == host.toLowerCase()) return true;
+    final ipCandidate = trimmed.startsWith('[') && trimmed.endsWith(']')
+        ? trimmed.substring(1, trimmed.length - 1)
+        : trimmed;
+    return InternetAddress.tryParse(ipCandidate) != null;
   }
 
   Future<void> updateSubscriptionAutoUpdate(
