@@ -733,7 +733,7 @@ class _DesktopSidebar extends StatelessWidget {
                   icon: Icons.account_tree_outlined,
                   selectedIcon: Icons.account_tree_rounded,
                   label: '策略组',
-                  badge: '${controller.activeNodes.length}',
+                  badge: '${controller.displayGroups.length}',
                 ),
                 _NavItemSpec(
                   tab: MeridianTab.connections,

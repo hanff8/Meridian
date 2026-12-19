@@ -109,14 +109,18 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
               title: '启用自定义 DNS',
               subtitle: '关闭后仅使用系统默认解析，不应用下方任何 DNS 规则',
               value: s.dnsEnabled,
-              onChanged: (v) => _persist(s.copyWith(dnsEnabled: v)),
+              onChanged: locked
+                  ? null
+                  : (v) => _persist(s.copyWith(dnsEnabled: v)),
             ),
             const SizedBox(height: 10),
             _ToggleRow(
               title: '独立 DNS 缓存',
               subtitle: '为不同解析路径维护独立缓存，避免本地与远程结果相互污染',
               value: s.dnsIndependentCache,
-              onChanged: (v) => _persist(s.copyWith(dnsIndependentCache: v)),
+              onChanged: locked
+                  ? null
+                  : (v) => _persist(s.copyWith(dnsIndependentCache: v)),
             ),
           ],
         ),
@@ -785,11 +789,12 @@ class _ToggleRow extends StatelessWidget {
   final String title;
   final String subtitle;
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final enabled = onChanged != null;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -802,7 +807,7 @@ class _ToggleRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: mc.inkPrimary,
+                  color: enabled ? mc.inkPrimary : mc.inkSecondary,
                 ),
               ),
               const SizedBox(height: 3),
@@ -811,7 +816,7 @@ class _ToggleRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 11.5,
                   height: 1.5,
-                  color: mc.inkSecondary,
+                  color: enabled ? mc.inkSecondary : mc.inkMuted,
                 ),
               ),
             ],

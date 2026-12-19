@@ -2307,7 +2307,7 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  void _pushAppLog(String level, String message, {String source = 'merdian'}) {
+  void _pushAppLog(String level, String message, {String source = 'meridian'}) {
     _localLogSeq++;
     _appendLog(
       CoreLogEntry(
@@ -4031,7 +4031,7 @@ class AppController extends ChangeNotifier {
   void debugAppendLog(
     String message, {
     String level = 'info',
-    String source = 'merdian',
+    String source = 'meridian',
   }) => _pushAppLog(level, message, source: source);
 
   @override

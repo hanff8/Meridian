@@ -1338,35 +1338,76 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
 
   Widget _buildEmptyState(MeridianColors mc) {
     final unavailable = _status == SubStoreStatus.unavailable;
+    final tone = unavailable ? mc.danger : mc.accent;
+    final icon = unavailable
+        ? Icons.report_gmailerrorred_rounded
+        : Icons.dns_outlined;
+    final title = unavailable ? 'Sub-Store 运行时不可用' : 'Sub-Store 尚未运行';
+    final subtitle = unavailable
+        ? '未找到 Node 运行时或脚本。请打开「设置」指定 Node 可执行文件路径，或检查随包 substore 目录。'
+        : '启动本地 Sub-Store 服务后，将在此全屏加载官方订阅管理面板。';
     return MeridianCard(
       radius: 12,
       padding: EdgeInsets.zero,
-      child: MeridianEmptyState(
-        icon: unavailable
-            ? Icons.report_gmailerrorred_rounded
-            : Icons.dns_outlined,
-        tone: unavailable ? mc.danger : mc.accent,
-        title: unavailable ? 'Sub-Store 运行时不可用' : 'Sub-Store 尚未运行',
-        subtitle: unavailable
-            ? '未找到 Node 运行时或脚本。请打开「设置」指定 Node 可执行文件路径，或检查随包 substore 目录。'
-            : '启动本地 Sub-Store 服务后，将在此全屏加载官方订阅管理面板。',
-        action: Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          alignment: WrapAlignment.center,
-          children: [
-            _ToolButton(
-              label: '启动服务',
-              icon: Icons.play_arrow_rounded,
-              filled: true,
-              onPressed: _busy ? null : _start,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: tone.withValues(alpha: 0.12),
+                  ),
+                  child: Icon(icon, size: 28, color: tone),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: mc.inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: mc.inkMuted,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _ToolButton(
+                      label: '启动服务',
+                      icon: Icons.play_arrow_rounded,
+                      filled: true,
+                      onPressed: _busy ? null : _start,
+                    ),
+                    _ToolButton(
+                      label: '服务设置',
+                      icon: Icons.settings_outlined,
+                      onPressed: _openSettings,
+                    ),
+                  ],
+                ),
+              ],
             ),
-            _ToolButton(
-              label: '服务设置',
-              icon: Icons.settings_outlined,
-              onPressed: _openSettings,
-            ),
-          ],
+          ),
         ),
       ),
     );
