@@ -222,7 +222,8 @@ extension MeridianContextExt on BuildContext {
 }
 
 class MeridianTheme {
-  /// 统一圆角令牌（供卡片、浮层舞台、控件与徽章复用）。
+  /// 统一圆角令牌（供卡片、浮层舞台、悬浮导航栏、控件与徽章复用）。
+  static const double radiusFloatingRail = 20.0;
   static const double radiusStage = 18.0;
   static const double radiusCard = 16.0;
   static const double radiusControl = 12.0;

@@ -102,6 +102,8 @@ class _MeridianAppState extends State<MeridianApp> {
       builder: (context, _) {
         final dark = ctrl.darkModeListenable.value;
         return LiquidGlassWidgets.wrap(
+          adaptiveQuality: false,
+          theme: MeridianGlassTheme.themeData(),
           child: MeridianThemeStyleScope(
             visualStyle: ctrl.visualStyle,
             glassBackdrop: ctrl.glassBackdrop,

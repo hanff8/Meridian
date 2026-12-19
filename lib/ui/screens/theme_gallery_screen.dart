@@ -738,7 +738,7 @@ class _BackdropSwatchCard extends StatelessWidget {
   }
 }
 
-class _LiveGlassPreviewStage extends StatelessWidget {
+class _LiveGlassPreviewStage extends StatefulWidget {
   const _LiveGlassPreviewStage({
     required this.controller,
     required this.backdrop,
@@ -750,18 +750,26 @@ class _LiveGlassPreviewStage extends StatelessWidget {
   final bool dark;
 
   @override
+  State<_LiveGlassPreviewStage> createState() => _LiveGlassPreviewStageState();
+}
+
+class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
+  static const List<String> _modeLabels = ['规则', '全局', '直连'];
+
+  int _previewModeIndex = 0;
+  bool _previewSystemProxy = true;
+
+  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final dark = widget.dark;
+    final compact = MeridianTheme.isCompact(context);
     return ListenableBuilder(
-      listenable: controller,
+      listenable: widget.controller,
       builder: (context, _) {
-        final connected = controller.isConnected;
+        final connected = widget.controller.isConnected;
         final activeConfigName =
-            controller.activeKernelConfig?.name ?? '未选择配置';
-        final glassSettings = MeridianGlassSurface.settingsFor(
-          dark: dark,
-          accent: mc.accent,
-        );
+            widget.controller.activeKernelConfig?.name ?? '未选择配置';
         final statusColor = connected ? mc.signalUp : mc.inkMuted;
 
         return Column(
@@ -775,25 +783,60 @@ class _LiveGlassPreviewStage extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(MeridianTheme.radiusStage),
               child: MeridianGlassBackground(
-                backdrop: backdrop,
+                backdrop: widget.backdrop,
                 dark: dark,
                 child: Padding(
-                  padding: EdgeInsets.all(
-                    MeridianTheme.isCompact(context) ? 14 : 20,
-                  ),
+                  padding: EdgeInsets.all(compact ? 14 : 20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      GlassCard(
-                        useOwnLayer: true,
-                        quality: GlassQuality.standard,
-                        padding: const EdgeInsets.all(16),
-                        shape: const LiquidRoundedSuperellipse(
-                          borderRadius: MeridianTheme.radiusCard,
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: dark
+                                ? Colors.white.withValues(alpha: 0.10)
+                                : Colors.white.withValues(alpha: 0.62),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: dark
+                                  ? Colors.white.withValues(alpha: 0.18)
+                                  : Colors.white.withValues(alpha: 0.85),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.layers_rounded,
+                                size: 13,
+                                color: mc.accent,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  '静态浮层 Premium 折光 · 滚动卡片 Standard 轻量着色器',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: mc.inkPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        settings: glassSettings,
+                      ),
+                      const SizedBox(height: 12),
+                      MeridianGlassChromePanel(
+                        radius: MeridianTheme.radiusFloatingRail,
+                        padding: EdgeInsets.all(compact ? 14 : 16),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Wrap(
                               spacing: 8,
@@ -816,20 +859,19 @@ class _LiveGlassPreviewStage extends StatelessWidget {
                                     ),
                                   ],
                                 ),
-                                GlassContainer(
-                                  useOwnLayer: true,
-                                  quality: GlassQuality.standard,
+                                Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 10,
                                     vertical: 4,
                                   ),
-                                  shape: const LiquidRoundedSuperellipse(
-                                    borderRadius: 999,
-                                  ),
-                                  settings: MeridianGlassSurface.settingsFor(
-                                    dark: dark,
-                                    accent: statusColor,
-                                    highlighted: connected,
+                                  decoration: BoxDecoration(
+                                    color: statusColor.withValues(
+                                      alpha: dark ? 0.18 : 0.14,
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: statusColor.withValues(alpha: 0.32),
+                                    ),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -859,63 +901,131 @@ class _LiveGlassPreviewStage extends StatelessWidget {
                               ],
                             ),
                             const SizedBox(height: 14),
-                            Wrap(
-                              spacing: 12,
-                              runSpacing: 10,
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final segmentedWidth =
+                                    constraints.maxWidth < 252
+                                    ? constraints.maxWidth
+                                    : 240.0;
+                                return Wrap(
+                                  spacing: 12,
+                                  runSpacing: 12,
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
-                                    Text(
-                                      '当前激活配置',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: mc.inkMuted,
+                                    SizedBox(
+                                      width: segmentedWidth,
+                                      child: GlassSegmentedControl(
+                                        useOwnLayer: false,
+                                        height: 36,
+                                        borderRadius:
+                                            MeridianTheme.radiusControl,
+                                        selectedIndex: _previewModeIndex,
+                                        onSegmentSelected: (index) {
+                                          setState(
+                                            () => _previewModeIndex = index,
+                                          );
+                                        },
+                                        selectedTextStyle: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: mc.inkPrimary,
+                                        ),
+                                        unselectedTextStyle: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: mc.inkSecondary,
+                                        ),
+                                        indicatorColor: dark
+                                            ? Colors.white.withValues(
+                                                alpha: 0.20,
+                                              )
+                                            : Colors.white.withValues(
+                                                alpha: 0.85,
+                                              ),
+                                        segments: const [
+                                          GlassSegment(label: '规则'),
+                                          GlassSegment(label: '全局'),
+                                          GlassSegment(label: '直连'),
+                                        ],
                                       ),
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      activeConfigName,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: mc.inkPrimary,
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '系统代理',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: mc.inkPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        GlassSwitch(
+                                          value: _previewSystemProxy,
+                                          useOwnLayer: false,
+                                          enableHaptics: false,
+                                          activeColor: mc.signalUp,
+                                          onChanged: (value) {
+                                            setState(
+                                              () => _previewSystemProxy = value,
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                    GlassButton.custom(
+                                      useOwnLayer: false,
+                                      height: 36,
+                                      stretch: 0.15,
+                                      style: GlassButtonStyle.prominent,
+                                      shape: const LiquidRoundedSuperellipse(
+                                        borderRadius:
+                                            MeridianTheme.radiusControl,
+                                      ),
+                                      onTap: () => widget.controller
+                                          .setVisualStyle(
+                                            AppVisualStyle.liquidGlass,
+                                          ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                        ),
+                                        child: Text(
+                                          '应用液态玻璃',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: mc.inkPrimary,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 6,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '当前激活配置：$activeConfigName',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: mc.inkSecondary,
+                                  ),
                                 ),
-                                GlassButton.custom(
-                                  useOwnLayer: true,
-                                  quality: GlassQuality.standard,
-                                  height: 38,
-                                  stretch: 0.18,
-                                  style: GlassButtonStyle.prominent,
-                                  shape: const LiquidRoundedSuperellipse(
-                                    borderRadius: MeridianTheme.radiusControl,
-                                  ),
-                                  settings: MeridianGlassSurface.settingsFor(
-                                    dark: dark,
-                                    accent: mc.accent,
-                                    highlighted: true,
-                                  ),
-                                  onTap: () => controller.setVisualStyle(
-                                    AppVisualStyle.liquidGlass,
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                    ),
-                                    child: Text(
-                                      '应用液态玻璃',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: mc.inkPrimary,
-                                      ),
-                                    ),
+                                Text(
+                                  '模式：${_modeLabels[_previewModeIndex]} · '
+                                  '${_previewSystemProxy ? '代理已开启' : '代理已关闭'} · 共享单层采样',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: mc.inkMuted,
                                   ),
                                 ),
                               ],

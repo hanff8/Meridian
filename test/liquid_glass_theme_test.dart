@@ -105,6 +105,7 @@ void main() {
     });
 
     testWidgets('MeridianTheme 圆角令牌统一且缓存单例保持不变', (tester) async {
+      expect(MeridianTheme.radiusFloatingRail, 20.0);
       expect(MeridianTheme.radiusStage, 18.0);
       expect(MeridianTheme.radiusCard, 16.0);
       expect(MeridianTheme.radiusControl, 12.0);
@@ -114,6 +115,47 @@ void main() {
       final b = MeridianTheme.build(dark: false);
       expect(identical(a, b), isTrue);
     });
+
+    for (final dark in const [false, true]) {
+      testWidgets(
+        'MeridianGlassChromePanel 在 ${dark ? '深色' : '浅色'} 模式下渲染单一 AdaptiveLiquidGlassLayer 且零异常',
+        (tester) async {
+          await tester.pumpWidget(
+            LiquidGlassWidgets.wrap(
+              adaptiveQuality: false,
+              theme: MeridianGlassTheme.themeData(),
+              child: MeridianThemeStyleScope(
+                visualStyle: AppVisualStyle.liquidGlass,
+                glassBackdrop: LiquidGlassBackdrop.aurora,
+                child: MaterialApp(
+                  theme: MeridianTheme.build(dark: false),
+                  darkTheme: MeridianTheme.build(dark: true),
+                  themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+                  home: Scaffold(
+                    body: MeridianGlassBackground(
+                      backdrop: LiquidGlassBackdrop.aurora,
+                      dark: dark,
+                      child: const Center(
+                        child: MeridianGlassChromePanel(
+                          child: Text('悬浮工具栏内容'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byType(MeridianGlassChromePanel), findsOneWidget);
+          expect(find.byType(AdaptiveLiquidGlassLayer), findsOneWidget);
+          expect(find.byType(MeridianSpecularRim), findsOneWidget);
+          expect(find.text('悬浮工具栏内容'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
 
     testWidgets('MeridianCard 在 Liquid Glass 模式下渲染 MeridianGlassSurface 且零异常', (
       tester,
@@ -185,9 +227,32 @@ void main() {
           expect(find.text('Material 3'), findsWidgets);
           expect(find.text('Liquid Glass'), findsWidgets);
           expect(find.text('实时 Liquid Glass 组件预览台'), findsOneWidget);
+          expect(
+            find.text('静态浮层 Premium 折光 · 滚动卡片 Standard 轻量着色器'),
+            findsOneWidget,
+          );
+          expect(find.byType(AdaptiveLiquidGlassLayer), findsOneWidget);
+          expect(find.byType(GlassSegmentedControl), findsOneWidget);
+          expect(find.byType(GlassSwitch), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          // 交互测试：切换分段控件与开关均不阻塞 pumpAndSettle 且零异常
+          final segGlobal = find.text('全局');
+          await tester.ensureVisible(segGlobal);
+          await tester.tap(segGlobal);
+          await tester.pumpAndSettle();
+          expect(find.textContaining('模式：全局'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          final glassSwitch = find.byType(GlassSwitch);
+          await tester.ensureVisible(glassSwitch);
+          await tester.tap(glassSwitch);
+          await tester.pumpAndSettle();
+          expect(find.textContaining('代理已关闭'), findsOneWidget);
           expect(tester.takeException(), isNull);
 
           // 切换到 Liquid Glass 风格
+          await tester.ensureVisible(find.text('Liquid Glass').first);
           await tester.tap(find.text('Liquid Glass').first);
           await tester.pumpAndSettle();
           expect(controller.visualStyle, AppVisualStyle.liquidGlass);
