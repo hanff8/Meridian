@@ -27,7 +27,18 @@ class TelemetryNotifier extends ChangeNotifier {
   static const int maxDnsRecords = 500;
 
   final List<TrafficSample> _trafficHistory = [];
-  List<TrafficSample> get trafficHistory => List.unmodifiable(_trafficHistory);
+  late final UnmodifiableListView<TrafficSample> _trafficHistoryView =
+      UnmodifiableListView<TrafficSample>(_trafficHistory);
+  List<TrafficSample> get trafficHistory => _trafficHistoryView;
+
+  int _trafficRevision = 0;
+  int get trafficRevision => _trafficRevision;
+
+  int _connectionsRevision = 0;
+  int get connectionsRevision => _connectionsRevision;
+
+  int _dnsRevision = 0;
+  int get dnsRevision => _dnsRevision;
 
   int _currentUpBps = 0;
   int get currentUpBps => _currentUpBps;
@@ -65,7 +76,7 @@ class TelemetryNotifier extends ChangeNotifier {
   int get appMemoryBytes => _appMemoryBytes;
 
   List<ActiveConnection> _connections = const [];
-  List<ActiveConnection> get connections => List.unmodifiable(_connections);
+  List<ActiveConnection> get connections => _connections;
 
   int get activeConnectionsCount => _connections.length;
 
@@ -79,9 +90,20 @@ class TelemetryNotifier extends ChangeNotifier {
   /// 同一上下文 id 的多行日志合并到同一条记录，避免界面出现碎片行。
   final _dnsRecords = <String, DnsConnectionRecord>{};
   int _dnsEventSeq = 0;
+  bool _dnsRecordsDirty = false;
+  List<DnsConnectionRecord> _dnsRecordsCache = const [];
 
-  List<DnsConnectionRecord> get dnsRecords =>
-      List.unmodifiable(_dnsRecords.values.toList(growable: false).reversed);
+  List<DnsConnectionRecord> get dnsRecords {
+    if (_dnsRecordsDirty) {
+      _dnsRecordsCache = _dnsRecords.isEmpty
+          ? const []
+          : List<DnsConnectionRecord>.unmodifiable(
+              _dnsRecords.values.toList(growable: false).reversed,
+            );
+      _dnsRecordsDirty = false;
+    }
+    return _dnsRecordsCache;
+  }
 
   void _seedZeroTraffic() {
     _trafficHistory.clear();
@@ -95,6 +117,7 @@ class TelemetryNotifier extends ChangeNotifier {
         ),
       );
     }
+    _trafficRevision++;
   }
 
   /// 开始一次新的代理会话：请求 / DNS 计数、峰值、速度与本会话流量清零。
@@ -103,7 +126,12 @@ class TelemetryNotifier extends ChangeNotifier {
     _totalDnsQueries = 0;
     _seenConnectionIds.clear();
     _seenDnsContexts.clear();
-    _dnsRecords.clear();
+    if (_dnsRecords.isNotEmpty) {
+      _dnsRecords.clear();
+      _dnsRecordsCache = const [];
+      _dnsRecordsDirty = false;
+      _dnsRevision++;
+    }
     _dnsEventSeq = 0;
     _resetLiveData();
     _sessionUploadBytes = 0;
@@ -126,7 +154,10 @@ class TelemetryNotifier extends ChangeNotifier {
     _currentUpBps = 0;
     _currentDownBps = 0;
     _coreMemoryBytes = 0;
-    _connections = const [];
+    if (_connections.isNotEmpty) {
+      _connections = const [];
+      _connectionsRevision++;
+    }
   }
 
   /// 记录一次采样。值未变化（含峰值）时仍追加样本，但不触发通知。
@@ -155,6 +186,7 @@ class TelemetryNotifier extends ChangeNotifier {
         _trafficHistory.length - maxTrafficSamples,
       );
     }
+    _trafficRevision++;
     return !unchanged;
   }
 
@@ -174,7 +206,15 @@ class TelemetryNotifier extends ChangeNotifier {
       // 流量流中断时补零，复用本轮快照的通知。
       _appendTrafficSample(0, 0, now);
     }
-    _connections = _withConnectionSpeeds(connections, now);
+    final hadConnections = _connections.isNotEmpty;
+    _connections = connections.isEmpty
+        ? const []
+        : List<ActiveConnection>.unmodifiable(
+            _withConnectionSpeeds(connections, now),
+          );
+    if (hadConnections || _connections.isNotEmpty) {
+      _connectionsRevision++;
+    }
     syncDnsConnections(_connections, notify: false);
     _sessionUploadBytes = sessionUploadBytes;
     _sessionDownloadBytes = sessionDownloadBytes;
@@ -215,7 +255,13 @@ class TelemetryNotifier extends ChangeNotifier {
 
   /// 关闭连接后直接从本地列表移除，不等下一次轮询。
   void replaceConnections(List<ActiveConnection> connections) {
-    _connections = connections;
+    final hadConnections = _connections.isNotEmpty;
+    _connections = connections.isEmpty
+        ? const []
+        : List<ActiveConnection>.unmodifiable(connections);
+    if (hadConnections || _connections.isNotEmpty) {
+      _connectionsRevision++;
+    }
     notifyListeners();
   }
 
@@ -340,6 +386,9 @@ class TelemetryNotifier extends ChangeNotifier {
   void clearDnsRecords() {
     if (_dnsRecords.isEmpty) return;
     _dnsRecords.clear();
+    _dnsRecordsCache = const [];
+    _dnsRecordsDirty = false;
+    _dnsRevision++;
     notifyListeners();
   }
 
@@ -349,12 +398,19 @@ class TelemetryNotifier extends ChangeNotifier {
     final merged = previous?.mergeUpdate(record) ?? record;
     if (merged == previous) return false;
     _dnsRecords[record.id] = merged;
+    _dnsRecordsDirty = true;
+    _dnsRevision++;
     return true;
   }
 
   void _trimDnsRecords() {
+    var trimmed = false;
     while (_dnsRecords.length > maxDnsRecords) {
       _dnsRecords.remove(_dnsRecords.keys.first);
+      trimmed = true;
+    }
+    if (trimmed) {
+      _dnsRecordsDirty = true;
     }
   }
 

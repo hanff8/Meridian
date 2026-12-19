@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../state/app_controller.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 
@@ -59,28 +60,44 @@ class AppTitleBar extends StatelessWidget {
                 right: 146,
                 top: 0,
                 bottom: 0,
-                child: ListenableBuilder(
-                  listenable: ctrl,
-                  builder: (context, _) {
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: ctrl.darkModeListenable,
+                  builder: (context, isDark, _) {
                     return Center(
-                      child: Tooltip(
-                        message: ctrl.settings.darkMode ? '切换浅色主题' : '切换暗色主题',
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(6),
-                            onTap: ctrl.toggleDarkMode,
-                            child: SizedBox(
-                              width: 38,
-                              height: 36,
-                              child: Icon(
-                                ctrl.settings.darkMode
-                                    ? Icons.light_mode_outlined
-                                    : Icons.dark_mode_outlined,
-                                size: 19,
-                                color: mc.inkSecondary,
+                      child: IconButton(
+                        tooltip: isDark ? '切换浅色主题' : '切换暗色主题',
+                        onPressed: ctrl.toggleDarkMode,
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 38,
+                          height: 36,
+                        ),
+                        padding: EdgeInsets.zero,
+                        icon: AnimatedSwitcher(
+                          duration: MeridianMotion.duration(
+                            context,
+                            MeridianMotion.short2,
+                          ),
+                          switchInCurve: MeridianMotion.emphasizedDecelerate,
+                          switchOutCurve: MeridianMotion.emphasizedAccelerate,
+                          transitionBuilder: (child, animation) =>
+                              FadeTransition(
+                                opacity: animation,
+                                child: RotationTransition(
+                                  turns: Tween<double>(
+                                    begin: 0.85,
+                                    end: 1.0,
+                                  ).animate(animation),
+                                  child: child,
+                                ),
                               ),
-                            ),
+                          child: Icon(
+                            isDark
+                                ? Icons.light_mode_outlined
+                                : Icons.dark_mode_outlined,
+                            key: ValueKey<bool>(isDark),
+                            size: 19,
+                            color: mc.inkSecondary,
                           ),
                         ),
                       ),

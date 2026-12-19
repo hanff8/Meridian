@@ -6,6 +6,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../core/models/telemetry_snapshot.dart';
 import '../../state/app_controller.dart';
+import '../../state/telemetry_notifier.dart';
 import '../screens/connections_screen.dart';
 import '../screens/dashboard_screen.dart';
 import '../screens/dns_query_screen.dart';
@@ -20,6 +21,7 @@ import '../screens/subscriptions_screen.dart';
 import '../screens/substore_screen.dart';
 import '../screens/template_deploy_screen.dart';
 import '../screens/tools_screen.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import 'app_title_bar.dart';
@@ -67,6 +69,7 @@ class MeridianShell extends StatefulWidget {
 
 class _MeridianShellState extends State<MeridianShell> {
   MeridianTab _selectedTab = MeridianTab.dashboard;
+  final Set<MeridianTab> _visitedTabs = <MeridianTab>{MeridianTab.dashboard};
 
   bool get _isDesktop => MediaQuery.sizeOf(context).width >= 820;
 
@@ -76,7 +79,12 @@ class _MeridianShellState extends State<MeridianShell> {
   /// 避免出现旧版「越界索引回退到控制台」的问题。
   void _openTab(MeridianTab tab) {
     if (_isDesktop || _mobilePrimaryTabs.contains(tab)) {
-      if (_selectedTab != tab) setState(() => _selectedTab = tab);
+      if (_selectedTab != tab) {
+        setState(() {
+          _visitedTabs.add(tab);
+          _selectedTab = tab;
+        });
+      }
       return;
     }
     _pushTabPage(tab);
@@ -84,12 +92,13 @@ class _MeridianShellState extends State<MeridianShell> {
 
   void _pushTabPage(MeridianTab tab) {
     final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (routeContext) => Scaffold(
           backgroundColor: mc.canvas,
           appBar: AppBar(
-            backgroundColor: mc.surface,
+            backgroundColor: colorScheme.surfaceContainerLow,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
             toolbarHeight: 52,
@@ -103,7 +112,7 @@ class _MeridianShellState extends State<MeridianShell> {
             ),
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(1),
-              child: Divider(height: 1, color: mc.border),
+              child: Divider(height: 1, color: colorScheme.outlineVariant),
             ),
           ),
           body: MeridianPushedRouteScope(
@@ -192,26 +201,12 @@ class _MeridianShellState extends State<MeridianShell> {
                               if (!kIsWeb && Platform.isMacOS)
                                 const SizedBox(height: 10),
                               Expanded(
-                                // 根节点已不再监听 AppController；当前页面
-                                // 仍需要跟随设置 / 配置文件 / 生命周期变化，
-                                // 因此把监听收窄到页面这一层。
-                                child: ListenableBuilder(
-                                  listenable: ctrl,
-                                  builder: (context, _) => AnimatedSwitcher(
-                                    duration:
-                                        MediaQuery.disableAnimationsOf(context)
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 180),
-                                    switchInCurve: Curves.easeOutCubic,
-                                    switchOutCurve: Curves.easeInCubic,
-                                    child: KeyedSubtree(
-                                      key: ValueKey<MeridianTab>(_selectedTab),
-                                      child: Align(
-                                        alignment: Alignment.topCenter,
-                                        child: _pageFor(_selectedTab),
-                                      ),
-                                    ),
-                                  ),
+                                child: _TabStage(
+                                  controller: ctrl,
+                                  activeTab: _selectedTab,
+                                  visitedTabs: _visitedTabs,
+                                  alignTopCenter: true,
+                                  pageBuilder: (tab) => _pageFor(tab),
                                 ),
                               ),
                             ],
@@ -275,14 +270,36 @@ class _MeridianShellState extends State<MeridianShell> {
               ],
             ),
             actions: [
-              IconButton(
-                tooltip: '切换亮暗主题',
-                onPressed: ctrl.toggleDarkMode,
-                icon: Icon(
-                  ctrl.settings.darkMode
-                      ? Icons.light_mode_outlined
-                      : Icons.dark_mode_outlined,
-                  size: 21,
+              ValueListenableBuilder<bool>(
+                valueListenable: ctrl.darkModeListenable,
+                builder: (context, isDark, _) => IconButton(
+                  tooltip: isDark ? '切换浅色主题' : '切换暗色主题',
+                  onPressed: ctrl.toggleDarkMode,
+                  icon: AnimatedSwitcher(
+                    duration: MeridianMotion.duration(
+                      context,
+                      MeridianMotion.short2,
+                    ),
+                    switchInCurve: MeridianMotion.emphasizedDecelerate,
+                    switchOutCurve: MeridianMotion.emphasizedAccelerate,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: RotationTransition(
+                        turns: Tween<double>(
+                          begin: 0.85,
+                          end: 1.0,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    ),
+                    child: Icon(
+                      isDark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                      key: ValueKey<bool>(isDark),
+                      size: 21,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 4),
@@ -292,39 +309,47 @@ class _MeridianShellState extends State<MeridianShell> {
               child: Divider(height: 1, color: mc.canvas),
             ),
           ),
-          body: ListenableBuilder(
-            listenable: ctrl,
-            builder: (context, _) => KeyedSubtree(
-              key: ValueKey<MeridianTab>(_selectedTab),
-              child: _pageFor(_selectedTab),
-            ),
+          body: _TabStage(
+            controller: ctrl,
+            activeTab: _selectedTab,
+            visitedTabs: _visitedTabs,
+            pageBuilder: (tab) => _pageFor(tab),
           ),
           bottomNavigationBar: DecoratedBox(
             decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: mc.border, width: 1)),
+              border: Border(
+                top: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                  width: 1,
+                ),
+              ),
             ),
             child: NavigationBar(
               selectedIndex: selectedIndex,
-              backgroundColor: mc.surface,
+              backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
               surfaceTintColor: Colors.transparent,
-              indicatorColor: mc.accentSoft,
+              indicatorColor: Theme.of(context).colorScheme.secondaryContainer,
               height: 68,
               onDestinationSelected: (idx) => _openTab(_mobilePrimaryTabs[idx]),
               destinations: const [
                 NavigationDestination(
-                  icon: Icon(Icons.grid_view_rounded),
+                  icon: Icon(Icons.grid_view_outlined),
+                  selectedIcon: Icon(Icons.grid_view_rounded),
                   label: '控制台',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.hub_outlined),
+                  selectedIcon: Icon(Icons.hub_rounded),
                   label: '策略组',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.layers_outlined),
+                  selectedIcon: Icon(Icons.layers_rounded),
                   label: '配置',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.widgets_outlined),
+                  selectedIcon: Icon(Icons.widgets_rounded),
                   label: '工具',
                 ),
               ],
@@ -336,18 +361,225 @@ class _MeridianShellState extends State<MeridianShell> {
   }
 }
 
+/// 懒加载保活舞台：仅构建已访问过的页面，非激活页通过 [Offstage] 与
+/// [TickerMode] 完全停用布局、绘制与 ticker；激活页切换时播放轻量 M3
+/// Fade-Through 过渡（有限时长，尊重系统减少动态效果）。
+class _TabStage extends StatefulWidget {
+  const _TabStage({
+    required this.controller,
+    required this.activeTab,
+    required this.visitedTabs,
+    required this.pageBuilder,
+    this.alignTopCenter = false,
+  });
+
+  final AppController controller;
+  final MeridianTab activeTab;
+  final Set<MeridianTab> visitedTabs;
+  final Widget Function(MeridianTab tab) pageBuilder;
+  final bool alignTopCenter;
+
+  @override
+  State<_TabStage> createState() => _TabStageState();
+}
+
+class _TabStageState extends State<_TabStage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _transitionController;
+  late final CurvedAnimation _transitionCurve;
+
+  @override
+  void initState() {
+    super.initState();
+    _transitionController = AnimationController(
+      vsync: this,
+      duration: MeridianMotion.medium1,
+      value: 1.0,
+    );
+    _transitionCurve = CurvedAnimation(
+      parent: _transitionController,
+      curve: MeridianMotion.emphasizedDecelerate,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _TabStage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeTab != widget.activeTab) {
+      final duration = MeridianMotion.duration(context, MeridianMotion.medium1);
+      if (duration == Duration.zero) {
+        _transitionController.value = 1.0;
+      } else {
+        _transitionController.duration = duration;
+        _transitionController.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _transitionCurve.dispose();
+    _transitionController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (final tab in MeridianTab.values)
+          if (widget.visitedTabs.contains(tab) || tab == widget.activeTab)
+            _buildTabSlot(tab),
+      ],
+    );
+  }
+
+  Widget _buildTabSlot(MeridianTab tab) {
+    final isActive = tab == widget.activeTab;
+    // DashboardScreen 已自行按 TickerMode 监听 AppController，避免重复监听。
+    final selfListening = tab == MeridianTab.dashboard;
+
+    Widget content = selfListening
+        ? widget.pageBuilder(tab)
+        : _ActiveControllerListener(
+            controller: widget.controller,
+            isActive: isActive,
+            builder: (_) => widget.pageBuilder(tab),
+          );
+
+    if (widget.alignTopCenter) {
+      content = Align(alignment: Alignment.topCenter, child: content);
+    }
+
+    return Offstage(
+      key: ValueKey<MeridianTab>(tab),
+      offstage: !isActive,
+      child: TickerMode(
+        enabled: isActive,
+        child: _TabTransitionShell(
+          animation: isActive
+              ? _transitionCurve
+              : const AlwaysStoppedAnimation<double>(1.0),
+          child: content,
+        ),
+      ),
+    );
+  }
+}
+
+/// 保持活跃态与离屏态的元素树结构完全一致，防止切换 Tab 时丢失子树状态。
+class _TabTransitionShell extends StatelessWidget {
+  const _TabTransitionShell({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        final t = animation.value.clamp(0.0, 1.0);
+        final scale = 0.985 + 0.015 * t;
+        final dy = 6.0 * (1.0 - t);
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, dy),
+            child: Transform.scale(
+              scale: scale,
+              alignment: Alignment.center,
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 仅在页签处于激活态时订阅 [controller]，离屏页签不随全局通知空转重建；
+/// 切回激活态时父级重建会自动刷新到最新状态。
+class _ActiveControllerListener extends StatefulWidget {
+  const _ActiveControllerListener({
+    required this.controller,
+    required this.isActive,
+    required this.builder,
+  });
+
+  final Listenable controller;
+  final bool isActive;
+  final WidgetBuilder builder;
+
+  @override
+  State<_ActiveControllerListener> createState() =>
+      _ActiveControllerListenerState();
+}
+
+class _ActiveControllerListenerState extends State<_ActiveControllerListener> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isActive) {
+      widget.controller.addListener(_onChanged);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _ActiveControllerListener oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      if (oldWidget.isActive) {
+        oldWidget.controller.removeListener(_onChanged);
+      }
+      if (widget.isActive) {
+        widget.controller.addListener(_onChanged);
+      }
+    } else if (oldWidget.isActive != widget.isActive) {
+      if (widget.isActive) {
+        widget.controller.addListener(_onChanged);
+      } else {
+        widget.controller.removeListener(_onChanged);
+      }
+    }
+  }
+
+  void _onChanged() {
+    if (mounted && widget.isActive) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.isActive) {
+      widget.controller.removeListener(_onChanged);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
+}
+
 class _NavItemSpec {
   const _NavItemSpec({
     required this.tab,
     required this.icon,
     required this.label,
+    this.selectedIcon,
     this.badge,
+    this.badgeWidget,
   });
 
   final MeridianTab tab;
   final IconData icon;
+  final IconData? selectedIcon;
   final String label;
   final String? badge;
+  final Widget? badgeWidget;
 }
 
 class _DesktopSidebar extends StatelessWidget {
@@ -363,44 +595,87 @@ class _DesktopSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
     final topInset = (!kIsWeb && Platform.isMacOS) ? 28.0 : 24.0;
 
     return Container(
-      width: MediaQuery.sizeOf(context).width >= 1200 ? 218 : 196,
-      color: mc.sidebarBg,
-      padding: EdgeInsets.fromLTRB(14, topInset, 14, 16),
+      width: MediaQuery.sizeOf(context).width >= 1200 ? 220 : 198,
+      color: colorScheme.surfaceContainerLow,
+      padding: EdgeInsets.fromLTRB(12, topInset, 12, 16),
       child: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
           final connected = controller.isConnected;
 
+          final monitorItems = <_NavItemSpec>[
+            const _NavItemSpec(
+              tab: MeridianTab.dashboard,
+              icon: Icons.grid_view_outlined,
+              selectedIcon: Icons.grid_view_rounded,
+              label: '控制台',
+            ),
+            _NavItemSpec(
+              tab: MeridianTab.nodes,
+              icon: Icons.account_tree_outlined,
+              selectedIcon: Icons.account_tree_rounded,
+              label: '策略组',
+              badge: '${controller.activeNodes.length}',
+            ),
+            _NavItemSpec(
+              tab: MeridianTab.connections,
+              icon: Icons.swap_vert_rounded,
+              selectedIcon: Icons.swap_vert_rounded,
+              label: '实时连接',
+              badgeWidget: _LiveConnectionCountBadge(
+                telemetry: controller.telemetry,
+                selected: selectedTab == MeridianTab.connections,
+              ),
+            ),
+            const _NavItemSpec(
+              tab: MeridianTab.logs,
+              icon: Icons.terminal_rounded,
+              selectedIcon: Icons.terminal_rounded,
+              label: '内核日志',
+            ),
+            const _NavItemSpec(
+              tab: MeridianTab.dnsQuery,
+              icon: Icons.travel_explore_outlined,
+              selectedIcon: Icons.travel_explore_rounded,
+              label: 'DNS 查询',
+            ),
+          ];
+
           final configItems = <_NavItemSpec>[
             _NavItemSpec(
               tab: MeridianTab.subscriptions,
               icon: Icons.rss_feed_rounded,
+              selectedIcon: Icons.rss_feed_rounded,
               label: '订阅',
               badge: '${controller.subscriptions.length}',
             ),
             _NavItemSpec(
               tab: MeridianTab.kernelConfigs,
               icon: Icons.layers_outlined,
+              selectedIcon: Icons.layers_rounded,
               label: '内核配置',
               badge: '${controller.kernelConfigs.length}',
             ),
             const _NavItemSpec(
               tab: MeridianTab.routing,
               icon: Icons.alt_route_rounded,
+              selectedIcon: Icons.alt_route_rounded,
               label: '路由与 DNS',
             ),
             const _NavItemSpec(
               tab: MeridianTab.templateDeploy,
               icon: Icons.cloud_upload_outlined,
+              selectedIcon: Icons.cloud_upload_rounded,
               label: '模板与部署',
             ),
             const _NavItemSpec(
               tab: MeridianTab.substore,
               icon: Icons.dns_outlined,
+              selectedIcon: Icons.dns_rounded,
               label: 'Sub-Store',
             ),
           ];
@@ -409,6 +684,7 @@ class _DesktopSidebar extends StatelessWidget {
             _NavItemSpec(
               tab: MeridianTab.settings,
               icon: Icons.settings_outlined,
+              selectedIcon: Icons.settings_rounded,
               label: '设置',
             ),
           ];
@@ -423,66 +699,28 @@ class _DesktopSidebar extends StatelessWidget {
                     children: [
                       const _SidebarSectionLabel(label: '运行监控'),
                       const SizedBox(height: 6),
-                      // 连接数徽章来自高频遥测，单独收窄通知范围。
-                      ListenableBuilder(
-                        listenable: controller.telemetry,
-                        builder: (context, _) {
-                          final monitorItems = <_NavItemSpec>[
-                            const _NavItemSpec(
-                              tab: MeridianTab.dashboard,
-                              icon: Icons.grid_view_rounded,
-                              label: '控制台',
-                            ),
-                            _NavItemSpec(
-                              tab: MeridianTab.nodes,
-                              icon: Icons.account_tree_outlined,
-                              label: '策略组',
-                              badge: '${controller.activeNodes.length}',
-                            ),
-                            _NavItemSpec(
-                              tab: MeridianTab.connections,
-                              icon: Icons.swap_vert_rounded,
-                              label: '实时连接',
-                              badge: controller.connections.isNotEmpty
-                                  ? '${controller.connections.length}'
-                                  : null,
-                            ),
-                            const _NavItemSpec(
-                              tab: MeridianTab.logs,
-                              icon: Icons.terminal_rounded,
-                              label: '内核日志',
-                            ),
-                            const _NavItemSpec(
-                              tab: MeridianTab.dnsQuery,
-                              icon: Icons.travel_explore_rounded,
-                              label: 'DNS 查询',
-                            ),
-                          ];
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (final item in monitorItems) ...[
-                                _SidebarNavButton(
-                                  icon: item.icon,
-                                  label: item.label,
-                                  badge: item.badge,
-                                  selected: selectedTab == item.tab,
-                                  onTap: () => onSelect(item.tab),
-                                ),
-                                const SizedBox(height: 3),
-                              ],
-                            ],
-                          );
-                        },
-                      ),
+                      for (final item in monitorItems) ...[
+                        _SidebarNavButton(
+                          icon: item.icon,
+                          selectedIcon: item.selectedIcon,
+                          label: item.label,
+                          badge: item.badge,
+                          badgeWidget: item.badgeWidget,
+                          selected: selectedTab == item.tab,
+                          onTap: () => onSelect(item.tab),
+                        ),
+                        const SizedBox(height: 3),
+                      ],
                       const SizedBox(height: 20),
                       const _SidebarSectionLabel(label: '配置与工具'),
                       const SizedBox(height: 6),
                       for (final item in configItems) ...[
                         _SidebarNavButton(
                           icon: item.icon,
+                          selectedIcon: item.selectedIcon,
                           label: item.label,
                           badge: item.badge,
+                          badgeWidget: item.badgeWidget,
                           selected: selectedTab == item.tab,
                           onTap: () => onSelect(item.tab),
                         ),
@@ -494,8 +732,10 @@ class _DesktopSidebar extends StatelessWidget {
                       for (final item in systemItems) ...[
                         _SidebarNavButton(
                           icon: item.icon,
+                          selectedIcon: item.selectedIcon,
                           label: item.label,
                           badge: item.badge,
+                          badgeWidget: item.badgeWidget,
                           selected: selectedTab == item.tab,
                           onTap: () => onSelect(item.tab),
                         ),
@@ -516,8 +756,94 @@ class _DesktopSidebar extends StatelessWidget {
   }
 }
 
+/// 仅监听连接数量变化，避免每秒流量采样重建整个监控导航组。
+class _LiveConnectionCountBadge extends StatefulWidget {
+  const _LiveConnectionCountBadge({
+    required this.telemetry,
+    required this.selected,
+  });
+
+  final TelemetryNotifier telemetry;
+  final bool selected;
+
+  @override
+  State<_LiveConnectionCountBadge> createState() =>
+      _LiveConnectionCountBadgeState();
+}
+
+class _LiveConnectionCountBadgeState extends State<_LiveConnectionCountBadge> {
+  late int _count;
+
+  @override
+  void initState() {
+    super.initState();
+    _count = widget.telemetry.activeConnectionsCount;
+    widget.telemetry.addListener(_onTelemetry);
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiveConnectionCountBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.telemetry != widget.telemetry) {
+      oldWidget.telemetry.removeListener(_onTelemetry);
+      _count = widget.telemetry.activeConnectionsCount;
+      widget.telemetry.addListener(_onTelemetry);
+    }
+  }
+
+  void _onTelemetry() {
+    final next = widget.telemetry.activeConnectionsCount;
+    if (next != _count && mounted) {
+      setState(() => _count = next);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.telemetry.removeListener(_onTelemetry);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_count <= 0) return const SizedBox.shrink();
+    return _NavBadgePill(text: '$_count', selected: widget.selected);
+  }
+}
+
+class _NavBadgePill extends StatelessWidget {
+  const _NavBadgePill({required this.text, required this.selected});
+
+  final String text;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: ShapeDecoration(
+        color: selected
+            ? colorScheme.primary.withValues(alpha: 0.14)
+            : colorScheme.surfaceContainerHighest,
+        shape: const StadiumBorder(),
+      ),
+      child: Text(
+        text,
+        style: MeridianTheme.tabular(
+          size: 11.5,
+          weight: selected ? FontWeight.w700 : FontWeight.w600,
+          color: selected
+              ? colorScheme.onSecondaryContainer
+              : colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
 /// 侧边栏底部的运行状态坞：状态与端口跟随 AppController，速率读数单独监听
-/// 遥测 Notifier，避免每秒重绘整个导航栏。
+/// 遥测 Notifier 且仅在上下行速率变动时重建。
 class _SidebarStatusDock extends StatelessWidget {
   const _SidebarStatusDock({required this.controller, required this.connected});
 
@@ -526,21 +852,28 @@ class _SidebarStatusDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
       decoration: BoxDecoration(
-        color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(14),
+        color: colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 7,
-                height: 7,
+              AnimatedContainer(
+                duration: MeridianMotion.duration(
+                  context,
+                  MeridianMotion.medium1,
+                ),
+                curve: MeridianMotion.standard,
+                width: 7.5,
+                height: 7.5,
                 decoration: BoxDecoration(
                   color: connected ? mc.signalUp : mc.inkMuted,
                   shape: BoxShape.circle,
@@ -553,60 +886,116 @@ class _SidebarStatusDock extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: mc.inkPrimary,
+                    color: colorScheme.onSurface,
                   ),
                 ),
               ),
               Text(
                 ': ${controller.effectiveMixedPort}',
-                style: MeridianTheme.tabular(size: 12, color: mc.inkSecondary),
+                style: MeridianTheme.tabular(
+                  size: 12,
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 9),
-          Divider(height: 1, color: mc.borderSubtle),
+          Divider(height: 1, color: colorScheme.outlineVariant),
           const SizedBox(height: 9),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: ListenableBuilder(
-              listenable: controller.telemetry,
-              builder: (context, _) => Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.south_rounded, size: 12, color: mc.accent),
-                      const SizedBox(width: 4),
-                      Text(
-                        formatBytes(controller.currentDownBps, perSecond: true),
-                        style: MeridianTheme.mono(
-                          size: 11,
-                          weight: FontWeight.w600,
-                          color: mc.accent,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(width: 14),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.north_rounded, size: 12, color: mc.signalUp),
-                      const SizedBox(width: 4),
-                      Text(
-                        formatBytes(controller.currentUpBps, perSecond: true),
-                        style: MeridianTheme.mono(
-                          size: 11,
-                          weight: FontWeight.w600,
-                          color: mc.signalUp,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+          _SidebarThroughputRow(telemetry: controller.telemetry),
+        ],
+      ),
+    );
+  }
+}
+
+class _SidebarThroughputRow extends StatefulWidget {
+  const _SidebarThroughputRow({required this.telemetry});
+
+  final TelemetryNotifier telemetry;
+
+  @override
+  State<_SidebarThroughputRow> createState() => _SidebarThroughputRowState();
+}
+
+class _SidebarThroughputRowState extends State<_SidebarThroughputRow> {
+  late int _downBps;
+  late int _upBps;
+
+  @override
+  void initState() {
+    super.initState();
+    _downBps = widget.telemetry.currentDownBps;
+    _upBps = widget.telemetry.currentUpBps;
+    widget.telemetry.addListener(_onTelemetry);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SidebarThroughputRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.telemetry != widget.telemetry) {
+      oldWidget.telemetry.removeListener(_onTelemetry);
+      _downBps = widget.telemetry.currentDownBps;
+      _upBps = widget.telemetry.currentUpBps;
+      widget.telemetry.addListener(_onTelemetry);
+    }
+  }
+
+  void _onTelemetry() {
+    final nextDown = widget.telemetry.currentDownBps;
+    final nextUp = widget.telemetry.currentUpBps;
+    if ((nextDown != _downBps || nextUp != _upBps) && mounted) {
+      setState(() {
+        _downBps = nextDown;
+        _upBps = nextUp;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.telemetry.removeListener(_onTelemetry);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.south_rounded, size: 12, color: mc.accent),
+              const SizedBox(width: 4),
+              Text(
+                formatBytes(_downBps, perSecond: true),
+                style: MeridianTheme.mono(
+                  size: 11,
+                  weight: FontWeight.w600,
+                  color: mc.accent,
+                ),
               ),
-            ),
+            ],
+          ),
+          const SizedBox(width: 14),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.north_rounded, size: 12, color: mc.signalUp),
+              const SizedBox(width: 4),
+              Text(
+                formatBytes(_upBps, perSecond: true),
+                style: MeridianTheme.mono(
+                  size: 11,
+                  weight: FontWeight.w600,
+                  color: mc.signalUp,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -621,16 +1010,16 @@ class _SidebarSectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Text(
         label,
         style: TextStyle(
           fontSize: 11.5,
           fontWeight: FontWeight.w600,
-          letterSpacing: 0.6,
-          color: mc.inkMuted,
+          letterSpacing: 0.4,
+          color: colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
         ),
       ),
     );
@@ -643,56 +1032,79 @@ class _SidebarNavButton extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.selectedIcon,
     this.badge,
+    this.badgeWidget,
   });
 
   final IconData icon;
+  final IconData? selectedIcon;
   final String label;
   final String? badge;
+  final Widget? badgeWidget;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
-    final ink = selected ? mc.accent : mc.inkSecondary;
+    final ink = selected
+        ? colorScheme.onSecondaryContainer
+        : colorScheme.onSurfaceVariant;
+    final duration = MeridianMotion.duration(context, MeridianMotion.short2);
     return Semantics(
       selected: selected,
       button: true,
-      child: Material(
-        color: selected ? mc.accentSoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(11),
-        child: InkWell(
-          onTap: onTap,
-          hoverColor: mc.surfaceHover,
-          borderRadius: BorderRadius.circular(11),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            child: Row(
-              children: [
-                Icon(icon, size: 19, color: ink),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: ink,
+      child: AnimatedContainer(
+        duration: duration,
+        curve: MeridianMotion.standard,
+        decoration: ShapeDecoration(
+          color: selected ? colorScheme.secondaryContainer : Colors.transparent,
+          shape: const StadiumBorder(),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            hoverColor: mc.surfaceHover,
+            customBorder: const StadiumBorder(),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    selected ? (selectedIcon ?? icon) : icon,
+                    size: 19,
+                    color: ink,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: AnimatedDefaultTextStyle(
+                      duration: duration,
+                      curve: MeridianMotion.standard,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: ink,
+                      ),
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
-                ),
-                if (badge != null)
-                  Text(
-                    badge!,
-                    style: MeridianTheme.tabular(
-                      size: 12,
-                      color: selected ? mc.accent : mc.inkMuted,
-                    ),
-                  ),
-              ],
+                  if (badgeWidget != null)
+                    badgeWidget!
+                  else if (badge != null)
+                    _NavBadgePill(text: badge!, selected: selected),
+                ],
+              ),
             ),
           ),
         ),

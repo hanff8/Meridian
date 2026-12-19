@@ -15,6 +15,7 @@ class TrafficOscilloscope extends StatelessWidget {
     required this.totalDownBytes,
     required this.totalUpBytes,
     required this.activeConnectionsCount,
+    this.revision,
   });
 
   final List<TrafficSample> samples;
@@ -23,6 +24,7 @@ class TrafficOscilloscope extends StatelessWidget {
   final int totalDownBytes;
   final int totalUpBytes;
   final int activeConnectionsCount;
+  final int? revision;
 
   int _computeCeilingBps() {
     var peak = 64 * 1024; // 64 KB/s minimum floor scale
@@ -51,38 +53,59 @@ class TrafficOscilloscope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final mc = context.mc;
     final ceilingBps = _computeCeilingBps();
     final compact = MeridianTheme.isCompact(context);
-    final chartHeight = compact ? 125.0 : 110.0;
-    Widget rate(String label, int bps, Color color, IconData icon) => Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final chartHeight = compact ? 125.0 : 112.0;
+
+    Widget rate(
+      String label,
+      int bps,
+      Color color,
+      Color badgeBg,
+      IconData icon,
+    ) => Expanded(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Row(
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: TextStyle(
-                  color: mc.inkSecondary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
+          Container(
+            width: compact ? 32 : 36,
+            height: compact ? 32 : 36,
+            decoration: BoxDecoration(
+              color: badgeBg,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: compact ? 17 : 18, color: color),
           ),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              formatBytes(bps, perSecond: true),
-              style: MeridianTheme.tabular(
-                size: compact ? 21 : 25,
-                weight: FontWeight.w700,
-                color: mc.inkPrimary,
-              ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    formatBytes(bps, perSecond: true),
+                    style: MeridianTheme.tabular(
+                      size: compact ? 20 : 24,
+                      weight: FontWeight.w700,
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -96,19 +119,33 @@ class TrafficOscilloscope extends StatelessWidget {
         children: [
           MeridianSectionHeader(
             title: '实时流量',
-            badge: Text(
-              '最近 60 秒',
-              style: TextStyle(fontSize: 12, color: mc.inkMuted),
+            badge: MeridianPill(
+              text: '最近 60 秒',
+              fg: colorScheme.onSurfaceVariant,
+              bg: colorScheme.surfaceContainerHighest,
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           Row(
             children: [
-              rate('下行', currentDownBps, mc.accent, Icons.south_west_rounded),
-              rate('上行', currentUpBps, mc.signalUp, Icons.north_east_rounded),
+              rate(
+                '下行',
+                currentDownBps,
+                mc.accent,
+                mc.accentSoft,
+                Icons.south_west_rounded,
+              ),
+              const SizedBox(width: 12),
+              rate(
+                '上行',
+                currentUpBps,
+                mc.signalUp,
+                mc.signalUpSoft,
+                Icons.north_east_rounded,
+              ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -120,12 +157,14 @@ class TrafficOscilloscope extends StatelessWidget {
                       size: Size.fromHeight(chartHeight),
                       painter: _OscilloscopePainter(
                         samples: samples,
+                        revision: revision,
                         ceilingBps: ceilingBps,
                         downColor: mc.accent,
                         upColor: mc.signalUp,
-                        gridColor: mc.border,
+                        gridColor: colorScheme.outlineVariant,
                       ),
                     ),
+                    const SizedBox(height: 4),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -182,19 +221,31 @@ class _ScaleLabel extends StatelessWidget {
 }
 
 class _OscilloscopePainter extends CustomPainter {
-  const _OscilloscopePainter({
+  _OscilloscopePainter({
     required this.samples,
     required this.ceilingBps,
     required this.downColor,
     required this.upColor,
     required this.gridColor,
-  });
+    this.revision,
+  }) : _sampleCount = samples.length,
+       _firstTimestamp = samples.isNotEmpty ? samples.first.timestamp : null,
+       _lastTimestamp = samples.isNotEmpty ? samples.last.timestamp : null,
+       _lastDownBps = samples.isNotEmpty ? samples.last.downlinkBps : 0,
+       _lastUpBps = samples.isNotEmpty ? samples.last.uplinkBps : 0;
 
   final List<TrafficSample> samples;
+  final int? revision;
   final int ceilingBps;
   final Color downColor;
   final Color upColor;
   final Color gridColor;
+
+  final int _sampleCount;
+  final DateTime? _firstTimestamp;
+  final DateTime? _lastTimestamp;
+  final int _lastDownBps;
+  final int _lastUpBps;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -211,14 +262,22 @@ class _OscilloscopePainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), hGridPaint);
     }
 
-    // 6 vertical 10-second reticle lines
+    // 4 vertical reticle lines
     for (var i = 1; i < 4; i++) {
       final x = size.width * (i / 4.0);
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), vGridPaint);
     }
 
     if (samples.length < 2 || ceilingBps <= 0) return;
-    if (samples.every((s) => s.downlinkBps == 0 && s.uplinkBps == 0)) {
+    var allZero = true;
+    for (var i = 0; i < samples.length; i++) {
+      final sample = samples[i];
+      if (sample.downlinkBps != 0 || sample.uplinkBps != 0) {
+        allZero = false;
+        break;
+      }
+    }
+    if (allZero) {
       canvas.drawLine(
         Offset(0, size.height - 6),
         Offset(size.width, size.height - 6),
@@ -230,14 +289,14 @@ class _OscilloscopePainter extends CustomPainter {
     _drawTrace(
       canvas: canvas,
       size: size,
-      values: samples.map((s) => s.downlinkBps).toList(),
+      isDownlink: true,
       strokeColor: downColor,
       fillAlphaTop: 0.26,
     );
     _drawTrace(
       canvas: canvas,
       size: size,
-      values: samples.map((s) => s.uplinkBps).toList(),
+      isDownlink: false,
       strokeColor: upColor,
       fillAlphaTop: 0.16,
     );
@@ -246,35 +305,40 @@ class _OscilloscopePainter extends CustomPainter {
   void _drawTrace({
     required Canvas canvas,
     required Size size,
-    required List<int> values,
+    required bool isDownlink,
     required Color strokeColor,
     required double fillAlphaTop,
   }) {
-    final count = values.length;
+    final count = samples.length;
     final dx = size.width / (count - 1);
     const topPad = 4.0;
     const bottomPad = 6.0;
     final baselineY = size.height - bottomPad;
     final usableHeight = math.max(1.0, baselineY - topPad);
-    final points = <Offset>[];
-    for (var i = 0; i < count; i++) {
-      final x = i * dx;
-      final normalized = math.min(1.0, math.max(0.0, values[i] / ceilingBps));
-      final y = baselineY - (normalized * usableHeight);
-      points.add(Offset(x, y));
+
+    double yAt(int index) {
+      final value = isDownlink
+          ? samples[index].downlinkBps
+          : samples[index].uplinkBps;
+      final normalized = math.min(1.0, math.max(0.0, value / ceilingBps));
+      return baselineY - (normalized * usableHeight);
     }
 
-    final linePath = Path()..moveTo(points.first.dx, points.first.dy);
+    var prevX = 0.0;
+    var prevY = yAt(0);
+    final linePath = Path()..moveTo(prevX, prevY);
     final fillPath = Path()
-      ..moveTo(points.first.dx, baselineY)
-      ..lineTo(points.first.dx, points.first.dy);
+      ..moveTo(prevX, baselineY)
+      ..lineTo(prevX, prevY);
 
-    for (var i = 0; i < points.length - 1; i++) {
-      final p0 = points[i];
-      final p1 = points[i + 1];
-      final midX = (p0.dx + p1.dx) / 2;
-      linePath.cubicTo(midX, p0.dy, midX, p1.dy, p1.dx, p1.dy);
-      fillPath.cubicTo(midX, p0.dy, midX, p1.dy, p1.dx, p1.dy);
+    for (var i = 1; i < count; i++) {
+      final x = i * dx;
+      final y = yAt(i);
+      final midX = (prevX + x) / 2;
+      linePath.cubicTo(midX, prevY, midX, y, x, y);
+      fillPath.cubicTo(midX, prevY, midX, y, x, y);
+      prevX = x;
+      prevY = y;
     }
 
     fillPath
@@ -303,8 +367,11 @@ class _OscilloscopePainter extends CustomPainter {
     canvas.drawPath(linePath, strokePaint);
 
     // Live endpoint beacon when throughput is active
-    if (values.last > 0) {
-      final last = points.last;
+    final lastVal = isDownlink
+        ? samples.last.downlinkBps
+        : samples.last.uplinkBps;
+    if (lastVal > 0) {
+      final last = Offset(prevX, prevY);
       canvas.drawCircle(
         last,
         5.0,
@@ -316,10 +383,19 @@ class _OscilloscopePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _OscilloscopePainter oldDelegate) {
-    return oldDelegate.samples != samples ||
-        oldDelegate.ceilingBps != ceilingBps ||
+    if (oldDelegate.ceilingBps != ceilingBps ||
         oldDelegate.downColor != downColor ||
         oldDelegate.gridColor != gridColor ||
-        oldDelegate.upColor != upColor;
+        oldDelegate.upColor != upColor) {
+      return true;
+    }
+    if (revision != null || oldDelegate.revision != null) {
+      return oldDelegate.revision != revision;
+    }
+    return oldDelegate._sampleCount != _sampleCount ||
+        oldDelegate._firstTimestamp != _firstTimestamp ||
+        oldDelegate._lastTimestamp != _lastTimestamp ||
+        oldDelegate._lastDownBps != _lastDownBps ||
+        oldDelegate._lastUpBps != _lastUpBps;
   }
 }

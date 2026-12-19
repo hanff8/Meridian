@@ -5,6 +5,7 @@ import '../../core/models/app_settings.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../core/net/outbound_ip_detector.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/traffic_oscilloscope.dart';
@@ -37,6 +38,13 @@ class DashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return _ActiveDashboardListener(
+      controller: controller,
+      builder: (context) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final shortDesktop = size.width >= 820 && size.height < 850;
     final padding = MeridianTheme.pagePadding(context);
@@ -45,15 +53,11 @@ class DashboardScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (controller.errorBanner != null || controller.infoBanner != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _AlertBanner(
-                message: controller.errorBanner ?? controller.infoBanner!,
-                isError: controller.errorBanner != null,
-                onDismiss: controller.clearBanners,
-              ),
-            ),
+          _DashboardAlertBannerSlot(
+            message: controller.errorBanner ?? controller.infoBanner,
+            isError: controller.errorBanner != null,
+            onDismiss: controller.clearBanners,
+          ),
           LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
@@ -72,6 +76,7 @@ class DashboardScreen extends StatelessWidget {
                   listenable: controller.telemetry,
                   builder: (context, _) => TrafficOscilloscope(
                     samples: controller.trafficHistory,
+                    revision: controller.telemetry.trafficRevision,
                     currentDownBps: controller.currentDownBps,
                     currentUpBps: controller.currentUpBps,
                     totalDownBytes: controller.sessionDownloadBytes,
@@ -371,23 +376,34 @@ class _MetricCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     return Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
+        hoverColor: mc.surfaceHover,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  Icon(icon, size: 17, color: accent.withValues(alpha: 0.85)),
-                  const SizedBox(width: 6),
+                  Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(icon, size: 15, color: accent),
+                  ),
+                  const SizedBox(width: 8),
                   Flexible(
                     child: Text(
                       title,
@@ -396,7 +412,7 @@ class _MetricCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
-                        color: mc.inkSecondary,
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -404,7 +420,7 @@ class _MetricCard extends StatelessWidget {
                     const Spacer(),
                     Icon(
                       Icons.arrow_outward_rounded,
-                      size: 13,
+                      size: 14,
                       color: mc.inkMuted,
                     ),
                   ],
@@ -423,7 +439,7 @@ class _MetricCard extends StatelessWidget {
                       style: MeridianTheme.tabular(
                         size: 23,
                         weight: FontWeight.w700,
-                        color: mc.inkPrimary,
+                        color: colorScheme.onSurface,
                       ),
                     ),
                   ),
@@ -539,14 +555,14 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
     return Row(
       children: [
         Container(
-          width: 26,
-          height: 26,
+          width: 28,
+          height: 28,
           decoration: BoxDecoration(
-            color: mc.accent.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(7),
+            color: mc.accentSoft,
+            borderRadius: BorderRadius.circular(8),
           ),
           alignment: Alignment.center,
-          child: Icon(Icons.radar_rounded, size: 15, color: mc.accent),
+          child: Icon(Icons.radar_rounded, size: 16, color: mc.accent),
         ),
         const SizedBox(width: 9),
         Expanded(
@@ -821,13 +837,14 @@ class _InfoCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: mc.borderSubtle),
+        color: colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -991,7 +1008,7 @@ class _TrafficHeroCard extends StatelessWidget {
         : controller.engineStatus.driverName;
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -999,7 +1016,7 @@ class _TrafficHeroCard extends StatelessWidget {
         ),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         child: Stack(
           children: [
             Positioned.fill(
@@ -1011,6 +1028,10 @@ class _TrafficHeroCard extends StatelessWidget {
               builder: (context, box) {
                 final compact = box.maxWidth < 460;
                 final inset = compact ? 20.0 : 28.0;
+                final switchDuration = MeridianMotion.duration(
+                  context,
+                  MeridianMotion.short2,
+                );
                 return Padding(
                   padding: EdgeInsets.all(inset),
                   child: Column(
@@ -1018,12 +1039,18 @@ class _TrafficHeroCard extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Icon(
-                            connected
-                                ? Icons.shield_outlined
-                                : Icons.shield_moon_outlined,
-                            size: 17,
-                            color: mc.onOcean,
+                          AnimatedSwitcher(
+                            duration: switchDuration,
+                            transitionBuilder: (child, anim) =>
+                                FadeTransition(opacity: anim, child: child),
+                            child: Icon(
+                              connected
+                                  ? Icons.shield_outlined
+                                  : Icons.shield_moon_outlined,
+                              key: ValueKey<bool>(connected),
+                              size: 17,
+                              color: mc.onOcean,
+                            ),
                           ),
                           const SizedBox(width: 7),
                           Flexible(
@@ -1063,17 +1090,41 @@ class _TrafficHeroCard extends StatelessWidget {
                         fit: BoxFit.scaleDown,
                         child: Row(
                           children: [
-                            Text(
-                              state.label,
-                              style: TextStyle(
-                                color: mc.onOcean,
-                                fontSize: compact ? 28 : 35,
-                                fontWeight: FontWeight.w700,
-                                height: 1.15,
+                            AnimatedSwitcher(
+                              duration: switchDuration,
+                              switchInCurve:
+                                  MeridianMotion.emphasizedDecelerate,
+                              switchOutCurve:
+                                  MeridianMotion.emphasizedAccelerate,
+                              transitionBuilder: (child, anim) =>
+                                  FadeTransition(
+                                    opacity: anim,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: const Offset(0, 0.14),
+                                        end: Offset.zero,
+                                      ).animate(anim),
+                                      child: child,
+                                    ),
+                                  ),
+                              child: Text(
+                                state.label,
+                                key: ValueKey<TunnelLifecycleState>(state),
+                                style: TextStyle(
+                                  color: mc.onOcean,
+                                  fontSize: compact ? 28 : 35,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.15,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
-                            Container(
+                            AnimatedContainer(
+                              duration: MeridianMotion.duration(
+                                context,
+                                MeridianMotion.medium1,
+                              ),
+                              curve: MeridianMotion.standard,
                               width: 9,
                               height: 9,
                               decoration: BoxDecoration(
@@ -1081,7 +1132,7 @@ class _TrafficHeroCard extends StatelessWidget {
                                 color: statusColor,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: statusColor.withValues(alpha: .16),
+                                    color: statusColor.withValues(alpha: .22),
                                     spreadRadius: 5,
                                   ),
                                 ],
@@ -1121,31 +1172,58 @@ class _TrafficHeroCard extends StatelessWidget {
                             compact ? 132 : 156,
                             compact ? 44 : 48,
                           ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(13),
-                          ),
+                          shape: const StadiumBorder(),
                         ),
-                        icon: busy
-                            ? SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: mc.brand,
+                        icon: AnimatedSwitcher(
+                          duration: switchDuration,
+                          transitionBuilder: (child, anim) => FadeTransition(
+                            opacity: anim,
+                            child: ScaleTransition(
+                              scale: Tween<double>(
+                                begin: 0.85,
+                                end: 1.0,
+                              ).animate(anim),
+                              child: child,
+                            ),
+                          ),
+                          child: busy
+                              ? SizedBox.square(
+                                  key: const ValueKey<String>('busy'),
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: mc.brand,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.power_settings_new_rounded,
+                                  key: ValueKey<String>(
+                                    connected ? 'disconnect' : 'connect',
+                                  ),
+                                  size: 20,
                                 ),
-                              )
-                            : const Icon(
-                                Icons.power_settings_new_rounded,
-                                size: 20,
-                              ),
-                        label: Text(
-                          busy
-                              ? '处理中…'
-                              : connected
-                              ? '断开连接'
-                              : '启动代理',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                        ),
+                        label: AnimatedSwitcher(
+                          duration: switchDuration,
+                          transitionBuilder: (child, anim) =>
+                              FadeTransition(opacity: anim, child: child),
+                          child: Text(
+                            busy
+                                ? '处理中…'
+                                : connected
+                                ? '断开连接'
+                                : '启动代理',
+                            key: ValueKey<String>(
+                              busy
+                                  ? 'label-busy'
+                                  : connected
+                                  ? 'label-disconnect'
+                                  : 'label-connect',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
@@ -1207,10 +1285,12 @@ class _SideStack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final settings = controller.settings;
     // 移动端的宿主能力由 VPN 服务接管：系统代理开关完全不渲染，替换为
     // 「VPN 保活」与「分应用代理」两个移动端专属入口。
     final mobile = AppSettings.isMobileHost;
+    final divider = Divider(height: 1, color: colorScheme.outlineVariant);
 
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return MeridianCard(
@@ -1228,7 +1308,7 @@ class _SideStack extends StatelessWidget {
               value: settings.systemProxyEnabled,
               onChanged: controller.toggleSystemProxy,
             ),
-            const Divider(),
+            divider,
           ],
           _SwitchLine(
             icon: Icons.vpn_lock_outlined,
@@ -1246,7 +1326,7 @@ class _SideStack extends StatelessWidget {
                   )
                 : null,
           ),
-          const Divider(),
+          divider,
           _SwitchLine(
             icon: Icons.alt_route_rounded,
             title: '路由模式',
@@ -1257,7 +1337,7 @@ class _SideStack extends StatelessWidget {
               onChanged: controller.setRoutingMode,
             ),
           ),
-          const Divider(),
+          divider,
           if (mobile)
             SizedBox(
               height: 78 * scale.clamp(1.0, 2.0),
@@ -1529,12 +1609,23 @@ class _SwitchLine extends StatelessWidget {
           child: Row(
             children: [
               if (icon != null) ...[
-                Icon(
-                  icon,
-                  size: 21,
-                  color: value ? mc.accent : mc.inkSecondary,
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: value
+                        ? mc.accentSoft
+                        : Theme.of(context).colorScheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    icon,
+                    size: 18,
+                    color: value ? mc.accent : mc.inkSecondary,
+                  ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 11),
               ],
               Expanded(
                 child: Column(
@@ -1567,7 +1658,7 @@ class _SwitchLine extends StatelessWidget {
               trailing ??
                   Semantics(
                     label: title,
-                    child: Switch.adaptive(value: value, onChanged: onChanged),
+                    child: Switch(value: value, onChanged: onChanged),
                   ),
             ],
           ),
@@ -1653,7 +1744,12 @@ class _CurrentOutboundBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
             child: Row(
               children: [
-                Container(
+                AnimatedContainer(
+                  duration: MeridianMotion.duration(
+                    context,
+                    MeridianMotion.medium1,
+                  ),
+                  curve: MeridianMotion.standard,
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
@@ -1785,8 +1881,131 @@ class _ActiveLatencyChip extends StatelessWidget {
 }
 
 // -----------------------------------------------------------------------------
+// 活跃态局部监听（适配壳层保活舞台）
+// -----------------------------------------------------------------------------
+
+class _ActiveDashboardListener extends StatefulWidget {
+  const _ActiveDashboardListener({
+    required this.controller,
+    required this.builder,
+  });
+
+  final AppController controller;
+  final WidgetBuilder builder;
+
+  @override
+  State<_ActiveDashboardListener> createState() =>
+      _ActiveDashboardListenerState();
+}
+
+class _ActiveDashboardListenerState extends State<_ActiveDashboardListener> {
+  bool _listening = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncListener(TickerMode.of(context));
+  }
+
+  @override
+  void didUpdateWidget(covariant _ActiveDashboardListener oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      if (_listening) {
+        oldWidget.controller.removeListener(_onChanged);
+        _listening = false;
+      }
+      _syncListener(TickerMode.of(context));
+    }
+  }
+
+  void _syncListener(bool active) {
+    if (active && !_listening) {
+      widget.controller.addListener(_onChanged);
+      _listening = true;
+    } else if (!active && _listening) {
+      widget.controller.removeListener(_onChanged);
+      _listening = false;
+    }
+  }
+
+  void _onChanged() {
+    if (mounted && _listening) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_listening) {
+      widget.controller.removeListener(_onChanged);
+      _listening = false;
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
+}
+
+// -----------------------------------------------------------------------------
 // 提示条
 // -----------------------------------------------------------------------------
+
+class _DashboardAlertBannerSlot extends StatefulWidget {
+  const _DashboardAlertBannerSlot({
+    required this.message,
+    required this.isError,
+    required this.onDismiss,
+  });
+
+  final String? message;
+  final bool isError;
+  final VoidCallback onDismiss;
+
+  @override
+  State<_DashboardAlertBannerSlot> createState() =>
+      _DashboardAlertBannerSlotState();
+}
+
+class _DashboardAlertBannerSlotState extends State<_DashboardAlertBannerSlot> {
+  String _lastMessage = '';
+  bool _lastIsError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.message != null) {
+      _lastMessage = widget.message!;
+      _lastIsError = widget.isError;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _DashboardAlertBannerSlot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.message != null) {
+      _lastMessage = widget.message!;
+      _lastIsError = widget.isError;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = widget.message != null;
+    return MeridianAnimatedVisibility(
+      visible: visible,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: _AlertBanner(
+          message: widget.message ?? _lastMessage,
+          isError: visible ? widget.isError : _lastIsError,
+          onDismiss: widget.onDismiss,
+        ),
+      ),
+    );
+  }
+}
 
 class _AlertBanner extends StatelessWidget {
   const _AlertBanner({
