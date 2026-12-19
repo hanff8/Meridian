@@ -1005,6 +1005,7 @@ class _GroupCard extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(MeridianTheme.radiusCard),
       child: MeridianCard(
+        surface: MeridianCardSurface.solid,
         padding: EdgeInsets.zero,
         radius: MeridianTheme.radiusCard,
         highlighted: expanded,

@@ -690,6 +690,7 @@ class _KernelConfigCard extends StatelessWidget {
 
     return RepaintBoundary(
       child: MeridianCard(
+        surface: MeridianCardSurface.solid,
         highlighted: isActive,
         highlightColor: colorScheme.primary,
         backgroundColor: cardBg,

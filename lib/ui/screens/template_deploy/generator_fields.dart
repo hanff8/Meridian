@@ -62,6 +62,7 @@ class _RoutingConfigPanelState extends State<_RoutingConfigPanel> {
         ),
         const SizedBox(height: 12),
         MeridianCard(
+          surface: MeridianCardSurface.solid,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -111,6 +112,7 @@ class _RoutingConfigPanelState extends State<_RoutingConfigPanel> {
         ),
         const SizedBox(height: 12),
         MeridianCard(
+          surface: MeridianCardSurface.solid,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -490,6 +492,7 @@ class _RoutingModeCard extends StatelessWidget {
     );
 
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -768,6 +771,7 @@ class _DnsSettingsCard extends StatelessWidget {
     final mc = context.mc;
     final r = recipe;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -884,6 +888,7 @@ class _InboundControlCardState extends State<_InboundControlCard> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         MeridianCard(
+          surface: MeridianCardSurface.solid,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1136,6 +1141,7 @@ class _ProbeSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1419,6 +1425,7 @@ class _CustomRouteRulesCard extends StatelessWidget {
     final mc = context.mc;
     final rules = recipe.customRouteRules;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1571,6 +1578,7 @@ class _CustomDnsRulesCard extends StatelessWidget {
     final mc = context.mc;
     final rules = recipe.customDnsRules;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1854,6 +1862,7 @@ class _CollapsibleSectionCard extends StatelessWidget {
     final mc = context.mc;
     final duration = MeridianMotion.duration(context, MeridianMotion.short2);
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

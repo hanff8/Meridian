@@ -394,6 +394,7 @@ class _DraftDeploySummaryCard extends StatelessWidget {
     final sourceLabel = isManualDraft ? '手动草稿' : draftName.trim();
 
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -565,6 +566,7 @@ class _ConnectionCardState extends State<_ConnectionCard> {
     final mc = context.mc;
     final enabled = widget.enabled;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -798,6 +800,7 @@ class _ControlCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1068,6 +1071,7 @@ class _ResultCardState extends State<_ResultCard> {
     );
 
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       padding: EdgeInsets.zero,
       child: widget.fillHeight
           ? Column(

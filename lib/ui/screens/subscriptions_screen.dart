@@ -696,6 +696,7 @@ class _SubscriptionCard extends StatelessWidget {
 
     return RepaintBoundary(
       child: MeridianCard(
+        surface: MeridianCardSurface.solid,
         highlighted: subscription.enabled,
         highlightColor: colorScheme.primary,
         backgroundColor: cardBg,

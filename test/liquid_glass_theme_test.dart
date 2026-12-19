@@ -315,7 +315,7 @@ void main() {
     }
 
     testWidgets(
-      'NodesScreen 在 Liquid Glass 模式下通过 MeridianCard 与 MeridianGlassSurface 渲染策略组卡片',
+      'NodesScreen 在 Liquid Glass 模式下策略组卡片渲染零着色器 MeridianGlassSolidSurface（Rule 1）',
       (tester) async {
         final dir = Directory.systemTemp.createTempSync('meridian_lg_nodes_');
         addTearDown(() {
@@ -400,9 +400,23 @@ void main() {
         expect(
           find.descendant(
             of: groupCardFinder,
-            matching: find.byType(MeridianGlassSurface),
+            matching: find.byType(MeridianGlassSolidSurface),
           ),
           findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: groupCardFinder,
+            matching: find.byType(GlassContainer),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: groupCardFinder,
+            matching: find.byType(MeridianGlassSurface),
+          ),
+          findsNothing,
         );
         expect(tester.takeException(), isNull);
       },
@@ -713,6 +727,39 @@ void main() {
       expect(find.byType(ThemeGalleryScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'SettingsScreen 在 Liquid Glass 模式下渲染零着色器 MeridianGlassSolidSurface（Rule 1）',
+      (tester) async {
+        tester.view.physicalSize = const Size(1400, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          LiquidGlassWidgets.wrap(
+            adaptiveQuality: false,
+            theme: MeridianGlassTheme.themeData(),
+            child: MeridianThemeStyleScope(
+              visualStyle: AppVisualStyle.liquidGlass,
+              glassBackdrop: LiquidGlassBackdrop.aurora,
+              child: MaterialApp(
+                theme: MeridianTheme.build(dark: false, liquidGlass: true),
+                home: Scaffold(body: SettingsScreen(controller: controller)),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(MeridianGlassSolidSurface), findsWidgets);
+        expect(find.byType(MeridianGlassSurface), findsNothing);
+        expect(find.byType(GlassContainer), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 

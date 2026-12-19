@@ -621,6 +621,7 @@ class _CustomServerCard extends StatelessWidget {
     final active = server.enabled && !locked;
     final detail = _detailText();
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 10,
       padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
       child: Row(
@@ -752,6 +753,7 @@ class _SectionCard extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 940),
         child: MeridianCard(
+          surface: MeridianCardSurface.solid,
           radius: 12,
           padding: const EdgeInsets.all(16),
           child: Column(

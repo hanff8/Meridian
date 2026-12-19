@@ -314,6 +314,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
         if (query.isEmpty || _groupMatches(group, query)) group,
     ];
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 12,
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -583,6 +584,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
     }
 
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 12,
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -1255,6 +1257,7 @@ class _EditorCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 12,
       padding: const EdgeInsets.all(16),
       child: Column(

@@ -1171,6 +1171,7 @@ class _SettingsSectionCardState extends State<_SettingsSectionCard> {
       MeridianMotion.medium1,
     );
     return MeridianCard(
+      surface: MeridianCardSurface.solid,
       radius: 16,
       padding: EdgeInsets.all(MeridianTheme.isCompact(context) ? 16 : 20),
       child: Column(
