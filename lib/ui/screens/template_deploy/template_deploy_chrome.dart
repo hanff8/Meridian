@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/meridian_motion.dart';
 import '../../theme/meridian_theme.dart';
 import '../../widgets/meridian_components.dart';
 
@@ -20,7 +21,10 @@ class TemplateDeploySegmentBar extends StatelessWidget {
       initialIndex: selectedIndex,
       child: Material(
         color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colorScheme.outlineVariant),
+        ),
         clipBehavior: Clip.antiAlias,
         child: TabBar(
           isScrollable: true,
@@ -45,6 +49,7 @@ class TemplateDeployActionButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.filled = false,
+    this.tonal = false,
     this.tone,
     this.compact = false,
     this.busy = false,
@@ -54,31 +59,42 @@ class TemplateDeployActionButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onPressed;
   final bool filled;
+  final bool tonal;
   final Color? tone;
   final bool compact;
   final bool busy;
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     final enabled = onPressed != null;
-    final onPrimary = Theme.of(context).colorScheme.onPrimary;
+    final duration = MeridianMotion.duration(context, MeridianMotion.short2);
+
     final foreground = !enabled
-        ? mc.inkMuted
+        ? colorScheme.onSurface.withValues(alpha: 0.38)
         : filled
-        ? onPrimary
-        : (tone ?? mc.inkPrimary);
+        ? colorScheme.onPrimary
+        : tonal
+        ? (tone ?? colorScheme.onSecondaryContainer)
+        : (tone ?? colorScheme.onSurface);
     final borderColor = !enabled
-        ? mc.border
-        : filled
+        ? colorScheme.outlineVariant.withValues(alpha: 0.6)
+        : filled || tonal
         ? Colors.transparent
-        : (tone ?? mc.border).withValues(alpha: tone == null ? 1 : 0.5);
-    final hoverColor = filled
-        ? null
-        : (tone ?? mc.inkSecondary).withValues(alpha: 0.08);
+        : (tone ?? colorScheme.outlineVariant).withValues(
+            alpha: tone == null ? 1 : 0.55,
+          );
+    final baseBg = !enabled
+        ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.6)
+        : filled
+        ? colorScheme.primary
+        : tonal
+        ? (tone?.withValues(alpha: 0.14) ?? colorScheme.secondaryContainer)
+        : colorScheme.surfaceContainerLow;
 
     final style = ButtonStyle(
-      animationDuration: const Duration(milliseconds: 150),
+      animationDuration: duration,
       mouseCursor: WidgetStateProperty.resolveWith<MouseCursor>((states) {
         if (states.contains(WidgetState.disabled)) {
           return SystemMouseCursors.basic;
@@ -87,40 +103,43 @@ class TemplateDeployActionButton extends StatelessWidget {
       }),
       side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
         if (states.contains(WidgetState.focused)) {
-          return BorderSide(color: mc.accent, width: 1.4);
+          return BorderSide(color: colorScheme.primary, width: 1.4);
         }
         return BorderSide(color: borderColor, width: 1);
       }),
       backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
-        if (states.contains(WidgetState.disabled)) {
-          return filled ? mc.surfaceRecessed : mc.surfaceRecessed;
-        }
-        if (filled) return mc.accent;
+        if (states.contains(WidgetState.disabled)) return baseBg;
+        if (filled) return colorScheme.primary;
         if (states.contains(WidgetState.hovered)) {
-          return hoverColor ?? mc.surfaceHover;
+          return Color.alphaBlend(
+            (tone ?? colorScheme.primary).withValues(alpha: 0.08),
+            baseBg,
+          );
         }
-        return mc.surface;
+        return baseBg;
       }),
       foregroundColor: WidgetStateProperty.all<Color?>(foreground),
       overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
         if (states.contains(WidgetState.focused) ||
             states.contains(WidgetState.pressed)) {
-          return filled ? Colors.white.withValues(alpha: 0.14) : mc.accentSoft;
+          return filled
+              ? colorScheme.onPrimary.withValues(alpha: 0.14)
+              : mc.accentSoft;
         }
         return null;
       }),
       textStyle: WidgetStateProperty.all<TextStyle?>(
         (Theme.of(context).textTheme.labelLarge ?? const TextStyle()).copyWith(
-          fontSize: compact ? 11.5 : 12.5,
+          fontSize: compact ? 12 : 12.5,
           fontWeight: FontWeight.w600,
         ),
       ),
       padding: WidgetStateProperty.all<EdgeInsetsGeometry>(
-        EdgeInsets.symmetric(horizontal: compact ? 9 : 13),
+        EdgeInsets.symmetric(horizontal: compact ? 10 : 14),
       ),
-      minimumSize: WidgetStateProperty.all<Size>(Size(0, compact ? 30 : 34)),
+      minimumSize: WidgetStateProperty.all<Size>(Size(0, compact ? 32 : 36)),
       shape: WidgetStateProperty.all<OutlinedBorder>(
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       elevation: WidgetStateProperty.all<double>(0),
     );
@@ -134,10 +153,16 @@ class TemplateDeployActionButton extends StatelessWidget {
               valueColor: AlwaysStoppedAnimation<Color>(foreground),
             ),
           )
-        : Icon(icon, size: compact ? 14 : 15, color: foreground);
+        : Icon(icon, size: compact ? 15 : 16, color: foreground);
     final child = Row(
       mainAxisSize: MainAxisSize.min,
-      children: [iconWidget, const SizedBox(width: 6), Text(label)],
+      children: [
+        iconWidget,
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ],
     );
 
     return filled
@@ -179,37 +204,48 @@ class _TemplateDeployIconButtonState extends State<TemplateDeployIconButton> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
+    final enabled = widget.onPressed != null;
     return MouseRegion(
-      cursor: SystemMouseCursors.click,
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: Semantics(
         button: true,
+        enabled: enabled,
         label: widget.tooltip,
         child: Tooltip(
           message: widget.tooltip,
           child: GestureDetector(
             onTap: widget.onPressed,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              width: 30,
-              height: 30,
+              duration: MeridianMotion.duration(
+                context,
+                MeridianMotion.short2,
+              ),
+              curve: MeridianMotion.standard,
+              width: 32,
+              height: 32,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: widget.active
                     ? mc.signalUpSoft
-                    : (_hovered ? mc.surfaceHover : Colors.transparent),
-                borderRadius: BorderRadius.circular(7),
+                    : (_hovered && enabled
+                          ? colorScheme.surfaceContainerHighest
+                          : Colors.transparent),
+                borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(
                 widget.icon,
-                size: 16,
-                color: widget.onPressed == null
-                    ? mc.inkMuted.withValues(alpha: 0.5)
+                size: 17,
+                color: !enabled
+                    ? colorScheme.onSurface.withValues(alpha: 0.32)
                     : widget.active
                     ? mc.signalUp
-                    : (_hovered ? mc.inkPrimary : mc.inkSecondary),
+                    : (_hovered
+                          ? colorScheme.onSurface
+                          : colorScheme.onSurfaceVariant),
               ),
             ),
           ),
@@ -219,7 +255,7 @@ class _TemplateDeployIconButtonState extends State<TemplateDeployIconButton> {
   }
 }
 
-/// 紧凑下拉框，复用主题 token；窄屏下由外层 Wrap 换行。
+/// 紧凑下拉框，对齐 M3 tonal surface 样式；窄屏下由外层 Wrap 换行。
 class TemplateMiniSelect<T> extends StatelessWidget {
   const TemplateMiniSelect({
     super.key,
@@ -234,29 +270,31 @@ class TemplateMiniSelect<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: mc.border),
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: value,
           isExpanded: true,
           isDense: true,
+          borderRadius: BorderRadius.circular(12),
           icon: Icon(
             Icons.keyboard_arrow_down_rounded,
-            size: 16,
-            color: mc.inkSecondary,
+            size: 18,
+            color: colorScheme.onSurfaceVariant,
           ),
-          dropdownColor: mc.surface,
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(fontSize: 13, color: mc.inkPrimary),
+          dropdownColor: colorScheme.surfaceContainerHigh,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            fontSize: 13,
+            color: colorScheme.onSurface,
+          ),
           items: items,
           onChanged: onChanged,
         ),
@@ -295,6 +333,7 @@ class _TemplateDeployFieldState extends State<TemplateDeployField> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -302,9 +341,9 @@ class _TemplateDeployFieldState extends State<TemplateDeployField> {
         Text(
           widget.label,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
-            color: mc.inkSecondary,
+            color: colorScheme.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 6),
@@ -313,19 +352,21 @@ class _TemplateDeployFieldState extends State<TemplateDeployField> {
           enabled: widget.enabled,
           obscureText: widget.obscureText && _obscured,
           keyboardType: widget.keyboardType,
-          style: TextStyle(fontSize: 13, color: mc.inkPrimary),
+          style: TextStyle(fontSize: 13, color: colorScheme.onSurface),
           decoration: InputDecoration(
             hintText: widget.hintText ?? widget.helperText,
             helperText: widget.helperText,
             helperMaxLines: widget.helperText == null ? null : 2,
             filled: true,
-            fillColor: mc.surfaceRecessed,
+            fillColor: colorScheme.surfaceContainerHighest.withValues(
+              alpha: 0.45,
+            ),
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 12,
               vertical: 10,
             ),
-            hintStyle: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+            hintStyle: TextStyle(fontSize: 12, color: mc.inkMuted),
             suffixIcon: widget.obscureText
                 ? IconButton(
                     tooltip: _obscured ? '显示密码' : '隐藏密码',
@@ -335,7 +376,7 @@ class _TemplateDeployFieldState extends State<TemplateDeployField> {
                           ? Icons.visibility_outlined
                           : Icons.visibility_off_outlined,
                       size: 17,
-                      color: mc.inkSecondary,
+                      color: colorScheme.onSurfaceVariant,
                     ),
                     onPressed: widget.enabled
                         ? () => setState(() => _obscured = !_obscured)
@@ -343,16 +384,16 @@ class _TemplateDeployFieldState extends State<TemplateDeployField> {
                   )
                 : null,
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: mc.border),
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: colorScheme.outlineVariant),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: mc.border),
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: colorScheme.outlineVariant),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: mc.accent, width: 1.3),
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: colorScheme.primary, width: 1.4),
             ),
           ),
         ),
@@ -382,19 +423,19 @@ class TemplateSectionHeaderWithTrailing extends StatelessWidget {
   final double threshold;
 
   Widget _buildTitleGroup(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 26,
-          height: 26,
+          width: 28,
+          height: 28,
           decoration: BoxDecoration(
-            color: mc.accent.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(7),
+            color: colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(8),
           ),
           alignment: Alignment.center,
-          child: Icon(icon, size: 15, color: mc.accent),
+          child: Icon(icon, size: 16, color: colorScheme.onPrimaryContainer),
         ),
         const SizedBox(width: 9),
         Flexible(
@@ -403,9 +444,9 @@ class TemplateSectionHeaderWithTrailing extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: 14.5,
               fontWeight: FontWeight.w600,
-              color: mc.inkPrimary,
+              color: colorScheme.onSurface,
             ),
           ),
         ),
@@ -441,7 +482,7 @@ class TemplateSectionHeaderWithTrailing extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MeridianSectionHeader(title: title, icon: icon, badge: badge),
+            _buildTitleGroup(context),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: trailing),
           ],
@@ -466,28 +507,28 @@ class TemplateInfoBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
-    final tint = tone ?? mc.accent;
+    final colorScheme = Theme.of(context).colorScheme;
+    final tint = tone ?? colorScheme.primary;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: mc.border),
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 15, color: tint),
+          Icon(icon, size: 16, color: tint),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               text,
               style: TextStyle(
-                fontSize: 11.5,
-                height: 1.5,
-                color: mc.inkSecondary,
+                fontSize: 12,
+                height: 1.45,
+                color: colorScheme.onSurfaceVariant,
               ),
             ),
           ),

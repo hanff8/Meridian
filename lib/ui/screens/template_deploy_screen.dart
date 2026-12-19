@@ -814,23 +814,30 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(hPad, hPad, hPad, 0),
-          child: MeridianPageHeader(
-            title: '模板与部署',
-            actions: [
-              if (!_loadingRecipes && _selectedTab == 0)
-                ConfigWorkspace(
-                  controller: widget.controller,
-                  request: _request(_activeRecipe),
-                  onPatch: (patch) =>
-                      _updateRecipe(_activeRecipe.copyWith(overrides: patch)),
-                  onLoaded: () =>
-                      setState(() => _previewMode = GeneratorPreviewMode.edit),
-                  onUndo: _undoReplacement,
-                ),
-            ],
-            badge: _draft.manual
-                ? const MeridianPill(text: '手动草稿', mono: false)
-                : null,
+          child: LayoutBuilder(
+            builder: (context, constraints) => MeridianPageHeader(
+              title: '模板与部署',
+              actions: [
+                if (!_loadingRecipes && _selectedTab == 0)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                    child: ConfigWorkspace(
+                      controller: widget.controller,
+                      request: _request(_activeRecipe),
+                      onPatch: (patch) => _updateRecipe(
+                        _activeRecipe.copyWith(overrides: patch),
+                      ),
+                      onLoaded: () => setState(
+                        () => _previewMode = GeneratorPreviewMode.edit,
+                      ),
+                      onUndo: _undoReplacement,
+                    ),
+                  ),
+              ],
+              badge: _draft.manual
+                  ? const MeridianPill(text: '手动草稿', mono: false)
+                  : null,
+            ),
           ),
         ),
         const SizedBox(height: 10),

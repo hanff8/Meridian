@@ -46,6 +46,7 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     final draft = widget.draft;
     final hasJson = draft.hasConfig;
@@ -56,53 +57,76 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
         '手动草稿已暂停自动更新。用「编辑字段」继续修改，或重新生成以恢复方案。',
       ...draft.warnings,
     ];
+    final dnsCount = report?.valid == true ? report!.dns.totalRules : 0;
+    final routeCount = report?.valid == true ? report!.route.totalRules : 0;
+
     final panel = MeridianCard(
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-            child: Row(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Icon(Icons.data_object_rounded, size: 19, color: mc.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'config.json',
-                    style: MeridianTheme.mono(
-                      size: 14,
-                      weight: FontWeight.w600,
-                      color: mc.inkPrimary,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.data_object_rounded,
+                      size: 18,
+                      color: colorScheme.primary,
                     ),
+                    const SizedBox(width: 7),
+                    Text(
+                      'config.json',
+                      style: MeridianTheme.mono(
+                        size: 14,
+                        weight: FontWeight.w700,
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    MeridianPill(
+                      text: draft.generating
+                          ? '生成中…'
+                          : draft.error != null
+                          ? '生成失败'
+                          : draft.manual
+                          ? '手动编辑'
+                          : hasJson
+                          ? '已生成'
+                          : '空草稿',
+                      dotColor: draft.error != null
+                          ? mc.danger
+                          : draft.canUse
+                          ? mc.signalUp
+                          : mc.inkMuted,
+                      fg: draft.error != null
+                          ? mc.danger
+                          : draft.canUse
+                          ? mc.signalUp
+                          : colorScheme.onSurfaceVariant,
+                      bg: draft.error != null
+                          ? mc.dangerSoft
+                          : draft.canUse
+                          ? mc.signalUpSoft
+                          : colorScheme.surfaceContainerHighest,
+                    ),
+                  ],
+                ),
+                if (draft.error == null && hasJson)
+                  _InlineMetricsStrip(
+                    showNodes: !draft.manual,
+                    nodeCount: draft.nodeCount,
+                    groupCount: draft.groupTags.length,
+                    dnsCount: dnsCount,
+                    routeCount: routeCount,
                   ),
-                ),
-                MeridianPill(
-                  text: draft.generating
-                      ? '生成中…'
-                      : draft.error != null
-                      ? '生成失败'
-                      : draft.manual
-                      ? '手动编辑'
-                      : hasJson
-                      ? '已生成'
-                      : '空草稿',
-                  dotColor: draft.error != null
-                      ? mc.danger
-                      : draft.canUse
-                      ? mc.signalUp
-                      : mc.inkMuted,
-                  fg: draft.error != null
-                      ? mc.danger
-                      : draft.canUse
-                      ? mc.signalUp
-                      : mc.inkSecondary,
-                  bg: draft.error != null
-                      ? mc.dangerSoft
-                      : draft.canUse
-                      ? mc.signalUpSoft
-                      : mc.surfaceRecessed,
-                ),
               ],
             ),
           ),
@@ -113,39 +137,12 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
               borderRadius: BorderRadius.circular(999),
             ),
           ),
-          if (draft.error == null && hasJson)
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16),
-              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
-              decoration: BoxDecoration(
-                color: mc.surfaceRecessed,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Row(
-                children: [
-                  if (!draft.manual) ...[
-                    _stat(context, '有效节点', draft.nodeCount),
-                    _stat(context, '策略组', draft.groupTags.length),
-                  ],
-                  _stat(
-                    context,
-                    'DNS 规则',
-                    report?.valid == true ? report!.dns.totalRules : 0,
-                  ),
-                  _stat(
-                    context,
-                    '路由规则',
-                    report?.valid == true ? report!.route.totalRules : 0,
-                  ),
-                ],
-              ),
-            ),
           if (!draft.manual &&
               draft.error == null &&
               hasJson &&
               (draft.filteredOutCount > 0 || draft.duplicateCount > 0))
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
               child: Text(
                 '节点清洗：已滤除 ${draft.filteredOutCount} 个（其中重复 ${draft.duplicateCount} 个）',
                 style: TextStyle(fontSize: 11, color: mc.inkMuted),
@@ -153,17 +150,18 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
             ),
           if (messages.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 84),
+                constraints: const BoxConstraints(maxHeight: 80),
                 child: SingleChildScrollView(
                   primary: false,
                   child: _WarningsBanner(warnings: messages),
                 ),
               ),
             ),
+          Divider(height: 1, color: colorScheme.outlineVariant),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -217,7 +215,7 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
     );
     return LayoutBuilder(
       builder: (context, box) {
-        final minHeight = box.maxWidth < 430 ? 530.0 : 420.0;
+        final minHeight = box.maxWidth < 430 ? 520.0 : 420.0;
         if (box.maxHeight >= minHeight) return panel;
         return SingleChildScrollView(
           primary: false,
@@ -226,33 +224,6 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
       },
     );
   }
-
-  Widget _stat(BuildContext context, String label, int count) => Expanded(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(fontSize: 11.5, color: context.mc.inkSecondary),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              '$count',
-              style: MeridianTheme.tabular(
-                size: 14.5,
-                weight: FontWeight.w700,
-                color: context.mc.inkPrimary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 
   Widget _buildBody(
     BuildContext context,
@@ -287,6 +258,7 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
         },
       );
     }
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     return TextField(
       controller: draft.controller,
@@ -296,25 +268,68 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
       textAlignVertical: TextAlignVertical.top,
       style: MeridianTheme.mono(
         size: 13,
-        color: mc.inkPrimary,
+        color: colorScheme.onSurface,
       ).copyWith(height: 1.55),
       decoration: InputDecoration(
         hintText: '在这里粘贴 JSON，或选择方案生成配置',
         hintStyle: TextStyle(fontSize: 12, color: mc.inkMuted),
         filled: true,
-        fillColor: mc.surfaceRecessed,
+        fillColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.42),
         contentPadding: const EdgeInsets.all(12),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: mc.border),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: colorScheme.outlineVariant),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: mc.border),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: colorScheme.outlineVariant),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: mc.accent, width: 1.3),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: colorScheme.primary, width: 1.4),
+        ),
+      ),
+    );
+  }
+}
+
+/// 紧凑内联指标条，自动换行不裁切。
+class _InlineMetricsStrip extends StatelessWidget {
+  const _InlineMetricsStrip({
+    required this.showNodes,
+    required this.nodeCount,
+    required this.groupCount,
+    required this.dnsCount,
+    required this.routeCount,
+  });
+
+  final bool showNodes;
+  final int nodeCount;
+  final int groupCount;
+  final int dnsCount;
+  final int routeCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final items = <String>[
+      if (showNodes) '有效节点 $nodeCount',
+      if (showNodes) '策略组 $groupCount',
+      'DNS $dnsCount',
+      '路由 $routeCount',
+    ];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        items.join(' · '),
+        style: MeridianTheme.tabular(
+          size: 11.5,
+          weight: FontWeight.w600,
+          color: colorScheme.onSurfaceVariant,
         ),
       ),
     );
@@ -334,13 +349,12 @@ class _PreviewModeToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.all(2),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: mc.border),
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -386,26 +400,29 @@ class _ModeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
+    final duration = MeridianMotion.duration(context, MeridianMotion.short2);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      borderRadius: BorderRadius.circular(7),
+      child: AnimatedContainer(
+        duration: duration,
+        curve: MeridianMotion.standard,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
         decoration: BoxDecoration(
-          color: selected ? mc.surface : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
+          color: selected ? colorScheme.secondaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: !enabled
-                ? mc.inkMuted.withValues(alpha: 0.5)
+                ? colorScheme.onSurface.withValues(alpha: 0.35)
                 : selected
-                ? mc.inkPrimary
-                : mc.inkSecondary,
+                ? colorScheme.onSecondaryContainer
+                : colorScheme.onSurfaceVariant,
           ),
         ),
       ),
@@ -422,11 +439,10 @@ class _WarningsBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
         color: mc.warningSoft,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: mc.warning.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -462,27 +478,28 @@ class _PreviewFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: mc.border, width: 1)),
+        border: Border(
+          top: BorderSide(color: colorScheme.outlineVariant, width: 1),
+        ),
       ),
       child: Wrap(
         spacing: 8,
         runSpacing: 8,
         alignment: WrapAlignment.end,
         children: [
-          TemplateDeployActionButton(
-            label: '保存为本地配置文件',
-            icon: Icons.save_as_outlined,
+          OutlinedButton.icon(
             onPressed: hasJson ? onSaveAsProfile : null,
+            icon: const Icon(Icons.save_as_outlined, size: 17),
+            label: const Text('保存为本地配置文件'),
           ),
-          TemplateDeployActionButton(
-            label: '导入为当前配置',
-            icon: Icons.check_circle_outline,
-            filled: true,
+          FilledButton.icon(
             onPressed: hasJson ? onImportConfig : null,
+            icon: const Icon(Icons.check_circle_outline, size: 17),
+            label: const Text('导入为当前配置'),
           ),
         ],
       ),

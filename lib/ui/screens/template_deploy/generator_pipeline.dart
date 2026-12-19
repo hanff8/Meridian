@@ -55,6 +55,7 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     final report = widget.report;
     if (!report.valid) {
@@ -73,42 +74,52 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
       );
     }
 
-    final bannerAccent = report.defaultsToProxy ? mc.accent : mc.signalUp;
+    final bannerAccent = report.defaultsToProxy
+        ? colorScheme.primary
+        : mc.signalUp;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: bannerAccent.withValues(alpha: 0.07),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: bannerAccent.withValues(alpha: 0.25)),
+            color: bannerAccent.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.south_rounded, size: 15, color: bannerAccent),
+              Padding(
+                padding: const EdgeInsets.only(top: 1.5),
+                child: Icon(Icons.south_rounded, size: 15, color: bannerAccent),
+              ),
               const SizedBox(width: 7),
               Expanded(
-                child: Text(
-                  _orderBannerText(report),
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    height: 1.4,
-                    color: mc.inkPrimary,
-                  ),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      _orderBannerText(report),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.4,
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                    if (report.fakeIpEnabled)
+                      MeridianPill(
+                        text: 'FakeIP',
+                        fg: mc.warning,
+                        bg: mc.warningSoft,
+                        mono: true,
+                      ),
+                  ],
                 ),
               ),
-              if (report.fakeIpEnabled) ...[
-                const SizedBox(width: 6),
-                MeridianPill(
-                  text: 'FakeIP',
-                  fg: mc.warning,
-                  bg: mc.warningSoft,
-                  mono: true,
-                ),
-              ],
             ],
           ),
         ),
@@ -116,7 +127,8 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              if (constraints.maxWidth >= 520) {
+              // 仅在超宽预览区（>= 760px）双列并排；普通桌面窗口用全宽分段标签彻底杜绝裁切。
+              if (constraints.maxWidth >= 760) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -149,26 +161,37 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _PipelineSubTab(
-                          label: 'DNS 规则 (${report.dns.totalRules})',
-                          selected: _narrowTab == 0,
-                          onTap: () => setState(() => _narrowTab = 0),
-                        ),
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerHighest.withValues(
+                        alpha: 0.7,
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: _PipelineSubTab(
-                          label: '路由规则 (${report.route.totalRules})',
-                          selected: _narrowTab == 1,
-                          onTap: () => setState(() => _narrowTab = 1),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _PipelineSubTab(
+                            icon: Icons.dns_outlined,
+                            label: 'DNS 规则 (${report.dns.totalRules})',
+                            selected: _narrowTab == 0,
+                            onTap: () => setState(() => _narrowTab = 0),
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: _PipelineSubTab(
+                            icon: Icons.alt_route_rounded,
+                            label: '路由规则 (${report.route.totalRules})',
+                            selected: _narrowTab == 1,
+                            onTap: () => setState(() => _narrowTab = 1),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Expanded(
                     child: _narrowTab == 0
                         ? _PipelineColumn(
@@ -202,41 +225,66 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
 
 class _PipelineSubTab extends StatelessWidget {
   const _PipelineSubTab({
+    required this.icon,
     required this.label,
     required this.selected,
     required this.onTap,
   });
 
+  final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
+    final duration = MeridianMotion.duration(context, MeridianMotion.short2);
     return Material(
-      color: selected ? mc.accentSoft : mc.surfaceRecessed,
+      color: Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected ? mc.accent.withValues(alpha: 0.45) : mc.border,
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: AnimatedContainer(
+            duration: duration,
+            curve: MeridianMotion.standard,
+            padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+            decoration: BoxDecoration(
+              color: selected
+                  ? colorScheme.secondaryContainer
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
             ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? mc.accent : mc.inkSecondary,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 14.5,
+                  color: selected
+                      ? colorScheme.onSecondaryContainer
+                      : colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected
+                          ? colorScheme.onSecondaryContainer
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -266,12 +314,13 @@ class _PipelineColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     return Container(
       decoration: BoxDecoration(
-        color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: mc.border),
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.36),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -280,8 +329,8 @@ class _PipelineColumn extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
             child: Row(
               children: [
-                Icon(icon, size: 15, color: mc.accent),
-                const SizedBox(width: 6),
+                Icon(icon, size: 16, color: colorScheme.primary),
+                const SizedBox(width: 7),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -291,31 +340,36 @@ class _PipelineColumn extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
-                          color: mc.inkPrimary,
+                          color: colorScheme.onSurface,
                         ),
                       ),
                       Text(
                         subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
+                        style: MeridianTheme.mono(
+                          size: 10.5,
+                          color: mc.inkMuted,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 MeridianPill(
                   text: pipeline.enabled ? '${pipeline.totalRules} 条' : '已关闭',
-                  fg: pipeline.enabled ? mc.inkSecondary : mc.inkMuted,
-                  bg: mc.surface,
-                  borderColor: mc.border,
+                  fg: pipeline.enabled
+                      ? colorScheme.onSurfaceVariant
+                      : mc.inkMuted,
+                  bg: colorScheme.surfaceContainerLow,
+                  borderColor: colorScheme.outlineVariant,
                   mono: true,
                 ),
               ],
             ),
           ),
-          Divider(height: 1, thickness: 1, color: mc.borderSubtle),
+          Divider(height: 1, color: colorScheme.outlineVariant),
           Expanded(
             child: !pipeline.enabled
                 ? Center(
@@ -346,7 +400,7 @@ class _PipelineColumn extends StatelessWidget {
                                 )
                               : null,
                         ),
-                        _FlowArrowDivider(color: mc.borderStrong),
+                        _FlowArrowDivider(color: colorScheme.outlineVariant),
                       ],
                       _FinalFallbackCard(pipeline: pipeline),
                     ],
@@ -366,11 +420,9 @@ class _FlowArrowDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(left: 14),
+      padding: const EdgeInsets.only(left: 14, top: 2, bottom: 2),
       child: Row(
-        children: [
-          Icon(Icons.arrow_downward_rounded, size: 11, color: color),
-        ],
+        children: [Icon(Icons.arrow_downward_rounded, size: 12, color: color)],
       ),
     );
   }
@@ -405,28 +457,29 @@ class _PipelineStageCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     final toneColor = _toneColor(mc, stage.tone);
     final highlighted = stage.isDomainPriorityStage;
     final canExpand = onToggleExpand != null;
 
     return Material(
-      color: mc.surface,
-      borderRadius: BorderRadius.circular(9),
+      color: colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(11),
       child: InkWell(
         onTap: onToggleExpand,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(11),
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(11),
             border: Border.all(
               color: highlighted
                   ? toneColor.withValues(alpha: 0.42)
-                  : mc.border,
+                  : colorScheme.outlineVariant,
             ),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
             child: IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -435,11 +488,11 @@ class _PipelineStageCard extends StatelessWidget {
                     width: highlighted ? 3.5 : 2.5,
                     color: highlighted
                         ? toneColor
-                        : toneColor.withValues(alpha: 0.35),
+                        : toneColor.withValues(alpha: 0.38),
                   ),
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -452,7 +505,7 @@ class _PipelineStageCard extends StatelessWidget {
                                 ),
                                 decoration: BoxDecoration(
                                   color: _toneSoft(mc, stage.tone),
-                                  borderRadius: BorderRadius.circular(4),
+                                  borderRadius: BorderRadius.circular(5),
                                 ),
                                 child: Text(
                                   stage.indexBadge,
@@ -470,11 +523,11 @@ class _PipelineStageCard extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 12.5,
                                     fontWeight: highlighted
                                         ? FontWeight.w700
                                         : FontWeight.w600,
-                                    color: mc.inkPrimary,
+                                    color: colorScheme.onSurface,
                                   ),
                                 ),
                               ),
@@ -506,7 +559,7 @@ class _PipelineStageCard extends StatelessWidget {
                                       ? Icons.keyboard_arrow_up_rounded
                                       : Icons.keyboard_arrow_down_rounded,
                                   size: 16,
-                                  color: mc.inkMuted,
+                                  color: colorScheme.onSurfaceVariant,
                                 ),
                               ],
                             ],
@@ -521,7 +574,7 @@ class _PipelineStageCard extends StatelessWidget {
                                 stage.matcher,
                                 style: MeridianTheme.mono(
                                   size: 10.5,
-                                  color: mc.inkSecondary,
+                                  color: colorScheme.onSurfaceVariant,
                                 ),
                               ),
                               for (final target in stage.targets)
@@ -560,8 +613,7 @@ class _PipelineStageCard extends StatelessWidget {
                             const SizedBox(height: 7),
                             Divider(
                               height: 1,
-                              thickness: 1,
-                              color: mc.borderSubtle,
+                              color: colorScheme.outlineVariant,
                             ),
                             const SizedBox(height: 6),
                             for (final detail in stage.details)
@@ -585,7 +637,7 @@ class _PipelineStageCard extends StatelessWidget {
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 11,
-                                          color: mc.inkSecondary,
+                                          color: colorScheme.onSurfaceVariant,
                                         ),
                                       ),
                                     ),
@@ -623,6 +675,7 @@ class _FinalFallbackCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     final color = switch (pipeline.finalTone) {
       RuleStageTone.direct => mc.signalUp,
@@ -632,11 +685,11 @@ class _FinalFallbackCard extends StatelessWidget {
       RuleStageTone.system => mc.inkSecondary,
     };
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+      padding: const EdgeInsets.fromLTRB(11, 10, 11, 10),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: color.withValues(alpha: 0.48), width: 1.2),
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: color.withValues(alpha: 0.45), width: 1.2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -654,7 +707,7 @@ class _FinalFallbackCard extends StatelessWidget {
                   style: MeridianTheme.mono(
                     size: 10,
                     weight: FontWeight.w700,
-                    color: Theme.of(context).colorScheme.onPrimary,
+                    color: colorScheme.onPrimary,
                   ),
                 ),
               ),
@@ -665,9 +718,9 @@ class _FinalFallbackCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
-                    color: mc.inkPrimary,
+                    color: colorScheme.onSurface,
                   ),
                 ),
               ),
@@ -689,7 +742,7 @@ class _FinalFallbackCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 height: 1.4,
-                color: mc.inkSecondary,
+                color: colorScheme.onSurfaceVariant,
               ),
             ),
           ],
