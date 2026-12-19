@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/models/telemetry_snapshot.dart';
+import '../../theme/meridian_glass.dart';
 import '../../theme/meridian_theme.dart';
 import 'connection_badges.dart';
 import 'connection_models.dart';
@@ -173,12 +174,26 @@ class ConnectionTableHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: isGlass
+            ? colorScheme.surfaceContainerLow.withValues(
+                alpha: isDark ? 0.44 : 0.68,
+              )
+            : colorScheme.surfaceContainerLow,
         border: Border(
-          bottom: BorderSide(color: colorScheme.outlineVariant, width: 1),
+          bottom: BorderSide(
+            color: isGlass
+                ? (isDark
+                      ? Colors.white.withValues(alpha: 0.1)
+                      : colorScheme.outlineVariant.withValues(alpha: 0.55))
+                : colorScheme.outlineVariant,
+            width: 1,
+          ),
         ),
       ),
       child: Padding(
@@ -388,6 +403,7 @@ class _ConnectionTableRow extends StatelessWidget {
     final mc = context.mc;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
     final colorScheme = theme.colorScheme;
     final item = entry.view.item;
     final closed = entry.view.closed;
@@ -395,7 +411,7 @@ class _ConnectionTableRow extends StatelessWidget {
     final rowBg = isEven
         ? Colors.transparent
         : colorScheme.surfaceContainerLow.withValues(
-            alpha: isDark ? 0.45 : 0.65,
+            alpha: isGlass ? (isDark ? 0.24 : 0.38) : (isDark ? 0.45 : 0.65),
           );
 
     final columns = _ConnectionColumnsRow(
@@ -580,14 +596,19 @@ class _ConnectionCompactCard extends StatelessWidget {
     final mc = context.mc;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
     final colorScheme = theme.colorScheme;
     final item = entry.view.item;
     final closed = entry.view.closed;
     final hasProcess = entry.processKey.isNotEmpty;
 
     final cardBg = closed
-        ? colorScheme.surfaceContainerLow.withValues(alpha: isDark ? 0.55 : 0.7)
-        : colorScheme.surface;
+        ? colorScheme.surfaceContainerLow.withValues(
+            alpha: isGlass ? (isDark ? 0.34 : 0.5) : (isDark ? 0.55 : 0.7),
+          )
+        : (isGlass
+              ? colorScheme.surface.withValues(alpha: isDark ? 0.48 : 0.72)
+              : colorScheme.surface);
 
     final statsRow = FittedBox(
       fit: BoxFit.scaleDown,
@@ -738,14 +759,16 @@ class _ConnectionCompactCard extends StatelessWidget {
       ),
     );
 
-    final radius = BorderRadius.circular(10);
+    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: radius,
         border: Border.all(
-          color: colorScheme.outlineVariant,
-          width: 0.75,
+          color: isGlass
+              ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.55)
+              : colorScheme.outlineVariant,
+          width: isGlass ? 1.0 : 0.75,
         ),
       ),
       child: Material(
@@ -790,7 +813,7 @@ class _CompactActionIcon extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(MeridianTheme.radiusBadge),
           hoverColor: onTap == null ? Colors.transparent : hoverColor,
           onTap: onTap,
           child: SizedBox(

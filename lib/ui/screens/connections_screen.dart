@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/models/telemetry_snapshot.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/dynamic_rule_dialog.dart';
@@ -430,7 +431,27 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
               .map((item) => item.label)
               .firstOrNull;
 
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
+    final surfaceBorderColor = isGlass
+        ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.56)
+        : colorScheme.outlineVariant.withValues(alpha: 0.78);
+    final toolbarBg = isGlass
+        ? colorScheme.surfaceContainerLow.withValues(alpha: isDark ? 0.46 : 0.66)
+        : Colors.transparent;
+    final tableBg = isGlass
+        ? colorScheme.surfaceContainerLowest.withValues(
+            alpha: isDark ? 0.42 : 0.62,
+          )
+        : colorScheme.surfaceContainerLowest;
+    final innerDividerColor = isGlass
+        ? (isDark
+              ? Colors.white.withValues(alpha: 0.1)
+              : colorScheme.outlineVariant.withValues(alpha: 0.55))
+        : colorScheme.outlineVariant.withValues(alpha: 0.72);
+
     final content = LayoutBuilder(
       builder: (context, constraints) {
         final showSidebar =
@@ -440,52 +461,54 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
         final mainWorkspace = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                compact ? 12 : 16,
-                compact ? 12 : 14,
-                compact ? 12 : 16,
-                10,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _ConnectionsTopBar(
-                    viewMode: _viewMode,
-                    onViewModeChanged: _setViewMode,
-                    totalCount: totalCount,
-                    filteredCount: filtered.length,
-                    connected: ctrl.isConnected,
-                    paused: _paused,
-                    keepClosed: _keepClosed,
-                    hasConnections: ctrl.connections.isNotEmpty,
-                    onTogglePaused: _togglePaused,
-                    onToggleKeepClosed: _toggleKeepClosed,
-                    onQuickRule: _openQuickDynamicRule,
-                    onCloseAll: ctrl.closeAllConnections,
-                  ),
-                  const SizedBox(height: 10),
-                  _ConnectionsFilterStrip(
-                    query: _query,
-                    onQueryChanged: (v) => setState(() => _query = v),
-                    networkFilter: _networkFilter,
-                    onNetworkChanged: (v) => setState(() => _networkFilter = v),
-                    policyFilter: _policyFilter,
-                    onPolicyChanged: (v) => setState(() => _policyFilter = v),
-                    showFacetButton: ctrl.isConnected && !showSidebar,
-                    facetMode: _facetMode,
-                    selectedFacetLabel: selectedFacetLabel,
-                    onOpenFacetSheet: _openFacetSheet,
-                  ),
-                ],
+            ColoredBox(
+              color: toolbarBg,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  compact ? 12 : 16,
+                  compact ? 12 : 14,
+                  compact ? 12 : 16,
+                  10,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _ConnectionsTopBar(
+                      viewMode: _viewMode,
+                      onViewModeChanged: _setViewMode,
+                      totalCount: totalCount,
+                      filteredCount: filtered.length,
+                      connected: ctrl.isConnected,
+                      paused: _paused,
+                      keepClosed: _keepClosed,
+                      hasConnections: ctrl.connections.isNotEmpty,
+                      onTogglePaused: _togglePaused,
+                      onToggleKeepClosed: _toggleKeepClosed,
+                      onQuickRule: _openQuickDynamicRule,
+                      onCloseAll: ctrl.closeAllConnections,
+                    ),
+                    const SizedBox(height: 10),
+                    _ConnectionsFilterStrip(
+                      query: _query,
+                      onQueryChanged: (v) => setState(() => _query = v),
+                      networkFilter: _networkFilter,
+                      onNetworkChanged: (v) =>
+                          setState(() => _networkFilter = v),
+                      policyFilter: _policyFilter,
+                      onPolicyChanged: (v) => setState(() => _policyFilter = v),
+                      showFacetButton: ctrl.isConnected && !showSidebar,
+                      facetMode: _facetMode,
+                      selectedFacetLabel: selectedFacetLabel,
+                      onOpenFacetSheet: _openFacetSheet,
+                    ),
+                  ],
+                ),
               ),
             ),
-            Divider(height: 1, thickness: 1, color: colorScheme.outlineVariant),
+            Divider(height: 1, thickness: 1, color: innerDividerColor),
             Expanded(
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerLowest,
-                ),
+                decoration: BoxDecoration(color: tableBg),
                 child: AnimatedSwitcher(
                   duration: MeridianMotion.duration(
                     context,
@@ -528,24 +551,53 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
           return mainWorkspace;
         }
 
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ConnectionFacetSidebar(
-              facetMode: _facetMode,
-              facets: activeFacets,
-              selectedKey: _selectedFacetKey,
-              onFacetModeChanged: (mode) {
-                if (_facetMode == mode) return;
-                setState(() {
-                  _facetMode = mode;
-                  _selectedFacetKey = '';
-                });
-              },
-              onSelectKey: (key) => setState(() => _selectedFacetKey = key),
-            ),
-            Expanded(child: mainWorkspace),
-          ],
+        final cardRadius = BorderRadius.circular(MeridianTheme.radiusCard);
+        final cardBg = isGlass
+            ? colorScheme.surfaceContainerLow.withValues(
+                alpha: isDark ? 0.34 : 0.48,
+              )
+            : colorScheme.surfaceContainerLowest;
+
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConnectionFacetSidebar(
+                facetMode: _facetMode,
+                facets: activeFacets,
+                selectedKey: _selectedFacetKey,
+                onFacetModeChanged: (mode) {
+                  if (_facetMode == mode) return;
+                  setState(() {
+                    _facetMode = mode;
+                    _selectedFacetKey = '';
+                  });
+                },
+                onSelectKey: (key) => setState(() => _selectedFacetKey = key),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: cardRadius,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: cardBg,
+                      borderRadius: cardRadius,
+                    ),
+                    foregroundDecoration: BoxDecoration(
+                      borderRadius: cardRadius,
+                      border: Border.all(
+                        color: surfaceBorderColor,
+                        width: 1,
+                      ),
+                    ),
+                    child: mainWorkspace,
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -661,13 +713,22 @@ class _ViewModeSegmented extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
     final duration = MeridianMotion.duration(context, MeridianMotion.short2);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: cs.outlineVariant),
+        color: isGlass
+            ? cs.surfaceContainerHigh.withValues(alpha: isDark ? 0.45 : 0.65)
+            : cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
+        border: Border.all(
+          color: isGlass
+              ? Colors.white.withValues(alpha: isDark ? 0.12 : 0.5)
+              : cs.outlineVariant,
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(3),
@@ -704,10 +765,11 @@ class _ViewModeItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final itemRadius = BorderRadius.circular(MeridianTheme.radiusBadge);
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: itemRadius,
         onTap: onTap,
         child: AnimatedContainer(
           duration: duration,
@@ -715,7 +777,7 @@ class _ViewModeItem extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             color: selected ? cs.surface : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: itemRadius,
           ),
           child: Text(
             label,
@@ -752,7 +814,10 @@ class _TopActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
     final mc = context.mc;
     final enabled = onPressed != null;
     final fg = !enabled
@@ -766,17 +831,21 @@ class _TopActionButton extends StatelessWidget {
         ? cs.secondaryContainer
         : danger && enabled
         ? mc.dangerSoft
-        : cs.surfaceContainerLow;
+        : (isGlass
+              ? cs.surfaceContainerLow.withValues(alpha: isDark ? 0.45 : 0.68)
+              : cs.surfaceContainerLow);
     final border = active
         ? cs.primary.withValues(alpha: 0.35)
         : danger && enabled
         ? mc.danger.withValues(alpha: 0.25)
-        : cs.outlineVariant;
+        : (isGlass
+              ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.5)
+              : cs.outlineVariant);
 
     final button = Material(
       color: bg,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
         side: BorderSide(color: border),
       ),
       clipBehavior: Clip.antiAlias,
@@ -835,7 +904,18 @@ class _ConnectionsFilterStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
+    final controlBorder = isGlass
+        ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.5)
+        : cs.outlineVariant;
+    final controlFill = isGlass
+        ? cs.surfaceContainerLow.withValues(alpha: isDark ? 0.46 : 0.68)
+        : cs.surfaceContainerLow;
+    final controlRadius = BorderRadius.circular(MeridianTheme.radiusControl);
+
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -859,9 +939,11 @@ class _ConnectionsFilterStrip extends StatelessWidget {
             ),
             backgroundColor: selectedFacetLabel != null
                 ? cs.secondaryContainer
-                : cs.surfaceContainerLow,
-            side: BorderSide(color: cs.outlineVariant),
-            shape: const StadiumBorder(),
+                : controlFill,
+            side: BorderSide(color: controlBorder),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(MeridianTheme.radiusBadge),
+            ),
             visualDensity: VisualDensity.compact,
             onPressed: onOpenFacetSheet,
           ),
@@ -892,17 +974,17 @@ class _ConnectionsFilterStrip extends StatelessWidget {
                   vertical: 0,
                 ),
                 filled: true,
-                fillColor: cs.surfaceContainerLow,
+                fillColor: controlFill,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(999),
-                  borderSide: BorderSide(color: cs.outlineVariant),
+                  borderRadius: controlRadius,
+                  borderSide: BorderSide(color: controlBorder),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(999),
-                  borderSide: BorderSide(color: cs.outlineVariant),
+                  borderRadius: controlRadius,
+                  borderSide: BorderSide(color: controlBorder),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: controlRadius,
                   borderSide: BorderSide(color: cs.primary, width: 1.4),
                 ),
               ),

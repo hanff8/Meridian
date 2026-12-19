@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/meridian_glass.dart';
 import '../../theme/meridian_motion.dart';
 import '../../theme/meridian_theme.dart';
 import 'connection_badges.dart';
@@ -30,22 +31,40 @@ class ConnectionFacetSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
+    final radius = BorderRadius.circular(MeridianTheme.radiusCard);
+    final bgColor = isGlass
+        ? colorScheme.surfaceContainerLow.withValues(
+            alpha: isDark ? 0.56 : 0.72,
+          )
+        : colorScheme.surfaceContainerLow;
+    final borderColor = isGlass
+        ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.56)
+        : colorScheme.outlineVariant.withValues(alpha: 0.78);
+
     return SizedBox(
       width: width,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerLow,
-          border: Border(
-            right: BorderSide(color: colorScheme.outlineVariant, width: 1),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Container(
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: radius,
           ),
-        ),
-        child: _ConnectionFacetContent(
-          facetMode: facetMode,
-          onFacetModeChanged: onFacetModeChanged,
-          facets: facets,
-          selectedKey: selectedKey,
-          onSelectKey: onSelectKey,
+          foregroundDecoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(color: borderColor, width: 1),
+          ),
+          child: _ConnectionFacetContent(
+            facetMode: facetMode,
+            onFacetModeChanged: onFacetModeChanged,
+            facets: facets,
+            selectedKey: selectedKey,
+            onSelectKey: onSelectKey,
+          ),
         ),
       ),
     );
@@ -212,14 +231,21 @@ class _FacetModeToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
     final duration = MeridianMotion.duration(context, MeridianMotion.short2);
 
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
+        color: isGlass
+            ? colorScheme.surfaceContainerHighest.withValues(
+                alpha: isDark ? 0.48 : 0.68,
+              )
+            : colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
       ),
       child: Row(
         children: [
@@ -270,7 +296,7 @@ class _ToggleSegment extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 6),
           decoration: BoxDecoration(
             color: selected ? colorScheme.primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(MeridianTheme.radiusBadge),
           ),
           child: Text(
             label,
@@ -371,11 +397,11 @@ class _FacetRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 1),
       child: Material(
         color: bgColor,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(MeridianTheme.radiusBadge),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(MeridianTheme.radiusBadge),
           child: SizedBox(
             height: 36,
             child: Padding(

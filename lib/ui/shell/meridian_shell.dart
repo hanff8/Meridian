@@ -21,6 +21,7 @@ import '../screens/subscriptions_screen.dart';
 import '../screens/substore_screen.dart';
 import '../screens/template_deploy_screen.dart';
 import '../screens/tools_screen.dart';
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
@@ -92,33 +93,54 @@ class _MeridianShellState extends State<MeridianShell> {
 
   void _pushTabPage(MeridianTab tab) {
     final mc = context.mc;
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
+    final backdrop = context.glassBackdrop;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (routeContext) => Scaffold(
-          backgroundColor: mc.canvas,
-          appBar: AppBar(
-            backgroundColor: colorScheme.surfaceContainerLow,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            toolbarHeight: 52,
-            title: Text(
-              tab.label,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: mc.inkPrimary,
+        builder: (routeContext) {
+          final scaffold = Scaffold(
+            backgroundColor: isGlass ? Colors.transparent : mc.canvas,
+            appBar: AppBar(
+              backgroundColor: isGlass
+                  ? Colors.transparent
+                  : colorScheme.surfaceContainerLow,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              toolbarHeight: 52,
+              title: Text(
+                tab.label,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: mc.inkPrimary,
+                ),
+              ),
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Divider(
+                  height: 1,
+                  color: isGlass
+                      ? Colors.white.withValues(alpha: isDark ? 0.1 : 0.45)
+                      : colorScheme.outlineVariant.withValues(alpha: 0.55),
+                ),
               ),
             ),
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(1),
-              child: Divider(height: 1, color: colorScheme.outlineVariant),
+            body: MeridianPushedRouteScope(
+              child: SafeArea(child: _pageFor(tab, pushed: true)),
             ),
-          ),
-          body: MeridianPushedRouteScope(
-            child: SafeArea(child: _pageFor(tab, pushed: true)),
-          ),
-        ),
+          );
+          if (isGlass) {
+            return MeridianGlassBackground(
+              backdrop: backdrop,
+              dark: isDark,
+              child: scaffold,
+            );
+          }
+          return scaffold;
+        },
       ),
     );
   }
@@ -169,6 +191,10 @@ class _MeridianShellState extends State<MeridianShell> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
     final ctrl = widget.controller;
 
     return LayoutBuilder(
@@ -176,48 +202,87 @@ class _MeridianShellState extends State<MeridianShell> {
         final isDesktop = constraints.maxWidth >= 820;
 
         if (isDesktop) {
-          return DragToResizeArea(
-            child: Column(
-              children: [
-                AppTitleBar(title: 'Meridian', controller: ctrl),
-                Expanded(
-                  child: Scaffold(
-                    backgroundColor: mc.canvas,
-                    body: Row(
-                      children: [
-                        _DesktopSidebar(
-                          controller: ctrl,
-                          selectedTab: _selectedTab,
-                          onSelect: _openTab,
-                        ),
-                        VerticalDivider(
-                          width: 1,
-                          thickness: 1,
-                          color: mc.border,
-                        ),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              if (!kIsWeb && Platform.isMacOS)
-                                const SizedBox(height: 10),
-                              Expanded(
-                                child: _TabStage(
-                                  controller: ctrl,
-                                  activeTab: _selectedTab,
-                                  visitedTabs: _visitedTabs,
-                                  alignTopCenter: true,
-                                  pageBuilder: (tab) => _pageFor(tab),
+          final stageRadius = BorderRadius.circular(MeridianTheme.radiusStage);
+          final stageBg = isGlass
+              ? colorScheme.surface.withValues(alpha: isDark ? 0.28 : 0.36)
+              : mc.canvas;
+          final stageBorderColor = isGlass
+              ? Colors.white.withValues(alpha: isDark ? 0.12 : 0.45)
+              : colorScheme.outlineVariant.withValues(alpha: 0.72);
+
+          final shellColumn = Column(
+            children: [
+              AppTitleBar(title: 'Meridian', controller: ctrl),
+              Expanded(
+                child: Scaffold(
+                  backgroundColor: Colors.transparent,
+                  body: Row(
+                    children: [
+                      _DesktopSidebar(
+                        controller: ctrl,
+                        selectedTab: _selectedTab,
+                        onSelect: _openTab,
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 0, 10, 10),
+                          child: ClipRRect(
+                            borderRadius: stageRadius,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: stageBg,
+                                borderRadius: stageRadius,
+                              ),
+                              foregroundDecoration: BoxDecoration(
+                                borderRadius: stageRadius,
+                                border: Border.all(
+                                  color: stageBorderColor,
+                                  width: 1,
                                 ),
                               ),
-                            ],
+                              child: Column(
+                                children: [
+                                  if (!kIsWeb && Platform.isMacOS)
+                                    const SizedBox(height: 10),
+                                  Expanded(
+                                    child: _TabStage(
+                                      controller: ctrl,
+                                      activeTab: _selectedTab,
+                                      visitedTabs: _visitedTabs,
+                                      alignTopCenter: true,
+                                      pageBuilder: (tab) => _pageFor(tab),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
+          );
+
+          return DragToResizeArea(
+            child: isGlass
+                ? Stack(
+                    children: [
+                      Positioned.fill(
+                        child: MeridianGlassBackground(
+                          backdrop: context.glassBackdrop,
+                          dark: isDark,
+                        ),
+                      ),
+                      shellColumn,
+                    ],
+                  )
+                : ColoredBox(
+                    color: colorScheme.surfaceContainerLow,
+                    child: shellColumn,
+                  ),
           );
         }
 
@@ -225,10 +290,10 @@ class _MeridianShellState extends State<MeridianShell> {
             ? _mobilePrimaryTabs.indexOf(_selectedTab)
             : 0;
 
-        return Scaffold(
-          backgroundColor: mc.canvas,
+        final mobileScaffold = Scaffold(
+          backgroundColor: isGlass ? Colors.transparent : mc.canvas,
           appBar: AppBar(
-            backgroundColor: mc.canvas,
+            backgroundColor: isGlass ? Colors.transparent : mc.canvas,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
             toolbarHeight: 56,
@@ -263,7 +328,11 @@ class _MeridianShellState extends State<MeridianShell> {
                       fg: ctrl.isConnected ? mc.signalUp : mc.inkMuted,
                       bg: ctrl.isConnected
                           ? mc.signalUpSoft
-                          : mc.surfaceRecessed,
+                          : (isGlass
+                                ? colorScheme.surface.withValues(
+                                    alpha: isDark ? 0.36 : 0.62,
+                                  )
+                                : mc.surfaceRecessed),
                     ),
                   ),
                 ),
@@ -272,8 +341,8 @@ class _MeridianShellState extends State<MeridianShell> {
             actions: [
               ValueListenableBuilder<bool>(
                 valueListenable: ctrl.darkModeListenable,
-                builder: (context, isDark, _) => IconButton(
-                  tooltip: isDark ? '切换浅色主题' : '切换暗色主题',
+                builder: (context, darkMode, _) => IconButton(
+                  tooltip: darkMode ? '切换浅色主题' : '切换暗色主题',
                   onPressed: ctrl.toggleDarkMode,
                   icon: AnimatedSwitcher(
                     duration: MeridianMotion.duration(
@@ -293,10 +362,10 @@ class _MeridianShellState extends State<MeridianShell> {
                       ),
                     ),
                     child: Icon(
-                      isDark
+                      darkMode
                           ? Icons.light_mode_outlined
                           : Icons.dark_mode_outlined,
-                      key: ValueKey<bool>(isDark),
+                      key: ValueKey<bool>(darkMode),
                       size: 21,
                     ),
                   ),
@@ -304,10 +373,6 @@ class _MeridianShellState extends State<MeridianShell> {
               ),
               const SizedBox(width: 4),
             ],
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(1),
-              child: Divider(height: 1, color: mc.canvas),
-            ),
           ),
           body: _TabStage(
             controller: ctrl,
@@ -317,18 +382,27 @@ class _MeridianShellState extends State<MeridianShell> {
           ),
           bottomNavigationBar: DecoratedBox(
             decoration: BoxDecoration(
+              color: isGlass
+                  ? colorScheme.surface.withValues(alpha: isDark ? 0.54 : 0.72)
+                  : colorScheme.surfaceContainer,
               border: Border(
                 top: BorderSide(
-                  color: Theme.of(context).colorScheme.outlineVariant,
+                  color: isGlass
+                      ? Colors.white.withValues(alpha: isDark ? 0.12 : 0.5)
+                      : colorScheme.outlineVariant.withValues(alpha: 0.6),
                   width: 1,
                 ),
               ),
             ),
             child: NavigationBar(
               selectedIndex: selectedIndex,
-              backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+              backgroundColor: Colors.transparent,
               surfaceTintColor: Colors.transparent,
-              indicatorColor: Theme.of(context).colorScheme.secondaryContainer,
+              indicatorColor: isGlass
+                  ? colorScheme.secondaryContainer.withValues(
+                      alpha: isDark ? 0.72 : 0.84,
+                    )
+                  : colorScheme.secondaryContainer,
               height: 68,
               onDestinationSelected: (idx) => _openTab(_mobilePrimaryTabs[idx]),
               destinations: const [
@@ -356,6 +430,15 @@ class _MeridianShellState extends State<MeridianShell> {
             ),
           ),
         );
+
+        if (isGlass) {
+          return MeridianGlassBackground(
+            backdrop: context.glassBackdrop,
+            dark: isDark,
+            child: mobileScaffold,
+          );
+        }
+        return mobileScaffold;
       },
     );
   }
@@ -595,12 +678,11 @@ class _DesktopSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final topInset = (!kIsWeb && Platform.isMacOS) ? 28.0 : 24.0;
+    final topInset = (!kIsWeb && Platform.isMacOS) ? 20.0 : 12.0;
 
     return Container(
       width: MediaQuery.sizeOf(context).width >= 1200 ? 220 : 198,
-      color: colorScheme.surfaceContainerLow,
+      color: Colors.transparent,
       padding: EdgeInsets.fromLTRB(12, topInset, 12, 16),
       child: ListenableBuilder(
         listenable: controller,
@@ -852,59 +934,81 @@ class _SidebarStatusDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
     final mc = context.mc;
+    final dockContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            AnimatedContainer(
+              duration: MeridianMotion.duration(
+                context,
+                MeridianMotion.medium1,
+              ),
+              curve: MeridianMotion.standard,
+              width: 7.5,
+              height: 7.5,
+              decoration: BoxDecoration(
+                color: connected ? mc.signalUp : mc.inkMuted,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                controller.lifecycleState.label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+            ),
+            Text(
+              ': ${controller.effectiveMixedPort}',
+              style: MeridianTheme.tabular(
+                size: 12,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 9),
+        Divider(
+          height: 1,
+          color: isGlass
+              ? (isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : Colors.black.withValues(alpha: 0.08))
+              : colorScheme.outlineVariant,
+        ),
+        const SizedBox(height: 9),
+        _SidebarThroughputRow(telemetry: controller.telemetry),
+      ],
+    );
+
+    if (isGlass) {
+      return MeridianGlassSurface(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+        radius: MeridianTheme.radiusCard,
+        child: dockContent,
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(MeridianTheme.radiusCard),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.72),
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              AnimatedContainer(
-                duration: MeridianMotion.duration(
-                  context,
-                  MeridianMotion.medium1,
-                ),
-                curve: MeridianMotion.standard,
-                width: 7.5,
-                height: 7.5,
-                decoration: BoxDecoration(
-                  color: connected ? mc.signalUp : mc.inkMuted,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  controller.lifecycleState.label,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-              ),
-              Text(
-                ': ${controller.effectiveMixedPort}',
-                style: MeridianTheme.tabular(
-                  size: 12,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 9),
-          Divider(height: 1, color: colorScheme.outlineVariant),
-          const SizedBox(height: 9),
-          _SidebarThroughputRow(telemetry: controller.telemetry),
-        ],
-      ),
+      child: dockContent,
     );
   }
 }
@@ -1047,11 +1151,17 @@ class _SidebarNavButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
     final mc = context.mc;
     final ink = selected
         ? colorScheme.onSecondaryContainer
         : colorScheme.onSurfaceVariant;
+    final selectedBg = isGlass
+        ? colorScheme.secondaryContainer.withValues(alpha: isDark ? 0.68 : 0.8)
+        : colorScheme.secondaryContainer;
     final duration = MeridianMotion.duration(context, MeridianMotion.short2);
     return Semantics(
       selected: selected,
@@ -1060,7 +1170,7 @@ class _SidebarNavButton extends StatelessWidget {
         duration: duration,
         curve: MeridianMotion.standard,
         decoration: ShapeDecoration(
-          color: selected ? colorScheme.secondaryContainer : Colors.transparent,
+          color: selected ? selectedBg : Colors.transparent,
           shape: const StadiumBorder(),
         ),
         child: Material(
