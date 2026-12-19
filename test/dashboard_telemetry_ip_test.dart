@@ -3,12 +3,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:meridian/core/models/app_settings.dart';
 import 'package:meridian/core/models/telemetry_snapshot.dart';
 import 'package:meridian/core/net/outbound_ip_detector.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/dashboard_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
+import 'package:meridian/ui/widgets/meridian_components.dart';
 
 String _tmpDir(String name) {
   final dir = Directory('${Directory.systemTemp.path}/merdian_test_$name');
@@ -492,6 +494,55 @@ void main() {
 
       expect(find.text('检测未完成'), findsOneWidget);
       expect(find.text('请先启动代理后再检测出站节点 IP'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('4 项遥测与桌面 5 项快捷控制均为独立圆角 Bento 磁贴', (tester) async {
+      _setSize(tester, const Size(1440, 900));
+      await tester.pumpWidget(_wrap(controller));
+      await tester.pumpAndSettle();
+
+      final telemetryCards = <Element>{};
+      for (final label in const ['内存占用', '连接与请求', 'DNS 解析', '流量统计']) {
+        final ancestors = find
+            .ancestor(
+              of: find.text(label),
+              matching: find.byType(MeridianCard),
+            )
+            .evaluate()
+            .toList();
+        expect(
+          ancestors.length,
+          1,
+          reason: '遥测磁贴「$label」应直接对应唯一独立 MeridianCard',
+        );
+        telemetryCards.add(ancestors.single);
+      }
+      expect(telemetryCards.length, 4);
+
+      final controlCards = <Element>{};
+      for (final label in const ['系统代理', 'TUN 网卡', '路由模式', '最小化到托盘', '开机自启']) {
+        final ancestors = find
+            .ancestor(
+              of: find.text(label),
+              matching: find.byType(MeridianCard),
+            )
+            .evaluate()
+            .toList();
+        expect(
+          ancestors.length,
+          1,
+          reason: '桌面控制磁贴「$label」应直接对应唯一独立 MeridianCard',
+        );
+        controlCards.add(ancestors.single);
+      }
+      expect(controlCards.length, 5);
+
+      // 点击分段控制器可直接切换路由模式
+      expect(controller.settings.routingMode, RoutingMode.rule);
+      await tester.tap(find.text('全局代理'));
+      await tester.pumpAndSettle();
+      expect(controller.settings.routingMode, RoutingMode.global);
       expect(tester.takeException(), isNull);
     });
   });
