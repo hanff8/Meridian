@@ -1085,13 +1085,18 @@ class _SidebarNavButton extends StatelessWidget {
                     child: AnimatedDefaultTextStyle(
                       duration: duration,
                       curve: MeridianMotion.standard,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: selected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: ink,
-                      ),
+                      // 必须继承主题字体：裸 TextStyle 会丢掉 MeridianSans，
+                      // Windows 会回退到系统混合字体，导致汉字粗细、清晰度不一。
+                      style:
+                          (Theme.of(context).textTheme.bodyMedium ??
+                                  DefaultTextStyle.of(context).style)
+                              .copyWith(
+                                fontSize: 13.5,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                                color: ink,
+                              ),
                       child: Text(
                         label,
                         maxLines: 1,

@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/engine/core_watchdog.dart';
@@ -90,6 +91,16 @@ class _MeridianAppState extends State<MeridianApp> {
         return MaterialApp(
           title: 'Meridian',
           debugShowCheckedModeBanner: false,
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: const <Locale>[
+            Locale('zh', 'CN'),
+            Locale('en', 'US'),
+          ],
+          localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
           theme: MeridianTheme.build(dark: false),
           darkTheme: MeridianTheme.build(dark: true),
           themeMode: dark ? ThemeMode.dark : ThemeMode.light,

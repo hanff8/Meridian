@@ -225,7 +225,7 @@ class MeridianTheme {
   static List<String> get _sansFallback => <String>[
     'MeridianSans',
     if (!kIsWeb && Platform.isMacOS) ...['.AppleSystemUIFont', 'PingFang SC'],
-    if (!kIsWeb && Platform.isWindows) ...['Segoe UI', 'Microsoft YaHei UI'],
+    if (!kIsWeb && Platform.isWindows) ...['Microsoft YaHei UI', 'Segoe UI'],
     'Noto Sans CJK SC',
     'sans-serif',
   ];
@@ -428,7 +428,7 @@ class MeridianTheme {
         fontFamily: primaryFont,
         fontFamilyFallback: sans,
         fontSize: 11,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w400,
         color: palette.inkMuted,
       ),
     );
@@ -471,7 +471,7 @@ class MeridianTheme {
             fontFamily: primaryFont,
             fontFamilyFallback: sans,
             fontSize: 12,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
             color: selected
                 ? colorScheme.onSecondaryContainer
                 : colorScheme.onSurfaceVariant,
@@ -499,7 +499,7 @@ class MeridianTheme {
         splashBorderRadius: BorderRadius.circular(10),
         labelStyle: textTheme.labelLarge,
         unselectedLabelStyle: textTheme.labelLarge?.copyWith(
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w400,
         ),
       ),
       dividerColor: palette.borderSubtle,
@@ -607,7 +607,7 @@ class MeridianTheme {
           fontFamily: primaryFont,
           fontFamilyFallback: sans,
           fontSize: 12,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w400,
           color: colorScheme.onSurfaceVariant,
         ),
         secondaryLabelStyle: TextStyle(
@@ -755,7 +755,7 @@ class MeridianTheme {
         iconColor: colorScheme.onSurfaceVariant,
         textColor: colorScheme.onSurface,
         titleTextStyle: textTheme.titleSmall?.copyWith(
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w400,
         ),
         subtitleTextStyle: textTheme.bodySmall,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

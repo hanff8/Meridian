@@ -482,7 +482,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
               TextField(
                 controller: jsonCtrl,
                 maxLines: 12,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+                style: MeridianTheme.mono(size: 12.5),
                 decoration: const InputDecoration(
                   labelText: '完整 sing-box JSON 配置原文',
                   alignLabelWithHint: true,

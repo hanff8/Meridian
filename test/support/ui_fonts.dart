@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 /// flutter test 环境只有测量用的测试字体，汉字会画成方块。
-/// 这里优先注册仓库内置的 Noto Sans SC 静态字重，缺失时回退系统字体，
-/// 保持测试与 Golden 渲染同实机字体一致。
+/// 这里优先注册仓库内置的 Sarasa UI SC（带 hinting 的 TrueType）静态字重，
+/// 缺失时回退系统字体，保持测试与 Golden 渲染同实机字体一致。
 const _bundledSansFonts = <String>[
-  'assets/fonts/NotoSansSC-Regular.otf',
-  'assets/fonts/NotoSansSC-Medium.otf',
-  'assets/fonts/NotoSansSC-Bold.otf',
+  'assets/fonts/SarasaUiSC-Regular.ttf',
+  'assets/fonts/SarasaUiSC-SemiBold.ttf',
+  'assets/fonts/SarasaUiSC-Bold.ttf',
 ];
 
 const _cjkFonts = <String>[
