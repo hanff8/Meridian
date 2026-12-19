@@ -568,18 +568,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('导入为当前配置：生成结果写入订阅列表并激活', (tester) async {
+  testWidgets('导入为当前配置：弹出命名窗口（placeholder 为默认名），支持留空默认与自定义名', (tester) async {
     await _pumpPage(tester, controller);
     final beforeCount = controller.profiles.length;
 
     final importBtn = find.text('导入为当前配置');
     await tester.ensureVisible(importBtn);
     await tester.tap(importBtn);
+    await _settle(tester, rounds: 4);
+
+    // 弹窗出现，输入框默认为空且 placeholder 为默认配置名
+    expect(find.widgetWithText(FilledButton, '导入'), findsOneWidget);
+    final nameField = tester.widget<TextField>(
+      find.widgetWithText(TextField, '配置名称'),
+    );
+    expect(nameField.controller?.text ?? '', isEmpty);
+    expect(nameField.decoration?.hintText, startsWith('生成配置 · '));
+
+    // 留空直接点击「导入」使用默认名
+    await tester.tap(find.widgetWithText(FilledButton, '导入'));
     await _settle(tester, rounds: 8);
 
     expect(controller.profiles.length, beforeCount + 1);
     expect(controller.activeProfile?.hasRawJson, isTrue);
     expect(controller.activeProfile?.name, startsWith('生成配置 · '));
+
+    // 再次导入并输入自定义名称
+    await tester.tap(importBtn);
+    await _settle(tester, rounds: 4);
+    await tester.enterText(
+      find.widgetWithText(TextField, '配置名称'),
+      '我的定制配置',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '导入'));
+    await _settle(tester, rounds: 8);
+
+    expect(controller.activeProfile?.name, '我的定制配置');
     expect(tester.takeException(), isNull);
   });
 
