@@ -16,6 +16,7 @@ class TrafficOscilloscope extends StatelessWidget {
     required this.totalUpBytes,
     required this.activeConnectionsCount,
     this.revision,
+    this.compact = false,
   });
 
   final List<TrafficSample> samples;
@@ -25,6 +26,7 @@ class TrafficOscilloscope extends StatelessWidget {
   final int totalUpBytes;
   final int activeConnectionsCount;
   final int? revision;
+  final bool compact;
 
   int _computeCeilingBps() {
     var peak = 64 * 1024; // 64 KB/s minimum floor scale
@@ -57,8 +59,14 @@ class TrafficOscilloscope extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final mc = context.mc;
     final ceilingBps = _computeCeilingBps();
-    final compact = MeridianTheme.isCompact(context);
-    final chartHeight = compact ? 125.0 : 112.0;
+    final isMobileCompact = MeridianTheme.isCompact(context);
+    final isTight = compact || isMobileCompact;
+    final cardPadding = compact
+        ? const EdgeInsets.symmetric(horizontal: 14, vertical: 12)
+        : EdgeInsets.all(isMobileCompact ? 16 : 20);
+    final chartHeight = isMobileCompact
+        ? 125.0
+        : (compact ? 118.0 : 112.0);
 
     Widget rate(
       String label,
@@ -71,14 +79,14 @@ class TrafficOscilloscope extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            width: compact ? 32 : 36,
-            height: compact ? 32 : 36,
+            width: isTight ? 32 : 36,
+            height: isTight ? 32 : 36,
             decoration: BoxDecoration(
               color: badgeBg,
               borderRadius: BorderRadius.circular(10),
             ),
             alignment: Alignment.center,
-            child: Icon(icon, size: compact ? 17 : 18, color: color),
+            child: Icon(icon, size: isTight ? 17 : 18, color: color),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -99,7 +107,7 @@ class TrafficOscilloscope extends StatelessWidget {
                   child: Text(
                     formatBytes(bps, perSecond: true),
                     style: MeridianTheme.tabular(
-                      size: compact ? 20 : 24,
+                      size: isTight ? 20 : 24,
                       weight: FontWeight.w700,
                       color: colorScheme.onSurface,
                     ),
@@ -113,7 +121,7 @@ class TrafficOscilloscope extends StatelessWidget {
     );
 
     return MeridianCard(
-      padding: EdgeInsets.all(compact ? 16 : 20),
+      padding: cardPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -125,7 +133,7 @@ class TrafficOscilloscope extends StatelessWidget {
               bg: colorScheme.surfaceContainerHighest,
             ),
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: compact ? 10 : 16),
           Row(
             children: [
               rate(
@@ -145,7 +153,7 @@ class TrafficOscilloscope extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: compact ? 10 : 14),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -169,9 +177,9 @@ class TrafficOscilloscope extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const _ScaleLabel(text: '−60 s'),
-                        if (!compact) const _ScaleLabel(text: '−45 s'),
+                        if (!isMobileCompact) const _ScaleLabel(text: '−45 s'),
                         const _ScaleLabel(text: '−30 s'),
-                        if (!compact) const _ScaleLabel(text: '−15 s'),
+                        if (!isMobileCompact) const _ScaleLabel(text: '−15 s'),
                         const _ScaleLabel(text: '0 s'),
                       ],
                     ),

@@ -49,7 +49,7 @@ class DashboardScreen extends StatelessWidget {
     final shortDesktop = size.width >= 820 && size.height < 850;
     final padding = MeridianTheme.pagePadding(context);
     return SingleChildScrollView(
-      padding: shortDesktop ? padding.copyWith(top: 18, bottom: 14) : padding,
+      padding: shortDesktop ? padding.copyWith(top: 14, bottom: 12) : padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -73,6 +73,7 @@ class DashboardScreen extends StatelessWidget {
                 onOpenRouting: onOpenRouting,
                 tileGap: gap,
                 expandToFill: wide,
+                tight: shortDesktop && wide,
               );
               final traffic = RepaintBoundary(
                 child: ListenableBuilder(
@@ -85,6 +86,7 @@ class DashboardScreen extends StatelessWidget {
                     totalDownBytes: controller.sessionDownloadBytes,
                     totalUpBytes: controller.sessionUploadBytes,
                     activeConnectionsCount: controller.activeConnectionsCount,
+                    compact: shortDesktop,
                   ),
                 ),
               );
@@ -96,12 +98,15 @@ class DashboardScreen extends StatelessWidget {
               final metrics = _TelemetryMatrix(
                 controller: controller,
                 gap: gap,
+                shortHeight: shortDesktop,
                 onOpenConnections: onOpenConnections,
                 onOpenDns: onOpenDns,
               );
               final hero = _TrafficHeroCard(controller: controller);
               final heroRowHeight =
-                  (AppSettings.isMobileHost ? 296.0 : 288.0) *
+                  (shortDesktop
+                      ? 246.0
+                      : (AppSettings.isMobileHost ? 296.0 : 288.0)) *
                   scale.clamp(1.0, 1.2);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -239,12 +244,14 @@ class _TelemetryMatrix extends StatelessWidget {
   const _TelemetryMatrix({
     required this.controller,
     this.gap = 12.0,
+    this.shortHeight = false,
     this.onOpenConnections,
     this.onOpenDns,
   });
 
   final AppController controller;
   final double gap;
+  final bool shortHeight;
   final VoidCallback? onOpenConnections;
   final VoidCallback? onOpenDns;
 
@@ -265,15 +272,18 @@ class _TelemetryMatrix extends StatelessWidget {
                 ? 1
                 : 2;
             final compactTile = columns == 2 && width < 440;
+            final shortTile = shortHeight && columns == 4;
             final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-            final rowHeight =
-                (compactTile ? 124.0 : 128.0) * scale.clamp(1.0, 1.9);
+            final rowHeight = shortTile
+                ? 104.0 * scale.clamp(1.0, 2.0)
+                : (compactTile ? 124.0 : 128.0) * scale.clamp(1.0, 1.9);
             final cards = <Widget>[
               _MetricCard(
                 icon: Icons.memory_rounded,
                 title: '内存占用',
                 accent: mc.accent,
                 compact: compactTile,
+                short: shortTile,
                 value: formatBytes(controller.coreMemoryBytes),
                 valueLabel: '内核内存',
                 footer: _metricLine(
@@ -286,6 +296,7 @@ class _TelemetryMatrix extends StatelessWidget {
                 title: '连接与请求',
                 accent: mc.signalUp,
                 compact: compactTile,
+                short: shortTile,
                 value: '${controller.activeConnectionsCount}',
                 valueLabel: '连接个数',
                 onTap: onOpenConnections,
@@ -299,6 +310,7 @@ class _TelemetryMatrix extends StatelessWidget {
                 title: 'DNS 解析',
                 accent: mc.warning,
                 compact: compactTile,
+                short: shortTile,
                 value: _formatCount(controller.totalDnsQueries),
                 valueLabel: 'DNS 查询',
                 onTap: onOpenDns,
@@ -312,6 +324,7 @@ class _TelemetryMatrix extends StatelessWidget {
                 title: '流量统计',
                 accent: mc.accentEnd,
                 compact: compactTile,
+                short: shortTile,
                 value: formatBytes(controller.totalSessionTrafficBytes),
                 valueLabel: '总计流量',
                 footer: Row(
@@ -401,6 +414,7 @@ class _MetricCard extends StatelessWidget {
     required this.valueLabel,
     required this.footer,
     this.compact = false,
+    this.short = false,
     this.onTap,
   });
 
@@ -411,6 +425,7 @@ class _MetricCard extends StatelessWidget {
   final String valueLabel;
   final Widget footer;
   final bool compact;
+  final bool short;
 
   /// 可选跳转；为 null 时卡片不响应点击，外观保持不变。
   final VoidCallback? onTap;
@@ -420,7 +435,8 @@ class _MetricCard extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     final padH = compact ? 12.0 : 15.0;
-    final padV = compact ? 11.0 : 13.0;
+    final padV = short ? 10.0 : (compact ? 11.0 : 13.0);
+    final badgeSize = (compact || short) ? 26.0 : 30.0;
     return MeridianCard(
       radius: 16,
       padding: EdgeInsets.zero,
@@ -440,14 +456,18 @@ class _MetricCard extends StatelessWidget {
                 Row(
                   children: [
                     Container(
-                      width: compact ? 26 : 30,
-                      height: compact ? 26 : 30,
+                      width: badgeSize,
+                      height: badgeSize,
                       decoration: BoxDecoration(
                         color: accent.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       alignment: Alignment.center,
-                      child: Icon(icon, size: compact ? 15 : 16, color: accent),
+                      child: Icon(
+                        icon,
+                        size: (compact || short) ? 15 : 16,
+                        color: accent,
+                      ),
                     ),
                     SizedBox(width: compact ? 6 : 9),
                     Expanded(
@@ -481,7 +501,7 @@ class _MetricCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: MeridianTheme.tabular(
-                          size: compact ? 20 : 24,
+                          size: short ? 21 : (compact ? 20 : 24),
                           weight: FontWeight.w700,
                           color: colorScheme.onSurface,
                         ),
@@ -502,7 +522,7 @@ class _MetricCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                SizedBox(height: short ? 4 : 6),
                 footer,
               ],
             ),
@@ -1078,6 +1098,22 @@ class _TrafficHeroCard extends StatelessWidget {
                 child: CustomPaint(painter: MeridianGlobe(mc)),
               ),
             ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      mc.ocean.withValues(alpha: 0.86),
+                      mc.ocean.withValues(alpha: 0.48),
+                      Colors.transparent,
+                    ],
+                    stops: const [0.0, 0.54, 0.82],
+                  ),
+                ),
+              ),
+            ),
             LayoutBuilder(
               builder: (context, box) {
                 final compact = box.maxWidth < 460;
@@ -1302,12 +1338,14 @@ class _ControlBentoCluster extends StatelessWidget {
     required this.controller,
     required this.tileGap,
     this.expandToFill = false,
+    this.tight = false,
     this.onOpenRouting,
   });
 
   final AppController controller;
   final double tileGap;
   final bool expandToFill;
+  final bool tight;
   final VoidCallback? onOpenRouting;
 
   /// 移动端没有「系统代理」概念，分应用代理入口统一落到路由页。
@@ -1360,6 +1398,7 @@ class _ControlBentoCluster extends StatelessWidget {
     final routingTile = _RoutingModeBentoTile(
       value: settings.routingMode,
       onChanged: controller.setRoutingMode,
+      compact: tight,
     );
 
     if (mobile) {
@@ -1409,6 +1448,7 @@ class _ControlBentoCluster extends StatelessWidget {
             title: '系统代理',
             caption: 'HTTP / SOCKS5 :${controller.effectiveMixedPort}',
             value: settings.systemProxyEnabled,
+            compact: tight,
             onChanged: controller.toggleSystemProxy,
           ),
         ),
@@ -1419,6 +1459,7 @@ class _ControlBentoCluster extends StatelessWidget {
             title: 'TUN 网卡',
             caption: '${settings.tunStack.label} · MTU ${settings.tunMtu}',
             value: settings.tunEnabled,
+            compact: tight,
             onChanged: controller.toggleTunMode,
           ),
         ),
@@ -1431,6 +1472,7 @@ class _ControlBentoCluster extends StatelessWidget {
           icon: Icons.vertical_align_bottom_rounded,
           title: '最小化到托盘',
           value: settings.minimizeToTrayOnClose,
+          compact: tight,
           onChanged: (v) => controller.updateSettings(
             settings.copyWith(minimizeToTrayOnClose: v),
           ),
@@ -1439,6 +1481,7 @@ class _ControlBentoCluster extends StatelessWidget {
           icon: Icons.rocket_launch_outlined,
           title: '开机自启',
           value: settings.launchAtStartup,
+          compact: tight,
           onChanged: (v) =>
               controller.updateSettings(settings.copyWith(launchAtStartup: v)),
         );
@@ -1490,6 +1533,7 @@ class _BentoToggleTile extends StatelessWidget {
     required this.caption,
     required this.value,
     required this.onChanged,
+    this.compact = false,
   });
 
   final IconData icon;
@@ -1497,11 +1541,13 @@ class _BentoToggleTile extends StatelessWidget {
   final String caption;
   final bool value;
   final ValueChanged<bool> onChanged;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
     final colorScheme = Theme.of(context).colorScheme;
+    final badgeSize = compact ? 28.0 : 30.0;
     return MeridianCard(
       radius: 16,
       highlighted: value,
@@ -1516,7 +1562,9 @@ class _BentoToggleTile extends StatelessWidget {
           hoverColor: mc.surfaceHover,
           onTap: () => onChanged(!value),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 10, 10, 10),
+            padding: compact
+                ? const EdgeInsets.fromLTRB(13, 8, 10, 8)
+                : const EdgeInsets.fromLTRB(13, 10, 10, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1524,8 +1572,8 @@ class _BentoToggleTile extends StatelessWidget {
                 Row(
                   children: [
                     Container(
-                      width: 30,
-                      height: 30,
+                      width: badgeSize,
+                      height: badgeSize,
                       decoration: BoxDecoration(
                         color: value
                             ? mc.accentSoft
@@ -1535,7 +1583,7 @@ class _BentoToggleTile extends StatelessWidget {
                       alignment: Alignment.center,
                       child: Icon(
                         icon,
-                        size: 17,
+                        size: compact ? 16 : 17,
                         color: value ? mc.accent : mc.inkSecondary,
                       ),
                     ),
@@ -1543,7 +1591,7 @@ class _BentoToggleTile extends StatelessWidget {
                     Semantics(
                       label: title,
                       child: SizedBox(
-                        height: 30,
+                        height: badgeSize,
                         child: FittedBox(
                           fit: BoxFit.contain,
                           alignment: Alignment.centerRight,
@@ -1567,7 +1615,7 @@ class _BentoToggleTile extends StatelessWidget {
                         color: mc.inkPrimary,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    SizedBox(height: compact ? 1 : 2),
                     Text(
                       caption,
                       maxLines: 1,
@@ -1596,12 +1644,14 @@ class _BentoMiniToggleTile extends StatelessWidget {
     required this.title,
     required this.value,
     required this.onChanged,
+    this.compact = false,
   });
 
   final IconData icon;
   final String title;
   final bool value;
   final ValueChanged<bool> onChanged;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -1620,8 +1670,10 @@ class _BentoMiniToggleTile extends StatelessWidget {
           hoverColor: mc.surfaceHover,
           onTap: () => onChanged(!value),
           child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+            constraints: BoxConstraints(minHeight: compact ? 42 : 48),
+            padding: compact
+                ? const EdgeInsets.fromLTRB(12, 5, 8, 5)
+                : const EdgeInsets.fromLTRB(12, 6, 8, 6),
             child: Row(
               children: [
                 Icon(
@@ -1742,10 +1794,12 @@ class _RoutingModeBentoTile extends StatelessWidget {
   const _RoutingModeBentoTile({
     required this.value,
     required this.onChanged,
+    this.compact = false,
   });
 
   final RoutingMode value;
   final ValueChanged<RoutingMode> onChanged;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -1753,7 +1807,9 @@ class _RoutingModeBentoTile extends StatelessWidget {
     final active = value != RoutingMode.direct;
     return MeridianCard(
       radius: 16,
-      padding: const EdgeInsets.fromLTRB(13, 10, 13, 11),
+      padding: compact
+          ? const EdgeInsets.fromLTRB(13, 8, 13, 9)
+          : const EdgeInsets.fromLTRB(13, 10, 13, 11),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -1761,8 +1817,8 @@ class _RoutingModeBentoTile extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 28,
-                height: 28,
+                width: compact ? 26 : 28,
+                height: compact ? 26 : 28,
                 decoration: BoxDecoration(
                   color: active
                       ? mc.accentSoft
@@ -1772,7 +1828,7 @@ class _RoutingModeBentoTile extends StatelessWidget {
                 alignment: Alignment.center,
                 child: Icon(
                   Icons.alt_route_rounded,
-                  size: 16,
+                  size: compact ? 15 : 16,
                   color: active ? mc.accent : mc.inkSecondary,
                 ),
               ),
@@ -1798,8 +1854,12 @@ class _RoutingModeBentoTile extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 9),
-          _RoutingModeSelector(value: value, onChanged: onChanged),
+          SizedBox(height: compact ? 7 : 9),
+          _RoutingModeSelector(
+            value: value,
+            onChanged: onChanged,
+            compact: compact,
+          ),
         ],
       ),
     );
@@ -2036,10 +2096,15 @@ class _MobilePerAppTile extends StatelessWidget {
 }
 
 class _RoutingModeSelector extends StatelessWidget {
-  const _RoutingModeSelector({required this.value, required this.onChanged});
+  const _RoutingModeSelector({
+    required this.value,
+    required this.onChanged,
+    this.compact = false,
+  });
 
   final RoutingMode value;
   final ValueChanged<RoutingMode> onChanged;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -2067,7 +2132,7 @@ class _RoutingModeSelector extends StatelessWidget {
                   child: AnimatedContainer(
                     duration: duration,
                     curve: MeridianMotion.standard,
-                    height: 30,
+                    height: compact ? 28 : 30,
                     alignment: Alignment.center,
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     decoration: BoxDecoration(

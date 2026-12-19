@@ -263,12 +263,11 @@ class MeridianGlobe extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final ink = colors.onOcean;
     final glow = colors.routeLight;
-    final r = math.min(size.width * .37, size.height * .77);
-    if (r <= 0) return;
-    final center = Offset(
-      size.width * (size.width < 430 ? .9 : .805),
-      size.height * .71,
-    );
+    final radius = math.min(size.width * 0.33, size.height * 0.72);
+    if (radius <= 0) return;
+    final centerX = size.width < 600 ? size.width * 0.865 : size.width * 0.82;
+    final center = Offset(centerX, size.height * .71);
+    final r = radius;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     canvas.translate(center.dx, center.dy);
