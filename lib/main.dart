@@ -105,7 +105,7 @@ class _MeridianAppState extends State<MeridianApp> {
         final isGlass = ctrl.visualStyle == AppVisualStyle.liquidGlass;
         return LiquidGlassWidgets.wrap(
           adaptiveQuality: false,
-          theme: MeridianGlassTheme.themeData(),
+          theme: MeridianGlassTheme.themeData(dark: dark),
           child: MeridianThemeStyleScope(
             visualStyle: ctrl.visualStyle,
             glassBackdrop: ctrl.glassBackdrop,

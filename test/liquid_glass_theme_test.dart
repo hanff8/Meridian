@@ -20,6 +20,7 @@ import 'package:meridian/ui/screens/theme_gallery_screen.dart';
 import 'package:meridian/ui/theme/meridian_glass.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 import 'package:meridian/ui/widgets/meridian_components.dart';
+import 'package:meridian/ui/widgets/meridian_dialog.dart';
 
 Future<AppController> _createController(Directory dir) async {
   final storage = StorageService(overrideBaseDir: dir.path);
@@ -142,86 +143,175 @@ void main() {
       expect(enabledLightBorder.borderSide.color.a, greaterThanOrEqualTo(0.18));
     });
 
+    test('MeridianGlassTheme.themeData 保留 quality==null 并镜像当前明暗状态', () {
+      final autoTheme = MeridianGlassTheme.themeData();
+      expect(autoTheme.light.quality, isNull);
+      expect(autoTheme.dark.quality, isNull);
+      expect(identical(autoTheme.light, autoTheme.dark), isFalse);
+
+      final forcedDark = MeridianGlassTheme.themeData(dark: true);
+      expect(forcedDark.light.quality, isNull);
+      expect(forcedDark.dark.quality, isNull);
+      expect(forcedDark.light, equals(MeridianGlassTheme.darkVariant));
+      expect(forcedDark.dark, equals(MeridianGlassTheme.darkVariant));
+
+      final forcedLight = MeridianGlassTheme.themeData(dark: false);
+      expect(forcedLight.light.quality, isNull);
+      expect(forcedLight.dark.quality, isNull);
+      expect(forcedLight.light, equals(MeridianGlassTheme.lightVariant));
+      expect(forcedLight.dark, equals(MeridianGlassTheme.lightVariant));
+    });
+
     for (final dark in const [false, true]) {
-      testWidgets(
-        'ThemeGalleryScreen 在 ${dark ? '深色' : '浅色'} Liquid Glass 下将 Scaffold 包入 MeridianGlassBackground 并提供桌面窗口控制与可见分段滑块',
-        (tester) async {
-          tester.view.physicalSize = const Size(1400, 900);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(() {
-            tester.view.resetPhysicalSize();
-            tester.view.resetDevicePixelRatio();
-          });
+      for (final size in const [Size(1400, 900), Size(360, 800)]) {
+        testWidgets(
+          'ThemeGalleryScreen 在 ${dark ? '深色' : '浅色'} ${size.width.toInt()}x${size.height.toInt()} Liquid Glass 下遵守 Rule 1/2/5 且零溢出',
+          (tester) async {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1;
+            addTearDown(() {
+              tester.view.resetPhysicalSize();
+              tester.view.resetDevicePixelRatio();
+            });
 
-          await tester.runAsync(() async {
-            await controller.setVisualStyle(AppVisualStyle.liquidGlass);
-            if (controller.darkModeListenable.value != dark) {
-              await controller.toggleDarkMode();
-            }
-          });
+            await tester.runAsync(() async {
+              await controller.setVisualStyle(AppVisualStyle.liquidGlass);
+              if (controller.darkModeListenable.value != dark) {
+                await controller.toggleDarkMode();
+              }
+            });
 
-          await tester.pumpWidget(
-            LiquidGlassWidgets.wrap(
-              adaptiveQuality: false,
-              theme: MeridianGlassTheme.themeData(),
-              child: MeridianThemeStyleScope(
-                visualStyle: AppVisualStyle.liquidGlass,
-                glassBackdrop: LiquidGlassBackdrop.aurora,
-                child: MaterialApp(
-                  theme: MeridianTheme.build(dark: false, liquidGlass: true),
-                  darkTheme: MeridianTheme.build(dark: true, liquidGlass: true),
-                  themeMode: dark ? ThemeMode.dark : ThemeMode.light,
-                  home: ThemeGalleryScreen(controller: controller),
+            await tester.pumpWidget(
+              LiquidGlassWidgets.wrap(
+                adaptiveQuality: false,
+                theme: MeridianGlassTheme.themeData(dark: dark),
+                child: MeridianThemeStyleScope(
+                  visualStyle: AppVisualStyle.liquidGlass,
+                  glassBackdrop: LiquidGlassBackdrop.aurora,
+                  child: MaterialApp(
+                    theme: MeridianTheme.build(dark: false, liquidGlass: true),
+                    darkTheme: MeridianTheme.build(
+                      dark: true,
+                      liquidGlass: true,
+                    ),
+                    themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+                    home: ThemeGalleryScreen(controller: controller),
+                  ),
                 ),
               ),
-            ),
-          );
-          await tester.pumpAndSettle();
+            );
+            await tester.pumpAndSettle();
 
-          final scaffoldFinder = find.byType(Scaffold);
-          expect(scaffoldFinder, findsOneWidget);
-          expect(
-            find.ancestor(
-              of: scaffoldFinder,
-              matching: find.byType(MeridianGlassBackground),
-            ),
-            findsWidgets,
-          );
-          expect(
-            tester.widget<Scaffold>(scaffoldFinder).backgroundColor,
-            Colors.transparent,
-          );
+            final scaffoldFinder = find.byType(Scaffold);
+            expect(scaffoldFinder, findsOneWidget);
+            expect(
+              find.ancestor(
+                of: scaffoldFinder,
+                matching: find.byType(MeridianGlassBackground),
+              ),
+              findsWidgets,
+            );
+            expect(
+              tester.widget<Scaffold>(scaffoldFinder).backgroundColor,
+              Colors.transparent,
+            );
 
-          final isDesktop =
-              !kIsWeb &&
-              (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
-          if (isDesktop) {
-            expect(find.byType(WindowCaption), findsOneWidget);
-          }
+            final isDesktop =
+                !kIsWeb &&
+                (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+            if (isDesktop) {
+              expect(find.byType(WindowCaption), findsOneWidget);
+            }
 
-          // 确保分段控件不被 GlassContainer 的 avoidsRefraction=true 吞掉指示滑块。
-          final segFinder = find.byType(GlassSegmentedControl);
-          expect(segFinder, findsOneWidget);
-          expect(
-            tester.widget<GlassSegmentedControl>(segFinder).quality,
-            GlassQuality.standard,
-          );
-          final indicatorFinder = find.descendant(
-            of: segFinder,
-            matching: find.byType(AnimatedGlassIndicator),
-          );
-          expect(indicatorFinder, findsOneWidget);
-          final inheritedFinder = find.ancestor(
-            of: indicatorFinder,
-            matching: find.byType(InheritedLiquidGlass),
-          );
-          final nearestInherited = tester.widget<InheritedLiquidGlass>(
-            inheritedFinder.first,
-          );
-          expect(nearestInherited.avoidsRefraction, isFalse);
-          expect(tester.takeException(), isNull);
-        },
-      );
+            // Rule 2: 控件直接放在 MeridianGlassControlGroup 的单一 AdaptiveLiquidGlassLayer 中，
+            // 外层无 GlassContainer，也无 InheritedLiquidGlass(avoidsRefraction: false) hack。
+            final controlGroupFinder = find.byType(MeridianGlassControlGroup);
+            expect(controlGroupFinder, findsOneWidget);
+            expect(
+              find.descendant(
+                of: controlGroupFinder,
+                matching: find.byType(AdaptiveLiquidGlassLayer),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.ancestor(
+                of: controlGroupFinder,
+                matching: find.byType(GlassContainer),
+              ),
+              findsNothing,
+            );
+
+            final segFinder = find.byType(GlassSegmentedControl);
+            final switchFinder = find.byType(GlassSwitch);
+            final iconBtnFinder = find.byType(GlassIconButton);
+            final customBtnFinder = find.ancestor(
+              of: find.text('应用液态玻璃'),
+              matching: find.byWidgetPredicate((w) => w is GlassButton),
+            );
+            expect(segFinder, findsOneWidget);
+            expect(switchFinder, findsOneWidget);
+            expect(iconBtnFinder, findsOneWidget);
+            expect(customBtnFinder, findsOneWidget);
+            expect(
+              find.descendant(
+                of: controlGroupFinder,
+                matching: find.byWidgetPredicate((w) => w is GlassButton),
+              ),
+              // GlassIconButton 内部委托给 GlassButton.custom，连同显式按钮共 2 个
+              findsNWidgets(2),
+            );
+
+            for (final controlFinder in [
+              segFinder,
+              switchFinder,
+              iconBtnFinder,
+              customBtnFinder,
+            ]) {
+              expect(
+                find.ancestor(
+                  of: controlFinder,
+                  matching: find.byType(MeridianGlassControlGroup),
+                ),
+                findsOneWidget,
+              );
+              expect(
+                find.ancestor(
+                  of: controlFinder,
+                  matching: find.byType(GlassContainer),
+                ),
+                findsNothing,
+              );
+            }
+
+            final indicatorFinder = find.descendant(
+              of: segFinder,
+              matching: find.byType(AnimatedGlassIndicator),
+            );
+            // Rule 5: 继承 MeridianGlassControlGroup 的 premium 质量后，
+            // SegmentedControlContent 会绘制背景胶囊 + 前景折射镜片共 2 个指示器。
+            expect(indicatorFinder, findsNWidgets(2));
+            for (final indicator in tester.widgetList<AnimatedGlassIndicator>(
+              indicatorFinder,
+            )) {
+              expect(indicator.quality, GlassQuality.premium);
+            }
+            final inheritedFinder = find.ancestor(
+              of: indicatorFinder.first,
+              matching: find.byType(InheritedLiquidGlass),
+            );
+            final nearestInherited = tester.widget<InheritedLiquidGlass>(
+              inheritedFinder.first,
+            );
+            expect(nearestInherited.avoidsRefraction, isFalse);
+
+            // Rule 1: 预览台下方内容卡片使用 zero-shader 实色卡片。
+            expect(find.byType(MeridianGlassSolidSurface), findsOneWidget);
+            expect(find.byType(GlassCard), findsNothing);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
     }
 
     testWidgets(
@@ -432,8 +522,80 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(MeridianGlassSurface), findsOneWidget);
-      expect(find.byType(GlassCard), findsOneWidget);
+      expect(find.byType(GlassContainer), findsOneWidget);
+      expect(find.byType(GlassCard), findsNothing);
       expect(find.text('玻璃卡片内容'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'MeridianCard(surface: solid) 渲染零着色器 MeridianGlassSolidSurface',
+      (tester) async {
+        await tester.pumpWidget(
+          LiquidGlassWidgets.wrap(
+            adaptiveQuality: false,
+            theme: MeridianGlassTheme.themeData(dark: true),
+            child: MeridianThemeStyleScope(
+              visualStyle: AppVisualStyle.liquidGlass,
+              glassBackdrop: LiquidGlassBackdrop.aurora,
+              child: MaterialApp(
+                theme: MeridianTheme.build(dark: true, liquidGlass: true),
+                darkTheme: MeridianTheme.build(dark: true, liquidGlass: true),
+                themeMode: ThemeMode.dark,
+                home: const Scaffold(
+                  body: Center(
+                    child: MeridianCard(
+                      surface: MeridianCardSurface.solid,
+                      child: Text('实色内容卡片'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(MeridianGlassSolidSurface), findsOneWidget);
+        expect(find.byType(MeridianGlassSurface), findsNothing);
+        expect(find.byType(GlassContainer), findsNothing);
+        expect(find.text('实色内容卡片'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('MeridianDialog 在 Liquid Glass 模式下包裹在 MeridianGlassChromePanel 中', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        LiquidGlassWidgets.wrap(
+          adaptiveQuality: false,
+          theme: MeridianGlassTheme.themeData(dark: false),
+          child: MeridianThemeStyleScope(
+            visualStyle: AppVisualStyle.liquidGlass,
+            glassBackdrop: LiquidGlassBackdrop.aurora,
+            child: MaterialApp(
+              theme: MeridianTheme.build(dark: false, liquidGlass: true),
+              home: Scaffold(
+                body: MeridianDialog(
+                  title: '玻璃弹窗',
+                  content: const Text('弹窗正文'),
+                  actions: [
+                    TextButton(onPressed: () {}, child: const Text('取消')),
+                    FilledButton(onPressed: () {}, child: const Text('确定')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MeridianGlassChromePanel), findsOneWidget);
+      expect(find.text('玻璃弹窗'), findsOneWidget);
+      expect(find.text('弹窗正文'), findsOneWidget);
+      expect(find.text('确定'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -477,7 +639,7 @@ void main() {
           expect(find.text('Liquid Glass'), findsWidgets);
           expect(find.text('实时 Liquid Glass 组件预览台'), findsOneWidget);
           expect(
-            find.text('静态浮层 Premium 折光 · 滚动卡片 Standard 轻量着色器'),
+            find.text('控制层 Premium 共享采样 · 内容卡 Solid 零着色器'),
             findsOneWidget,
           );
           expect(find.byType(AdaptiveLiquidGlassLayer), findsOneWidget);

@@ -44,48 +44,58 @@ extension MeridianGlassContextExt on BuildContext {
 
 /// 全局 [GlassThemeData] 构建器，为未显式覆盖参数的基础玻璃组件提供一致光学参数。
 ///
-/// 默认质量固定为 [GlassQuality.standard]（轻量片元着色器，适合滚动列表与跨平台一致渲染）；
-/// 静态悬浮工具栏与侧边栏请使用 [MeridianGlassChromePanel]（单一 `AdaptiveLiquidGlassLayer`
-/// + [GlassQuality.premium]）共享一次背景采样纹理。
+/// 遵循质量分级原则（Rule 5）：[GlassThemeVariant.quality] 保持 `null`，
+/// 让导航栏/悬浮控制层/交互指示器保留各自的 [GlassQuality.premium] 默认质量，
+/// 而滚动列表与表单内容卡片使用 [MeridianGlassSolidSurface] 零着色器实色卡片。
+///
+/// 在 `liquid_glass_widgets 0.18.1` 中，[GlassThemeData.variantFor] 仅读取
+/// `MediaQuery.platformBrightnessOf`；传入 [dark] 时会将对应变体镜像写入
+/// `light` 与 `dark` 两个槽位，确保始终跟随 Meridian 应用内明暗切换。
 class MeridianGlassTheme {
   const MeridianGlassTheme._();
 
-  static GlassThemeData themeData() {
+  static const GlassThemeVariant lightVariant = GlassThemeVariant(
+    borderRadius: MeridianTheme.radiusCard,
+    settings: GlassThemeSettings(
+      glassColor: Color(0x94FFFFFF),
+      thickness: 18.0,
+      blur: 16.0,
+      refractiveIndex: 1.22,
+      saturation: 1.32,
+      lightAngle: GlassDefaults.lightAngle,
+      lightIntensity: 0.72,
+      ambientStrength: 0.24,
+      chromaticAberration: 0.02,
+      specularSharpness: GlassSpecularSharpness.medium,
+    ),
+    glowColors: GlassGlowColors.fallback,
+  );
+
+  static const GlassThemeVariant darkVariant = GlassThemeVariant(
+    borderRadius: MeridianTheme.radiusCard,
+    settings: GlassThemeSettings(
+      glassColor: Color(0x7A111C30),
+      thickness: 18.0,
+      blur: 14.0,
+      refractiveIndex: 1.22,
+      saturation: 1.42,
+      lightAngle: GlassDefaults.lightAngle,
+      lightIntensity: 0.58,
+      ambientStrength: 0.16,
+      chromaticAberration: 0.02,
+      specularSharpness: GlassSpecularSharpness.medium,
+    ),
+    glowColors: GlassGlowColors.fallback,
+  );
+
+  static GlassThemeData themeData({bool? dark}) {
+    if (dark != null) {
+      final activeVariant = dark ? darkVariant : lightVariant;
+      return GlassThemeData(light: activeVariant, dark: activeVariant);
+    }
     return const GlassThemeData(
-      light: GlassThemeVariant(
-        quality: GlassQuality.standard,
-        borderRadius: MeridianTheme.radiusCard,
-        settings: GlassThemeSettings(
-          glassColor: Color(0x94FFFFFF),
-          thickness: 18.0,
-          blur: 16.0,
-          refractiveIndex: 1.22,
-          saturation: 1.32,
-          lightAngle: GlassDefaults.lightAngle,
-          lightIntensity: 0.72,
-          ambientStrength: 0.24,
-          chromaticAberration: 0.02,
-          specularSharpness: GlassSpecularSharpness.medium,
-        ),
-        glowColors: GlassGlowColors.fallback,
-      ),
-      dark: GlassThemeVariant(
-        quality: GlassQuality.standard,
-        borderRadius: MeridianTheme.radiusCard,
-        settings: GlassThemeSettings(
-          glassColor: Color(0x7A111C30),
-          thickness: 18.0,
-          blur: 14.0,
-          refractiveIndex: 1.22,
-          saturation: 1.42,
-          lightAngle: GlassDefaults.lightAngle,
-          lightIntensity: 0.58,
-          ambientStrength: 0.16,
-          chromaticAberration: 0.02,
-          specularSharpness: GlassSpecularSharpness.medium,
-        ),
-        glowColors: GlassGlowColors.fallback,
-      ),
+      light: lightVariant,
+      dark: darkVariant,
     );
   }
 }
@@ -405,10 +415,11 @@ class _MeridianSpecularRimPainter extends CustomPainter {
   }
 }
 
-/// 统一的 Liquid Glass 内容卡片封装，基于 `liquid_glass_widgets` 0.18.1 的 [GlassCard]。
+/// 统一的 Liquid Glass 内容卡片封装，基于 `liquid_glass_widgets` 0.18.1 的 [GlassContainer]。
 ///
 /// 默认使用 [GlassQuality.standard]（轻量片元着色器，Skia/Impeller/Web 通用），
 /// 并在缺少着色器预热的测试环境中自动降级到毛玻璃渲染。
+/// 密集滚动列表与表单请改用零着色器的 [MeridianGlassSolidSurface]。
 class MeridianGlassSurface extends StatelessWidget {
   const MeridianGlassSurface({
     super.key,
@@ -515,7 +526,7 @@ class MeridianGlassSurface extends StatelessWidget {
       highlighted: highlighted,
       accent: accent,
       borderColor: borderColor,
-      child: GlassCard(
+      child: GlassContainer(
         padding: EdgeInsets.zero,
         useOwnLayer: true,
         quality: quality,
@@ -529,6 +540,133 @@ class MeridianGlassSurface extends StatelessWidget {
         ),
         child: Padding(padding: padding, child: child),
       ),
+    );
+  }
+}
+
+/// 密集滚动列表与表单专用的零着色器实色卡片（Rule 1）。
+///
+/// 对齐 iOS 26/27 inset-grouped 实色内容层：不创建任何 [GlassContainer] 或着色器层，
+/// 仅使用高不透明度底色与 1px 清晰边缘描边，保证高对比可读性与 60/120fps 滚动流畅度。
+class MeridianGlassSolidSurface extends StatelessWidget {
+  const MeridianGlassSolidSurface({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.radius = MeridianTheme.radiusCard,
+    this.highlighted = false,
+    this.highlightColor,
+    this.backgroundColor,
+    this.borderColor,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final bool highlighted;
+  final Color? highlightColor;
+  final Color? backgroundColor;
+  final Color? borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final mc = context.mc;
+    final accent = highlightColor ?? mc.accent;
+    final baseColor =
+        backgroundColor ??
+        (dark ? const Color(0xE8121B2E) : const Color(0xF2FFFFFF));
+    final resolvedColor = highlighted
+        ? Color.alphaBlend(
+            accent.withValues(alpha: dark ? 0.12 : 0.07),
+            baseColor,
+          )
+        : baseColor;
+    final rimColor =
+        borderColor ??
+        (highlighted
+            ? accent.withValues(alpha: dark ? 0.50 : 0.42)
+            : (dark
+                  ? Colors.white.withValues(alpha: 0.12)
+                  : Colors.white.withValues(alpha: 0.85)));
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: resolvedColor,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: rimColor, width: 1.0),
+      ),
+      child: Padding(padding: padding, child: child),
+    );
+  }
+}
+
+/// 交互式玻璃控件分组容器（Rule 2 — 零嵌套折射）。
+///
+/// 将一组同级交互式玻璃控件（如 [GlassIconButton]、[GlassButton]、
+/// [GlassSegmentedControl]、[GlassSwitch]）直接包裹在**单一**
+/// [AdaptiveLiquidGlassLayer]（[GlassQuality.premium]）中，**不包含**外层
+/// [GlassContainer]，让兄弟控件共享一次背景纹理拷贝，避免双重折射与
+/// `avoidsRefraction: false` hack。
+class MeridianGlassControlGroup extends StatelessWidget {
+  const MeridianGlassControlGroup({
+    super.key,
+    required this.child,
+    this.padding,
+    this.radius = MeridianTheme.radiusFloatingRail,
+    this.highlighted = false,
+    this.highlightColor,
+    this.showShadow = false,
+    this.blendAmount = 10.0,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final double radius;
+  final bool highlighted;
+  final Color? highlightColor;
+  final bool showShadow;
+  final double blendAmount;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final mc = context.mc;
+    final accent = highlightColor ?? mc.accent;
+    final superellipse = LiquidRoundedSuperellipse(borderRadius: radius);
+    final settings = MeridianGlassSurface.chromeSettingsFor(
+      dark: dark,
+      accent: accent,
+      highlighted: highlighted,
+    );
+
+    final content = padding == null
+        ? child
+        : Padding(padding: padding!, child: child);
+
+    final layer = AdaptiveLiquidGlassLayer(
+      shape: superellipse,
+      quality: GlassQuality.premium,
+      settings: settings,
+      blendAmount: blendAmount,
+      child: content,
+    );
+
+    if (!showShadow) return layer;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: [
+          BoxShadow(
+            color: dark ? const Color(0x40020612) : const Color(0x180D285F),
+            blurRadius: dark ? 18 : 14,
+            spreadRadius: 0,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: layer,
     );
   }
 }

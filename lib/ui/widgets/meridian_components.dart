@@ -182,6 +182,12 @@ class _MeridianBrandMarkPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
+/// Liquid Glass 模式下 [MeridianCard] 使用的表层类型。
+///
+/// - [glass]：折光玻璃卡片（[MeridianGlassSurface]），适合少量独立悬浮卡片。
+/// - [solid]：零着色器实色卡片（[MeridianGlassSolidSurface]），适合密集滚动列表与表单（Rule 1）。
+enum MeridianCardSurface { glass, solid }
+
 /// 统一卡片容器：M3 tonal surface 表层、1px 细描边与平滑高亮过渡。
 class MeridianCard extends StatelessWidget {
   const MeridianCard({
@@ -193,6 +199,7 @@ class MeridianCard extends StatelessWidget {
     this.highlightColor,
     this.backgroundGradient,
     this.backgroundColor,
+    this.surface = MeridianCardSurface.glass,
   });
 
   final Widget child;
@@ -202,10 +209,21 @@ class MeridianCard extends StatelessWidget {
   final Color? highlightColor;
   final Gradient? backgroundGradient;
   final Color? backgroundColor;
+  final MeridianCardSurface surface;
 
   @override
   Widget build(BuildContext context) {
     if (context.isLiquidGlass && backgroundGradient == null) {
+      if (surface == MeridianCardSurface.solid) {
+        return MeridianGlassSolidSurface(
+          padding: padding,
+          radius: radius,
+          highlighted: highlighted,
+          highlightColor: highlightColor,
+          backgroundColor: backgroundColor,
+          child: child,
+        );
+      }
       return MeridianGlassSurface(
         padding: padding,
         radius: radius,

@@ -486,9 +486,9 @@ class _LiquidGlassMiniPreview extends StatelessWidget {
       backdrop: backdrop,
       dark: dark,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(10),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
@@ -505,72 +505,69 @@ class _LiquidGlassMiniPreview extends StatelessWidget {
               ],
             ),
             const Spacer(),
-            Row(
-              children: [
-                Expanded(
-                  child: GlassCard(
-                    useOwnLayer: true,
-                    quality: GlassQuality.standard,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
+            GlassContainer(
+              useOwnLayer: true,
+              quality: GlassQuality.standard,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 7,
+              ),
+              shape: const LiquidRoundedSuperellipse(
+                borderRadius: MeridianTheme.radiusControl,
+              ),
+              settings: glassSettings,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: colors.inkPrimary.withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(4),
                     ),
-                    shape: const LiquidRoundedSuperellipse(
-                      borderRadius: MeridianTheme.radiusControl,
+                  ),
+                  const SizedBox(height: 5),
+                  Container(
+                    width: 68,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colors.inkSecondary.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(4),
                     ),
-                    settings: glassSettings,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: colors.inkPrimary.withValues(alpha: 0.78),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          width: 68,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            color: colors.inkSecondary.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      ],
-                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: GlassButton.custom(
+                useOwnLayer: true,
+                quality: GlassQuality.standard,
+                height: 30,
+                width: 68,
+                stretch: 0.15,
+                style: GlassButtonStyle.prominent,
+                shape: const LiquidRoundedSuperellipse(
+                  borderRadius: MeridianTheme.radiusControl,
+                ),
+                settings: MeridianGlassSurface.settingsFor(
+                  dark: dark,
+                  accent: colors.accent,
+                  highlighted: true,
+                ),
+                onTap: () {},
+                child: Text(
+                  '预览',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: colors.inkPrimary,
                   ),
                 ),
-                const SizedBox(width: 8),
-                GlassButton.custom(
-                  useOwnLayer: true,
-                  quality: GlassQuality.standard,
-                  height: 40,
-                  width: 64,
-                  stretch: 0.15,
-                  style: GlassButtonStyle.prominent,
-                  shape: const LiquidRoundedSuperellipse(
-                    borderRadius: MeridianTheme.radiusControl,
-                  ),
-                  settings: MeridianGlassSurface.settingsFor(
-                    dark: dark,
-                    accent: colors.accent,
-                    highlighted: true,
-                  ),
-                  onTap: () {},
-                  child: Text(
-                    '预览',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: colors.inkPrimary,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),
@@ -879,7 +876,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                               const SizedBox(width: 6),
                               Flexible(
                                 child: Text(
-                                  '静态浮层 Premium 折光 · 滚动卡片 Standard 轻量着色器',
+                                  '控制层 Premium 共享采样 · 内容卡 Solid 零着色器',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
@@ -892,8 +889,151 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      MeridianGlassChromePanel(
+                      MeridianGlassControlGroup(
                         radius: MeridianTheme.radiusFloatingRail,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final segmentedWidth = constraints.maxWidth < 252
+                                ? constraints.maxWidth
+                                : 240.0;
+                            return Wrap(
+                              spacing: 12,
+                              runSpacing: 12,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: segmentedWidth,
+                                  child: GlassSegmentedControl(
+                                    useOwnLayer: false,
+                                    height: 36,
+                                    borderRadius: MeridianTheme.radiusControl,
+                                    selectedIndex: _previewModeIndex,
+                                    onSegmentSelected: (index) {
+                                      setState(
+                                        () => _previewModeIndex = index,
+                                      );
+                                    },
+                                    selectedTextStyle: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                    unselectedTextStyle: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: dark
+                                          ? Colors.white.withValues(alpha: 0.78)
+                                          : mc.inkPrimary.withValues(
+                                              alpha: 0.80,
+                                            ),
+                                    ),
+                                    backgroundColor: dark
+                                        ? const Color(0xA6060D1C)
+                                        : Colors.white.withValues(alpha: 0.56),
+                                    indicatorColor: dark
+                                        ? Colors.white.withValues(alpha: 0.36)
+                                        : mc.accent.withValues(alpha: 0.92),
+                                    segments: const [
+                                      GlassSegment(label: '规则'),
+                                      GlassSegment(label: '全局'),
+                                      GlassSegment(label: '直连'),
+                                    ],
+                                  ),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '系统代理',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: mc.inkPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    GlassSwitch(
+                                      value: _previewSystemProxy,
+                                      useOwnLayer: false,
+                                      enableHaptics: false,
+                                      activeColor: mc.accent,
+                                      onChanged: (value) {
+                                        setState(
+                                          () => _previewSystemProxy = value,
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Tooltip(
+                                      message: '切换背景氛围',
+                                      child: GlassIconButton(
+                                        useOwnLayer: false,
+                                        size: 36,
+                                        icon: Icon(
+                                          Icons.palette_outlined,
+                                          color: mc.inkPrimary,
+                                        ),
+                                        onPressed: () {
+                                          const all =
+                                              LiquidGlassBackdrop.values;
+                                          final next =
+                                              all[(all.indexOf(
+                                                        widget.backdrop,
+                                                      ) +
+                                                      1) %
+                                                  all.length];
+                                          widget.controller.setGlassBackdrop(
+                                            next,
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    GlassButton.custom(
+                                      useOwnLayer: false,
+                                      height: 36,
+                                      stretch: 0.15,
+                                      style: GlassButtonStyle.prominent,
+                                      shape: const LiquidRoundedSuperellipse(
+                                        borderRadius:
+                                            MeridianTheme.radiusControl,
+                                      ),
+                                      onTap: () => widget.controller
+                                          .setVisualStyle(
+                                            AppVisualStyle.liquidGlass,
+                                          ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                        ),
+                                        child: Text(
+                                          '应用液态玻璃',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: mc.inkPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      MeridianCard(
+                        surface: MeridianCardSurface.solid,
+                        radius: MeridianTheme.radiusCard,
                         padding: EdgeInsets.all(compact ? 14 : 16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -930,7 +1070,9 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                     ),
                                     borderRadius: BorderRadius.circular(999),
                                     border: Border.all(
-                                      color: statusColor.withValues(alpha: 0.32),
+                                      color: statusColor.withValues(
+                                        alpha: 0.32,
+                                      ),
                                     ),
                                   ),
                                   child: Row(
@@ -960,138 +1102,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 14),
-                            LayoutBuilder(
-                              builder: (context, constraints) {
-                                final segmentedWidth =
-                                    constraints.maxWidth < 252
-                                    ? constraints.maxWidth
-                                    : 240.0;
-                                return Wrap(
-                                  spacing: 12,
-                                  runSpacing: 12,
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    SizedBox(
-                                      width: segmentedWidth,
-                                      // GlassContainer 会向子树注入 avoidsRefraction: true，
-                                      // 导致 AnimatedGlassIndicator 在静止态隐藏背景指示胶囊；
-                                      // 这里显式覆写为 false 并使用 standard 路径，在不额外
-                                      // 创建 AdaptiveLiquidGlassLayer 的前提下确保滑块清晰可见。
-                                      child: InheritedLiquidGlass(
-                                        settings:
-                                            MeridianGlassSurface.settingsFor(
-                                              dark: dark,
-                                              accent: mc.accent,
-                                            ),
-                                        quality: GlassQuality.standard,
-                                        avoidsRefraction: false,
-                                        child: GlassSegmentedControl(
-                                          useOwnLayer: false,
-                                          quality: GlassQuality.standard,
-                                          height: 36,
-                                          borderRadius:
-                                              MeridianTheme.radiusControl,
-                                          selectedIndex: _previewModeIndex,
-                                          onSegmentSelected: (index) {
-                                            setState(
-                                              () => _previewModeIndex = index,
-                                            );
-                                          },
-                                          selectedTextStyle: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.white,
-                                          ),
-                                          unselectedTextStyle: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w500,
-                                            color: dark
-                                                ? Colors.white.withValues(
-                                                    alpha: 0.74,
-                                                  )
-                                                : mc.inkPrimary.withValues(
-                                                    alpha: 0.78,
-                                                  ),
-                                          ),
-                                          backgroundColor: dark
-                                              ? const Color(0xA6060D1C)
-                                              : Colors.white.withValues(
-                                                  alpha: 0.56,
-                                                ),
-                                          indicatorColor: dark
-                                              ? Colors.white.withValues(
-                                                  alpha: 0.36,
-                                                )
-                                              : mc.accent.withValues(
-                                                  alpha: 0.92,
-                                                ),
-                                          segments: const [
-                                            GlassSegment(label: '规则'),
-                                            GlassSegment(label: '全局'),
-                                            GlassSegment(label: '直连'),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          '系统代理',
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: mc.inkPrimary,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        GlassSwitch(
-                                          value: _previewSystemProxy,
-                                          useOwnLayer: false,
-                                          enableHaptics: false,
-                                          activeColor: mc.accent,
-                                          onChanged: (value) {
-                                            setState(
-                                              () => _previewSystemProxy = value,
-                                            );
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                    GlassButton.custom(
-                                      useOwnLayer: false,
-                                      height: 36,
-                                      stretch: 0.15,
-                                      style: GlassButtonStyle.prominent,
-                                      shape: const LiquidRoundedSuperellipse(
-                                        borderRadius:
-                                            MeridianTheme.radiusControl,
-                                      ),
-                                      onTap: () => widget.controller
-                                          .setVisualStyle(
-                                            AppVisualStyle.liquidGlass,
-                                          ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                        ),
-                                        child: Text(
-                                          '应用液态玻璃',
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: mc.inkPrimary,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              },
-                            ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 10),
                             Wrap(
                               spacing: 12,
                               runSpacing: 6,

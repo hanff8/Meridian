@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 
@@ -58,6 +59,71 @@ class MeridianDialog extends StatelessWidget {
           14,
         );
 
+    final dialogBody = ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: maxWidth,
+        maxHeight: maxH > 220 ? maxH : size.height - insetV * 2,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(context, theme, mc, compact),
+          Divider(height: 1, thickness: 1, color: mc.borderSubtle),
+          if (scrollable)
+            Flexible(
+              child: SingleChildScrollView(
+                padding: effectivePadding,
+                child: content,
+              ),
+            )
+          else
+            Flexible(
+              child: Padding(padding: effectivePadding, child: content),
+            ),
+          if (actions.isNotEmpty) ...[
+            Divider(height: 1, thickness: 1, color: mc.borderSubtle),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                compact ? 16 : 20,
+                12,
+                compact ? 16 : 20,
+                14,
+              ),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: actions,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (context.isLiquidGlass) {
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: insetH,
+          vertical: insetV,
+        ),
+        child: MeridianGlassChromePanel(
+          radius: 24,
+          padding: EdgeInsets.zero,
+          showShadow: true,
+          child: dialogBody,
+        ),
+      );
+    }
+
     return Dialog(
       backgroundColor: colorScheme.surfaceContainerHigh,
       surfaceTintColor: Colors.transparent,
@@ -68,52 +134,7 @@ class MeridianDialog extends StatelessWidget {
         side: BorderSide(color: colorScheme.outlineVariant),
       ),
       clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: maxWidth,
-          maxHeight: maxH > 220 ? maxH : size.height - insetV * 2,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(context, theme, mc, compact),
-            Divider(height: 1, thickness: 1, color: mc.borderSubtle),
-            if (scrollable)
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: effectivePadding,
-                  child: content,
-                ),
-              )
-            else
-              Flexible(
-                child: Padding(padding: effectivePadding, child: content),
-              ),
-            if (actions.isNotEmpty) ...[
-              Divider(height: 1, thickness: 1, color: mc.borderSubtle),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  compact ? 16 : 20,
-                  12,
-                  compact ? 16 : 20,
-                  14,
-                ),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: actions,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+      child: dialogBody,
     );
   }
 
