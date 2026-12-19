@@ -132,10 +132,22 @@ void main() {
       expect(_first(route, 'github.com', mode: 'direct'), 'direct');
       expect(
         _first(dns, 'edge.google.com', dns: true, mode: 'global'),
-        'dns-direct',
+        direct ? 'dns-direct' : 'dns-remote',
       );
       expect(_first(dns, 'sub.edge.google.com', dns: true), 'dns-remote');
       expect(route['default_domain_resolver'], 'dns-direct');
+      if (!direct) {
+        final dnsRules = (dns['rules'] as List).cast<Map>();
+        expect(
+          dnsRules.any(
+            (r) =>
+                r['domain'] is List &&
+                (r['domain'] as List).contains('edge.google.com'),
+          ),
+          isFalse,
+          reason: '白名单模式不应再输出代理节点域名引导 DNS 规则',
+        );
+      }
       final fallback = switch (policy) {
         GeneratorFinalPolicy.direct => 'direct',
         GeneratorFinalPolicy.proxy => 'connect',
@@ -195,7 +207,10 @@ void main() {
         _first(dns, _unknown, dns: true, query: 'TXT'),
         direct ? 'dns-direct' : 'dns-remote',
       );
-      expect(_first(dns, 'edge.google.com', dns: true), 'dns-direct');
+      expect(
+        _first(dns, 'edge.google.com', dns: true),
+        direct ? 'dns-direct' : 'dns-fakeip',
+      );
       expect(_first(dns, 'router.local', dns: true), 'dns-local');
       expect(_first(route, 'router.local', sets: both), 'direct');
     });

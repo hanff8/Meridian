@@ -187,30 +187,30 @@ void main() {
     test('每个识别出的地区都是只含真实节点的 urltest', () {
       final m = _build();
       final tags = _tags(m);
-      expect(tags, contains('region-hk'));
-      expect(tags, contains('region-jp'));
-      expect(tags, contains('region-us'));
+      expect(tags, contains('🇭🇰 香港'));
+      expect(tags, contains('🇯🇵 日本'));
+      expect(tags, contains('🇺🇸 美国'));
       // 旧结构里的 region-*-auto 是组套组，已移除。
       expect(tags, isNot(contains('region-hk-auto')));
-      expect(_outbound(m, 'region-hk')['type'], 'urltest');
-      expect(_members(m, 'region-hk'), ['香港 IEPL 01', '香港 IEPL 02']);
+      expect(_outbound(m, '🇭🇰 香港')['type'], 'urltest');
+      expect(_members(m, '🇭🇰 香港'), ['香港 IEPL 01', '香港 IEPL 02']);
       expect(
         tags.where((t) => t.contains('region-') && t.contains('null')),
         isEmpty,
       );
     });
 
-    test('auto / region-* 都只包含真实节点', () {
+    test('auto / 地区组都只包含真实节点', () {
       final m = _build();
       final groupTags = _tags(m).where(
         (t) =>
-            t.startsWith('region-') ||
+            isRegionGroupTag(t) ||
             t.startsWith('app-') ||
             const {'auto', 'connect', 'final', 'direct'}.contains(t),
       );
       final nodeTags = _tags(m).where((t) => !groupTags.contains(t));
       expect(_members(m, 'auto').toSet(), nodeTags.toSet());
-      for (final tag in ['region-hk', 'region-jp', 'region-us']) {
+      for (final tag in ['🇭🇰 香港', '🇯🇵 日本', '🇺🇸 美国']) {
         final members = _members(m, tag);
         expect(members, isNotEmpty);
         expect(members.where(groupTags.contains), isEmpty, reason: tag);
@@ -228,7 +228,7 @@ void main() {
       final m = _build();
       final tags = _tags(m);
       final firstApp = tags.indexWhere((t) => t.startsWith('app-'));
-      final firstRegion = tags.indexWhere((t) => t.startsWith('region-'));
+      final firstRegion = tags.indexWhere(isRegionGroupTag);
       final autoIndex = tags.indexOf('auto');
       final connectIndex = tags.indexOf('connect');
       final finalIndex = tags.indexOf('final');
@@ -250,9 +250,9 @@ void main() {
       final appMembers = _members(m, 'app-streaming');
       expect(appMembers, [
         'connect',
-        'region-hk',
-        'region-jp',
-        'region-us',
+        '🇭🇰 香港',
+        '🇯🇵 日本',
+        '🇺🇸 美国',
         'direct',
       ]);
       expect(_outbound(m, 'app-streaming')['default'], 'connect');
@@ -261,9 +261,9 @@ void main() {
       expect(connect['type'], 'selector');
       expect(_members(m, 'connect'), [
         'auto',
-        'region-hk',
-        'region-jp',
-        'region-us',
+        '🇭🇰 香港',
+        '🇯🇵 日本',
+        '🇺🇸 美国',
         'direct',
       ]);
       expect(connect['default'], 'auto');
@@ -273,9 +273,9 @@ void main() {
       expect(_members(m, 'final'), [
         'connect',
         'auto',
-        'region-hk',
-        'region-jp',
-        'region-us',
+        '🇭🇰 香港',
+        '🇯🇵 日本',
+        '🇺🇸 美国',
         'direct',
       ]);
       expect(finalGroup['default'], 'connect');
@@ -309,9 +309,9 @@ void main() {
       expect(_tags(m).where((t) => t.startsWith('app-')), isEmpty);
       expect(_members(m, 'connect'), [
         'auto',
-        'region-hk',
-        'region-jp',
-        'region-us',
+        '🇭🇰 香港',
+        '🇯🇵 日本',
+        '🇺🇸 美国',
         'direct',
       ]);
       expect(findOutboundGraphIssues(m), isEmpty);

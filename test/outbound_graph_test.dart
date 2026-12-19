@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meridian/core/config/builtin_template.dart';
 import 'package:meridian/core/config/config_generator.dart';
+import 'package:meridian/core/config/node_grouper.dart';
 import 'package:meridian/core/config/outbound_graph.dart';
 import 'package:meridian/core/models/app_settings.dart';
 import 'package:meridian/core/models/config_generator_recipe.dart';
@@ -111,7 +112,7 @@ void main() {
       expect(tags, isNot(contains('proxy')));
       expect(
         tags.indexWhere((t) => t.startsWith('app-')),
-        lessThan(tags.indexWhere((t) => t.startsWith('region-'))),
+        lessThan(tags.indexWhere(isRegionGroupTag)),
       );
     });
 
@@ -119,9 +120,9 @@ void main() {
       final members = _members(config, 'app-streaming');
       expect(members, [
         'connect',
-        'region-hk',
-        'region-jp',
-        'region-us',
+        '🇭🇰 香港',
+        '🇯🇵 日本',
+        '🇺🇸 美国',
         'direct',
       ]);
       expect(_outbound(config, 'app-streaming')['default'], 'connect');
@@ -130,18 +131,18 @@ void main() {
     test('connect 与 final 按单向层级引用', () {
       expect(_members(config, 'connect'), [
         'auto',
-        'region-hk',
-        'region-jp',
-        'region-us',
+        '🇭🇰 香港',
+        '🇯🇵 日本',
+        '🇺🇸 美国',
         'direct',
       ]);
       expect(_outbound(config, 'connect')['default'], 'auto');
       expect(_members(config, 'final'), [
         'connect',
         'auto',
-        'region-hk',
-        'region-jp',
-        'region-us',
+        '🇭🇰 香港',
+        '🇯🇵 日本',
+        '🇺🇸 美国',
         'direct',
       ]);
       expect(_outbound(config, 'final')['default'], 'connect');

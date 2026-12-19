@@ -122,7 +122,7 @@ void main() {
       expect(findOutboundGraphIssues(cfg), isEmpty);
 
       final tags = _tags(cfg);
-      expect(tags, containsAll(['app-streaming', 'app-ai', 'region-hk', 'region-jp', 'region-us', 'auto', 'connect', 'final', 'direct']));
+      expect(tags, containsAll(['app-streaming', 'app-ai', '🇭🇰 香港', '🇯🇵 日本', '🇺🇸 美国', 'auto', 'connect', 'final', 'direct']));
       expect(tags, isNot(contains('剩余流量：88 GB')));
       expect(tags, isNot(contains('套餐到期：2027-01-01')));
 
@@ -153,7 +153,7 @@ void main() {
       final tags = _tags(cfg);
       expect(tags, contains('主力机场 | 香港 IEPL 01'));
       expect(tags, contains('备用机场 | 新加坡 狮城 01'));
-      expect(tags, containsAll(['region-hk', 'region-jp', 'region-us', 'region-sg', 'region-tw']));
+      expect(tags, containsAll(['🇭🇰 香港', '🇯🇵 日本', '🇺🇸 美国', '🇸🇬 新加坡', '🇹🇼 台湾']));
     });
 
     test('OpenWrt 网关方案：0.0.0.0 监听、TUN system、FakeIP、.srs 规则集与去广告', () {

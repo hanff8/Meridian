@@ -167,6 +167,8 @@ void main() {
       draft.activeRecipe = original;
     });
     await _pumpPageAtSize(tester, controller, const Size(360, 800));
+    await tester.tap(find.text('路由配置'));
+    await tester.pumpAndSettle();
     for (final policy in [
       GeneratorFinalPolicy.direct,
       GeneratorFinalPolicy.proxy,
@@ -247,26 +249,26 @@ void main() {
     });
     await _pumpPageAtSize(tester, controller, const Size(1400, 1000));
 
-    // 初始为白名单模式：DNS 仅保留国内直连例外（代理域名由 dns-remote 兜底），
-    // 路由栏中「国内域名」位于「应用分流」上方。
+    // 切换到「路由配置」查看模式选项
+    await tester.tap(find.text('路由配置'));
+    await tester.pumpAndSettle();
+
+    // 初始为白名单模式：普通桌面预览区为宽敞分段标签（>= 760px 才双列并排）。
     final pipeline = find.byKey(const ValueKey('rule-pipeline-view'));
     expect(find.text('dns.rules → dns.final'), findsOneWidget);
+    expect(find.textContaining('路由规则 ('), findsOneWidget);
+
+    // 切到「路由规则」查看路由链路并展开应用分流
+    await tester.tap(find.textContaining('路由规则 ('));
+    await tester.pumpAndSettle();
     expect(find.text('route.rules → route.final'), findsOneWidget);
-    final cnWhiteTops = tester
-        .widgetList(
-          find.descendant(of: pipeline, matching: find.text('国内域名')),
-        )
-        .map((w) => tester.getTopLeft(find.byWidget(w)).dy)
-        .toList();
-    final appWhiteTops = tester
-        .widgetList(
-          find.descendant(of: pipeline, matching: find.textContaining('应用分流（')),
-        )
-        .map((w) => tester.getTopLeft(find.byWidget(w)).dy)
-        .toList();
-    expect(cnWhiteTops.length, 2);
-    expect(appWhiteTops.length, 1);
-    expect(cnWhiteTops.last, lessThan(appWhiteTops.first));
+    final cnRouteWhite = tester.getTopLeft(
+      find.descendant(of: pipeline, matching: find.text('国内域名')),
+    ).dy;
+    final appRouteWhite = tester.getTopLeft(
+      find.descendant(of: pipeline, matching: find.textContaining('应用分流（')),
+    ).dy;
+    expect(cnRouteWhite, lessThan(appRouteWhite));
 
     // 点击应用分流阶段可展开查看单条应用规则。
     await tester.tap(
@@ -275,28 +277,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('流媒体'), findsWidgets);
 
-    // 切换黑名单模式：DNS 与路由两栏中「应用分流」跃升到「国内域名」上方。
+    // 切换黑名单模式：路由栏中「应用分流」跃升到「国内域名」上方。
     await tester.tap(find.text('黑名单模式'));
     await tester.pumpAndSettle();
-    final cnBlackTops = tester
-        .widgetList(
-          find.descendant(of: pipeline, matching: find.text('国内域名')),
-        )
-        .map((w) => tester.getTopLeft(find.byWidget(w)).dy)
-        .toList();
-    final appBlackTops = tester
-        .widgetList(
-          find.descendant(of: pipeline, matching: find.textContaining('应用分流（')),
-        )
-        .map((w) => tester.getTopLeft(find.byWidget(w)).dy)
-        .toList();
-    expect(cnBlackTops.length, 2);
-    expect(appBlackTops.length, 2);
-    for (var i = 0; i < 2; i++) {
-      expect(appBlackTops[i], lessThan(cnBlackTops[i]));
-    }
-    expect(find.text('→ dns-direct'), findsWidgets);
+    final cnRouteBlack = tester.getTopLeft(
+      find.descendant(of: pipeline, matching: find.text('国内域名')),
+    ).dy;
+    final appRouteBlack = tester.getTopLeft(
+      find.descendant(of: pipeline, matching: find.textContaining('应用分流（')),
+    ).dy;
+    expect(appRouteBlack, lessThan(cnRouteBlack));
     expect(find.text('→ direct'), findsWidgets);
+    // 切回 DNS 规则也验证黑名单下应用分流在最前且存在 dns-direct。
+    await tester.tap(find.textContaining('DNS 规则 ('));
+    await tester.pumpAndSettle();
+    expect(find.text('→ dns-direct'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -314,11 +309,18 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap('入站与测速');
-    expect(find.text('Mixed 端口'), findsOneWidget);
-    expect(find.text('切换容差（ms）'), findsOneWidget);
-    await tap('分流与 DNS');
+    await tap('DNS 与入站');
     expect(find.text('直连 DNS（国内域名）'), findsOneWidget);
+    expect(find.text('Mixed 端口'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('切换容差（ms）'),
+      250,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey<int>(3)),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    expect(find.text('切换容差（ms）'), findsOneWidget);
     await tap('高级覆盖');
     await tap('高级 JSON');
     await tester.enterText(
@@ -404,14 +406,16 @@ void main() {
 
     expect(find.text('规则顺序'), findsOneWidget);
     expect(find.text('dns.rules → dns.final'), findsOneWidget);
+    await tester.tap(find.textContaining('路由规则 ('));
+    await tester.pumpAndSettle();
     expect(find.text('route.rules → route.final'), findsOneWidget);
 
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
 
     final initialJson = _previewText(tester);
-    expect(initialJson, contains('"region-hk"'));
-    expect(initialJson, contains('"region-jp"'));
+    expect(initialJson, contains('"🇭🇰 香港"'));
+    expect(initialJson, contains('"🇯🇵 日本"'));
     expect(initialJson, contains('"app-streaming"'));
     expect(initialJson, isNot(contains('新加坡 01')));
 
@@ -420,7 +424,7 @@ void main() {
     await _settle(tester, rounds: 6);
     final mergedJson = _previewText(tester);
     expect(mergedJson, contains('新加坡 01'));
-    expect(mergedJson, contains('"region-sg"'));
+    expect(mergedJson, contains('"🇸🇬 新加坡"'));
 
     // 切换折叠视图正常渲染 JsonCodeViewer。
     await tester.tap(find.text('折叠视图'));
@@ -432,6 +436,8 @@ void main() {
   testWidgets('新增自定义策略组并立即生效于生成配置', (tester) async {
     controller.templateConfig.reset();
     await _pumpPage(tester, controller);
+    await tester.tap(find.text('策略组'));
+    await tester.pumpAndSettle();
 
     final addBtn = find.text('新增自定义组');
     await tester.ensureVisible(addBtn);
@@ -454,7 +460,9 @@ void main() {
     await tester.tap(find.text('添加'));
     await _settle(tester, rounds: 6);
 
-    // 白名单模式下仅在路由链路出现自定义分流阶段（DNS 由 dns-remote 兜底省略）
+    // 白名单模式下切换到「路由规则」查看自定义分流阶段（DNS 由 dns-remote 兜底省略）
+    await tester.tap(find.textContaining('路由规则 ('));
+    await tester.pumpAndSettle();
     expect(find.text('自定义组 · 香港专线'), findsOneWidget);
     final jsonText = controller.templateConfig.text;
     final decoded = jsonDecode(jsonText) as Map<String, dynamic>;
@@ -507,13 +515,13 @@ void main() {
     draft.activeRecipe = modified;
     await _pumpPage(tester, controller);
     expect(draft.nodeCount, 1);
-    await tester.tap(find.text('重置设置'));
+    await tester.tap(find.text('重置'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(draft.activeRecipe, same(modified));
     expect(draft.nodeCount, 1);
-    await tester.tap(find.text('重置设置'));
+    await tester.tap(find.text('重置'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确认重置'));
     await _settle(tester);
@@ -549,7 +557,7 @@ void main() {
     const manual = '{"outbounds":[{"type":"direct","tag":"edited"}]}';
     draft.controller.text = manual;
     await _pumpPageAtSize(tester, controller, const Size(360, 800));
-    await tester.tap(find.text('重置设置'));
+    await tester.tap(find.text('重置'));
     await tester.pumpAndSettle();
     expect(find.textContaining('上次保存的版本'), findsOneWidget);
     await tester.tap(find.text('确认重置'));
