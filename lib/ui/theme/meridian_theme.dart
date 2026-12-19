@@ -296,11 +296,23 @@ class MeridianTheme {
 
   static final ThemeData _lightTheme = _buildTheme(dark: false);
   static final ThemeData _darkTheme = _buildTheme(dark: true);
+  static final ThemeData _lightGlassTheme = _buildTheme(
+    dark: false,
+    liquidGlass: true,
+  );
+  static final ThemeData _darkGlassTheme = _buildTheme(
+    dark: true,
+    liquidGlass: true,
+  );
 
-  static ThemeData build({required bool dark}) =>
-      dark ? _darkTheme : _lightTheme;
+  static ThemeData build({required bool dark, bool liquidGlass = false}) {
+    if (liquidGlass) {
+      return dark ? _darkGlassTheme : _lightGlassTheme;
+    }
+    return dark ? _darkTheme : _lightTheme;
+  }
 
-  static ThemeData _buildTheme({required bool dark}) {
+  static ThemeData _buildTheme({required bool dark, bool liquidGlass = false}) {
     final palette = dark ? MeridianColors.dark : MeridianColors.light;
     final brightness = dark ? Brightness.dark : Brightness.light;
     final sans = _sansFallback;
@@ -711,29 +723,79 @@ class MeridianTheme {
           fontSize: 11.5,
         ),
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: dark ? palette.surfaceRecessed : colorScheme.surfaceContainerLowest,
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 10,
-        ),
-        labelStyle: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12.5),
-        hintStyle: TextStyle(color: palette.inkMuted, fontSize: 12.5),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusControl),
-          borderSide: BorderSide(color: colorScheme.outlineVariant),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusControl),
-          borderSide: BorderSide(color: colorScheme.outlineVariant),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusControl),
-          borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
-        ),
-      ),
+      inputDecorationTheme: liquidGlass
+          ? InputDecorationTheme(
+              filled: true,
+              fillColor: dark
+                  ? const Color(0x880B1324)
+                  : const Color(0xB8FFFFFF),
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              labelStyle: TextStyle(
+                color: colorScheme.onSurfaceVariant,
+                fontSize: 12.5,
+              ),
+              hintStyle: TextStyle(color: palette.inkMuted, fontSize: 12.5),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(
+                  color: dark
+                      ? Colors.white.withValues(alpha: 0.22)
+                      : const Color(0x3613223E),
+                ),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(
+                  color: dark
+                      ? Colors.white.withValues(alpha: 0.22)
+                      : const Color(0x3613223E),
+                ),
+              ),
+              disabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(
+                  color: dark
+                      ? Colors.white.withValues(alpha: 0.10)
+                      : const Color(0x1E13223E),
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(color: palette.accent, width: 1.5),
+              ),
+            )
+          : InputDecorationTheme(
+              filled: true,
+              fillColor: dark
+                  ? palette.surfaceRecessed
+                  : colorScheme.surfaceContainerLowest,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              labelStyle: TextStyle(
+                color: colorScheme.onSurfaceVariant,
+                fontSize: 12.5,
+              ),
+              hintStyle: TextStyle(color: palette.inkMuted, fontSize: 12.5),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(color: colorScheme.outlineVariant),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(color: colorScheme.outlineVariant),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+              ),
+            ),
       dialogTheme: DialogThemeData(
         backgroundColor: colorScheme.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,

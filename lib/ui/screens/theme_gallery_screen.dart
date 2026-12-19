@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../core/models/app_settings.dart';
 import '../../state/app_controller.dart';
@@ -65,59 +69,115 @@ class ThemeGalleryScreen extends StatelessWidget {
           ),
         );
 
+        final isDesktop =
+            !kIsWeb &&
+            (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+
         final content = SafeArea(
           top: false,
-          child: useGlassBg
-              ? MeridianGlassBackground(
-                  backdrop: backdrop,
-                  dark: dark,
-                  child: scrollBody,
-                )
-              : scrollBody,
+          child: scrollBody,
         );
 
-        return Scaffold(
-          backgroundColor: useGlassBg ? Colors.transparent : mc.canvas,
-          appBar: AppBar(
-            backgroundColor: useGlassBg
-                ? (dark
-                      ? const Color(0xCC0D1728)
-                      : const Color(0xCCEDF3FC))
-                : mc.surface,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            toolbarHeight: 52,
-            title: Text(
-              '外观与主题',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: mc.inkPrimary,
-              ),
-            ),
-            actions: [
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: Center(
-                  child: MeridianPill(
-                    text: style.label,
-                    dotColor: useGlassBg ? mc.accent : mc.signalUp,
-                    fg: useGlassBg ? mc.accent : mc.signalUp,
-                    bg: useGlassBg ? mc.accentSoft : mc.signalUpSoft,
+        final headerDividerColor = useGlassBg
+            ? Colors.white.withValues(alpha: dark ? 0.12 : 0.65)
+            : mc.borderSubtle.withValues(alpha: 0.7);
+
+        final styleBadge = MeridianPill(
+          text: style.label,
+          dotColor: useGlassBg ? mc.accent : mc.signalUp,
+          fg: useGlassBg ? mc.accent : mc.signalUp,
+          bg: useGlassBg ? mc.accentSoft : mc.signalUpSoft,
+        );
+
+        final scaffold = isDesktop
+            ? Scaffold(
+                backgroundColor: useGlassBg ? Colors.transparent : mc.canvas,
+                body: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: 36,
+                      child: WindowCaption(
+                        brightness: Theme.of(context).brightness,
+                        backgroundColor: Colors.transparent,
+                      ),
+                    ),
+                    SizedBox(
+                      height: 48,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              tooltip: '返回',
+                              icon: const Icon(Icons.arrow_back_rounded),
+                              color: mc.inkPrimary,
+                              onPressed: () =>
+                                  Navigator.of(context).maybePop(),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                '外观与主题',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: mc.inkPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: styleBadge,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Divider(height: 1, color: headerDividerColor),
+                    Expanded(child: content),
+                  ],
+                ),
+              )
+            : Scaffold(
+                backgroundColor: useGlassBg ? Colors.transparent : mc.canvas,
+                appBar: AppBar(
+                  backgroundColor: useGlassBg ? Colors.transparent : mc.surface,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 0,
+                  toolbarHeight: 52,
+                  title: Text(
+                    '外观与主题',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: mc.inkPrimary,
+                    ),
+                  ),
+                  actions: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Center(child: styleBadge),
+                    ),
+                  ],
+                  bottom: PreferredSize(
+                    preferredSize: const Size.fromHeight(1),
+                    child: Divider(height: 1, color: headerDividerColor),
                   ),
                 ),
-              ),
-            ],
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(1),
-              child: Divider(
-                height: 1,
-                color: mc.borderSubtle.withValues(alpha: 0.7),
-              ),
-            ),
-          ),
-          body: content,
-        );
+                body: content,
+              );
+
+        return useGlassBg
+            ? MeridianGlassBackground(
+                backdrop: backdrop,
+                dark: dark,
+                child: scaffold,
+              )
+            : scaffold;
       },
     );
   }
@@ -915,39 +975,64 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                   children: [
                                     SizedBox(
                                       width: segmentedWidth,
-                                      child: GlassSegmentedControl(
-                                        useOwnLayer: false,
-                                        height: 36,
-                                        borderRadius:
-                                            MeridianTheme.radiusControl,
-                                        selectedIndex: _previewModeIndex,
-                                        onSegmentSelected: (index) {
-                                          setState(
-                                            () => _previewModeIndex = index,
-                                          );
-                                        },
-                                        selectedTextStyle: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: mc.inkPrimary,
+                                      // GlassContainer 会向子树注入 avoidsRefraction: true，
+                                      // 导致 AnimatedGlassIndicator 在静止态隐藏背景指示胶囊；
+                                      // 这里显式覆写为 false 并使用 standard 路径，在不额外
+                                      // 创建 AdaptiveLiquidGlassLayer 的前提下确保滑块清晰可见。
+                                      child: InheritedLiquidGlass(
+                                        settings:
+                                            MeridianGlassSurface.settingsFor(
+                                              dark: dark,
+                                              accent: mc.accent,
+                                            ),
+                                        quality: GlassQuality.standard,
+                                        avoidsRefraction: false,
+                                        child: GlassSegmentedControl(
+                                          useOwnLayer: false,
+                                          quality: GlassQuality.standard,
+                                          height: 36,
+                                          borderRadius:
+                                              MeridianTheme.radiusControl,
+                                          selectedIndex: _previewModeIndex,
+                                          onSegmentSelected: (index) {
+                                            setState(
+                                              () => _previewModeIndex = index,
+                                            );
+                                          },
+                                          selectedTextStyle: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                          unselectedTextStyle: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w500,
+                                            color: dark
+                                                ? Colors.white.withValues(
+                                                    alpha: 0.74,
+                                                  )
+                                                : mc.inkPrimary.withValues(
+                                                    alpha: 0.78,
+                                                  ),
+                                          ),
+                                          backgroundColor: dark
+                                              ? const Color(0xA6060D1C)
+                                              : Colors.white.withValues(
+                                                  alpha: 0.56,
+                                                ),
+                                          indicatorColor: dark
+                                              ? Colors.white.withValues(
+                                                  alpha: 0.36,
+                                                )
+                                              : mc.accent.withValues(
+                                                  alpha: 0.92,
+                                                ),
+                                          segments: const [
+                                            GlassSegment(label: '规则'),
+                                            GlassSegment(label: '全局'),
+                                            GlassSegment(label: '直连'),
+                                          ],
                                         ),
-                                        unselectedTextStyle: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w500,
-                                          color: mc.inkSecondary,
-                                        ),
-                                        indicatorColor: dark
-                                            ? Colors.white.withValues(
-                                                alpha: 0.20,
-                                              )
-                                            : Colors.white.withValues(
-                                                alpha: 0.85,
-                                              ),
-                                        segments: const [
-                                          GlassSegment(label: '规则'),
-                                          GlassSegment(label: '全局'),
-                                          GlassSegment(label: '直连'),
-                                        ],
                                       ),
                                     ),
                                     Row(
@@ -966,7 +1051,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                           value: _previewSystemProxy,
                                           useOwnLayer: false,
                                           enableHaptics: false,
-                                          activeColor: mc.signalUp,
+                                          activeColor: mc.accent,
                                           onChanged: (value) {
                                             setState(
                                               () => _previewSystemProxy = value,

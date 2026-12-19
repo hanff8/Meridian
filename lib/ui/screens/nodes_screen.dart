@@ -4,6 +4,7 @@ import '../../core/config/node_badge.dart';
 import '../../core/models/proxy_node.dart';
 import '../../core/models/strategy_group_config.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
@@ -928,6 +929,8 @@ class _NodeBadgeStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final isGlass = context.isLiquidGlass;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Wrap(
       spacing: 4,
       runSpacing: 3,
@@ -939,7 +942,11 @@ class _NodeBadgeStrip extends StatelessWidget {
               color: switch (badge.kind) {
                 NodeBadgeKind.protocol => mc.accentSoft,
                 NodeBadgeKind.security => mc.signalUpSoft,
-                NodeBadgeKind.transport => mc.surface,
+                NodeBadgeKind.transport => isGlass
+                    ? (isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.white.withValues(alpha: 0.52))
+                    : mc.surface,
               },
               borderRadius: BorderRadius.circular(4),
             ),
@@ -994,40 +1001,40 @@ class _GroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final colorScheme = Theme.of(context).colorScheme;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(context, mc, group),
-          MeridianExpandable(
-            expanded: expanded,
-            unmountWhenCollapsed: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Divider(height: 1, thickness: 1, color: mc.borderSubtle),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildMembers(mc),
-                      const SizedBox(height: 10),
-                      _buildFooter(mc),
-                    ],
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(MeridianTheme.radiusCard),
+      child: MeridianCard(
+        padding: EdgeInsets.zero,
+        radius: MeridianTheme.radiusCard,
+        highlighted: expanded,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(context, mc, group),
+            MeridianExpandable(
+              expanded: expanded,
+              unmountWhenCollapsed: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Divider(height: 1, thickness: 1, color: mc.borderSubtle),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildMembers(mc),
+                        const SizedBox(height: 10),
+                        _buildFooter(mc),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1236,24 +1243,41 @@ class _GroupCard extends StatelessWidget {
                   ],
                   SizedBox(width: compact ? 2 : 8),
                   if (!compact)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: mc.surfaceRecessed,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(color: mc.borderSubtle),
-                      ),
-                      child: Text(
-                        group.type,
-                        style: MeridianTheme.tabular(
-                          size: 12,
-                          weight: FontWeight.w600,
-                          color: mc.inkSecondary,
-                        ),
-                      ),
+                    Builder(
+                      builder: (context) {
+                        final isGlass = context.isLiquidGlass;
+                        final isDark =
+                            Theme.of(context).brightness == Brightness.dark;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isGlass
+                                ? (isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : Colors.white.withValues(alpha: 0.48))
+                                : mc.surfaceRecessed,
+                            borderRadius: BorderRadius.circular(7),
+                            border: Border.all(
+                              color: isGlass
+                                  ? (isDark
+                                        ? Colors.white.withValues(alpha: 0.14)
+                                        : Colors.white.withValues(alpha: 0.72))
+                                  : mc.borderSubtle,
+                            ),
+                          ),
+                          child: Text(
+                            group.type,
+                            style: MeridianTheme.tabular(
+                              size: 12,
+                              weight: FontWeight.w600,
+                              color: mc.inkSecondary,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   const SizedBox(width: 4),
                   AnimatedRotation(
@@ -1340,9 +1364,19 @@ class _GroupCard extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: mc.surfaceRecessed,
+                    color: context.isLiquidGlass
+                        ? (Theme.of(context).brightness == Brightness.dark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : Colors.white.withValues(alpha: 0.48))
+                        : mc.surfaceRecessed,
                     borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: mc.borderSubtle),
+                    border: Border.all(
+                      color: context.isLiquidGlass
+                          ? (Theme.of(context).brightness == Brightness.dark
+                                ? Colors.white.withValues(alpha: 0.14)
+                                : Colors.white.withValues(alpha: 0.72))
+                          : mc.borderSubtle,
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1425,10 +1459,24 @@ class _MemberTile extends StatelessWidget {
         ? _cachedBadgesForNode(current)
         : const <NodeBadge>[];
     final motionShort = MeridianMotion.duration(context, MeridianMotion.short2);
-    final selectedFill = Color.alphaBlend(
-      colorScheme.primaryContainer.withValues(alpha: 0.55),
-      colorScheme.surfaceContainerLow,
-    );
+    final isGlass = context.isLiquidGlass;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selectedFill = isGlass
+        ? mc.accent.withValues(alpha: isDark ? 0.18 : 0.12)
+        : Color.alphaBlend(
+            colorScheme.primaryContainer.withValues(alpha: 0.55),
+            colorScheme.surfaceContainerLow,
+          );
+    final unselectedFill = isGlass
+        ? (isDark
+              ? Colors.white.withValues(alpha: 0.05)
+              : Colors.white.withValues(alpha: 0.42))
+        : colorScheme.surfaceContainerLow;
+    final unselectedBorder = isGlass
+        ? (isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : Colors.white.withValues(alpha: 0.65))
+        : colorScheme.outlineVariant;
 
     return Semantics(
       selected: selected,
@@ -1439,10 +1487,10 @@ class _MemberTile extends StatelessWidget {
           duration: motionShort,
           curve: MeridianMotion.standard,
           decoration: BoxDecoration(
-            color: selected ? selectedFill : colorScheme.surfaceContainerLow,
+            color: selected ? selectedFill : unselectedFill,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: selected ? mc.accent : colorScheme.outlineVariant,
+              color: selected ? mc.accent : unselectedBorder,
               width: selected ? 1.15 : 1.0,
             ),
           ),

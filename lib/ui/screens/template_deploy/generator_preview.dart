@@ -363,11 +363,22 @@ class _PreviewModeToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isGlass = context.isLiquidGlass;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
+        color: isGlass
+            ? (isDark ? const Color(0x6609101E) : const Color(0x2613223E))
+            : colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(10),
+        border: isGlass
+            ? Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : Colors.white.withValues(alpha: 0.55),
+              )
+            : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -414,7 +425,31 @@ class _ModeChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isGlass = context.isLiquidGlass;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final duration = MeridianMotion.duration(context, MeridianMotion.short2);
+    final selectedBg = isGlass
+        ? (isDark
+              ? Colors.white.withValues(alpha: 0.16)
+              : Colors.white.withValues(alpha: 0.90))
+        : (isDark
+              ? colorScheme.primaryContainer
+              : colorScheme.secondaryContainer);
+    final selectedBorder = isGlass
+        ? Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.26)
+                : const Color(0x2413223E),
+          )
+        : (isDark ? Border.all(color: colorScheme.outlineVariant) : null);
+    final selectedFg = isGlass
+        ? (isDark ? Colors.white : colorScheme.onSurface)
+        : (isDark
+              ? colorScheme.onPrimaryContainer
+              : colorScheme.onSecondaryContainer);
+    final unselectedFg = isGlass && isDark
+        ? Colors.white.withValues(alpha: 0.72)
+        : colorScheme.onSurfaceVariant;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(7),
@@ -423,8 +458,9 @@ class _ModeChip extends StatelessWidget {
         curve: MeridianMotion.standard,
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
         decoration: BoxDecoration(
-          color: selected ? colorScheme.secondaryContainer : Colors.transparent,
+          color: selected ? selectedBg : Colors.transparent,
           borderRadius: BorderRadius.circular(7),
+          border: selected ? selectedBorder : null,
         ),
         child: Text(
           label,
@@ -434,8 +470,8 @@ class _ModeChip extends StatelessWidget {
             color: !enabled
                 ? colorScheme.onSurface.withValues(alpha: 0.35)
                 : selected
-                ? colorScheme.onSecondaryContainer
-                : colorScheme.onSurfaceVariant,
+                ? selectedFg
+                : unselectedFg,
           ),
         ),
       ),

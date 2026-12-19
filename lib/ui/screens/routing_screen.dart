@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/config/dns_route_builder.dart';
 import '../../core/models/app_settings.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/dns_rule_editor_dialog.dart';
 import '../widgets/dns_settings_panel.dart';
@@ -250,7 +251,11 @@ class _RoutingScreenState extends State<RoutingScreen>
 
   @override
   Widget build(BuildContext context) {
-    final hPad = MeridianTheme.pagePadding(context).left;
+    final hPad = MeridianTheme.isCompact(context) ? 14.0 : 20.0;
+    final isGlass = context.isLiquidGlass;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colorScheme = Theme.of(context).colorScheme;
+    final tabRadius = BorderRadius.circular(MeridianTheme.radiusControl);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -264,16 +269,38 @@ class _RoutingScreenState extends State<RoutingScreen>
           ),
         ),
         const SizedBox(height: 16),
-        Material(
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: hPad),
-            child: TabBar(
-              controller: _tabController,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              labelPadding: const EdgeInsets.symmetric(horizontal: 14),
-              tabs: [for (final label in _tabLabels) Tab(text: label)],
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: hPad),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: isGlass
+                  ? (isDark
+                        ? const Color(0x660D1628)
+                        : Colors.white.withValues(alpha: 0.56))
+                  : colorScheme.surfaceContainerLow,
+              borderRadius: tabRadius,
+              border: Border.all(
+                color: isGlass
+                    ? (isDark
+                          ? Colors.white.withValues(alpha: 0.14)
+                          : Colors.white.withValues(alpha: 0.72))
+                    : colorScheme.outlineVariant,
+                width: 1,
+              ),
+            ),
+            child: ClipRRect(
+              borderRadius: tabRadius,
+              child: Material(
+                type: MaterialType.transparency,
+                child: TabBar(
+                  controller: _tabController,
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  dividerColor: Colors.transparent,
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+                  tabs: [for (final label in _tabLabels) Tab(text: label)],
+                ),
+              ),
             ),
           ),
         ),

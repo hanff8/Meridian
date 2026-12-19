@@ -7,6 +7,7 @@ import '../../../core/config/rule_pipeline_inspector.dart';
 import '../../../core/models/config_generator_recipe.dart';
 import '../../../core/models/profile_entry.dart';
 import '../../../state/template_config_store.dart';
+import '../../theme/meridian_glass.dart';
 import '../../theme/meridian_motion.dart';
 import '../../theme/meridian_theme.dart';
 import '../../widgets/dns_rule_editor_dialog.dart';
@@ -496,15 +497,50 @@ class _SectionSwitcherBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isGlass = context.isLiquidGlass;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final duration = MeridianMotion.duration(context, MeridianMotion.short2);
+    final trackColor = isGlass
+        ? (isDark ? const Color(0x6609101E) : const Color(0x2613223E))
+        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.72);
+    final trackBorder = isGlass
+        ? Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.12)
+                : Colors.white.withValues(alpha: 0.55),
+          )
+        : null;
+    final selectedBg = isGlass
+        ? (isDark
+              ? Colors.white.withValues(alpha: 0.16)
+              : Colors.white.withValues(alpha: 0.90))
+        : (isDark
+              ? colorScheme.primaryContainer
+              : colorScheme.secondaryContainer);
+    final selectedBorder = isGlass
+        ? Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.26)
+                : const Color(0x2413223E),
+          )
+        : (isDark ? Border.all(color: colorScheme.outlineVariant) : null);
+    final selectedFg = isGlass
+        ? (isDark ? Colors.white : colorScheme.onSurface)
+        : (isDark
+              ? colorScheme.onPrimaryContainer
+              : colorScheme.onSecondaryContainer);
+    final unselectedFg = isGlass && isDark
+        ? Colors.white.withValues(alpha: 0.72)
+        : colorScheme.onSurfaceVariant;
     return LayoutBuilder(
       builder: (context, constraints) {
         final stacked = constraints.maxWidth < 430;
         return Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.72),
+            color: trackColor,
             borderRadius: BorderRadius.circular(13),
+            border: trackBorder,
           ),
           child: Row(
             children: [
@@ -528,9 +564,10 @@ class _SectionSwitcherBar extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: selected == i
-                                ? colorScheme.secondaryContainer
+                                ? selectedBg
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(9),
+                            border: selected == i ? selectedBorder : null,
                           ),
                           child: stacked
                               ? Column(
@@ -540,8 +577,8 @@ class _SectionSwitcherBar extends StatelessWidget {
                                       item.icon,
                                       size: 15,
                                       color: selected == i
-                                          ? colorScheme.onSecondaryContainer
-                                          : colorScheme.onSurfaceVariant,
+                                          ? selectedFg
+                                          : unselectedFg,
                                     ),
                                     const SizedBox(height: 2),
                                     FittedBox(
@@ -555,8 +592,8 @@ class _SectionSwitcherBar extends StatelessWidget {
                                               : FontWeight.w500,
                                           fontSize: 11,
                                           color: selected == i
-                                              ? colorScheme.onSecondaryContainer
-                                              : colorScheme.onSurfaceVariant,
+                                              ? selectedFg
+                                              : unselectedFg,
                                         ),
                                       ),
                                     ),
@@ -569,8 +606,8 @@ class _SectionSwitcherBar extends StatelessWidget {
                                       item.icon,
                                       size: 15,
                                       color: selected == i
-                                          ? colorScheme.onSecondaryContainer
-                                          : colorScheme.onSurfaceVariant,
+                                          ? selectedFg
+                                          : unselectedFg,
                                     ),
                                     const SizedBox(width: 4),
                                     Flexible(
@@ -585,9 +622,8 @@ class _SectionSwitcherBar extends StatelessWidget {
                                                 : FontWeight.w500,
                                             fontSize: 12.5,
                                             color: selected == i
-                                                ? colorScheme
-                                                      .onSecondaryContainer
-                                                : colorScheme.onSurfaceVariant,
+                                                ? selectedFg
+                                                : unselectedFg,
                                           ),
                                         ),
                                       ),

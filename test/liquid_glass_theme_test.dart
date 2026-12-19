@@ -1,13 +1,20 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'package:meridian/core/models/app_preferences.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/profile_entry.dart';
+import 'package:meridian/core/models/proxy_node.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/screens/nodes_screen.dart';
+import 'package:meridian/ui/screens/routing_screen.dart';
 import 'package:meridian/ui/screens/settings_screen.dart';
 import 'package:meridian/ui/screens/theme_gallery_screen.dart';
 import 'package:meridian/ui/theme/meridian_glass.dart';
@@ -111,9 +118,251 @@ void main() {
       expect(MeridianTheme.radiusControl, 12.0);
       expect(MeridianTheme.radiusBadge, 8.0);
 
-      final a = MeridianTheme.build(dark: false);
-      final b = MeridianTheme.build(dark: false);
-      expect(identical(a, b), isTrue);
+      final lightA = MeridianTheme.build(dark: false);
+      final lightB = MeridianTheme.build(dark: false);
+      final darkA = MeridianTheme.build(dark: true);
+      final darkB = MeridianTheme.build(dark: true);
+      expect(identical(lightA, lightB), isTrue);
+      expect(identical(darkA, darkB), isTrue);
+
+      final glassDarkA = MeridianTheme.build(dark: true, liquidGlass: true);
+      final glassDarkB = MeridianTheme.build(dark: true, liquidGlass: true);
+      final glassLightA = MeridianTheme.build(dark: false, liquidGlass: true);
+      final glassLightB = MeridianTheme.build(dark: false, liquidGlass: true);
+      expect(identical(glassDarkA, glassDarkB), isTrue);
+      expect(identical(glassLightA, glassLightB), isTrue);
+      expect(identical(darkA, glassDarkA), isFalse);
+      expect(identical(lightA, glassLightA), isFalse);
+
+      final enabledDarkBorder =
+          glassDarkA.inputDecorationTheme.enabledBorder as OutlineInputBorder;
+      expect(enabledDarkBorder.borderSide.color.a, greaterThanOrEqualTo(0.18));
+      final enabledLightBorder =
+          glassLightA.inputDecorationTheme.enabledBorder as OutlineInputBorder;
+      expect(enabledLightBorder.borderSide.color.a, greaterThanOrEqualTo(0.18));
+    });
+
+    for (final dark in const [false, true]) {
+      testWidgets(
+        'ThemeGalleryScreen 在 ${dark ? '深色' : '浅色'} Liquid Glass 下将 Scaffold 包入 MeridianGlassBackground 并提供桌面窗口控制与可见分段滑块',
+        (tester) async {
+          tester.view.physicalSize = const Size(1400, 900);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
+
+          await tester.runAsync(() async {
+            await controller.setVisualStyle(AppVisualStyle.liquidGlass);
+            if (controller.darkModeListenable.value != dark) {
+              await controller.toggleDarkMode();
+            }
+          });
+
+          await tester.pumpWidget(
+            LiquidGlassWidgets.wrap(
+              adaptiveQuality: false,
+              theme: MeridianGlassTheme.themeData(),
+              child: MeridianThemeStyleScope(
+                visualStyle: AppVisualStyle.liquidGlass,
+                glassBackdrop: LiquidGlassBackdrop.aurora,
+                child: MaterialApp(
+                  theme: MeridianTheme.build(dark: false, liquidGlass: true),
+                  darkTheme: MeridianTheme.build(dark: true, liquidGlass: true),
+                  themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+                  home: ThemeGalleryScreen(controller: controller),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final scaffoldFinder = find.byType(Scaffold);
+          expect(scaffoldFinder, findsOneWidget);
+          expect(
+            find.ancestor(
+              of: scaffoldFinder,
+              matching: find.byType(MeridianGlassBackground),
+            ),
+            findsWidgets,
+          );
+          expect(
+            tester.widget<Scaffold>(scaffoldFinder).backgroundColor,
+            Colors.transparent,
+          );
+
+          final isDesktop =
+              !kIsWeb &&
+              (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+          if (isDesktop) {
+            expect(find.byType(WindowCaption), findsOneWidget);
+          }
+
+          // 确保分段控件不被 GlassContainer 的 avoidsRefraction=true 吞掉指示滑块。
+          final segFinder = find.byType(GlassSegmentedControl);
+          expect(segFinder, findsOneWidget);
+          expect(
+            tester.widget<GlassSegmentedControl>(segFinder).quality,
+            GlassQuality.standard,
+          );
+          final indicatorFinder = find.descendant(
+            of: segFinder,
+            matching: find.byType(AnimatedGlassIndicator),
+          );
+          expect(indicatorFinder, findsOneWidget);
+          final inheritedFinder = find.ancestor(
+            of: indicatorFinder,
+            matching: find.byType(InheritedLiquidGlass),
+          );
+          final nearestInherited = tester.widget<InheritedLiquidGlass>(
+            inheritedFinder.first,
+          );
+          expect(nearestInherited.avoidsRefraction, isFalse);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'NodesScreen 在 Liquid Glass 模式下通过 MeridianCard 与 MeridianGlassSurface 渲染策略组卡片',
+      (tester) async {
+        final dir = Directory.systemTemp.createTempSync('meridian_lg_nodes_');
+        addTearDown(() {
+          try {
+            if (dir.existsSync()) dir.deleteSync(recursive: true);
+          } catch (_) {}
+        });
+        final nodesCtrl = (await tester.runAsync(() async {
+          final storage = StorageService(overrideBaseDir: dir.path);
+          await storage.saveSettings(
+            const AppSettings(
+              enginePreference: EngineDriverPreference.externalProcess,
+              visualStyle: AppVisualStyle.liquidGlass,
+            ),
+          );
+          final profile = ProfileEntry(
+            id: 'lg-nodes-profile',
+            name: 'lg-nodes-profile',
+            kind: ProfileKind.localConfig,
+            updatedAt: DateTime(2026, 12, 19),
+            rawSingBoxJson: jsonEncode({
+              'outbounds': [
+                {
+                  'type': 'selector',
+                  'tag': 'proxy',
+                  'outbounds': ['n1', 'direct'],
+                  'default': 'n1',
+                },
+                {'type': 'direct', 'tag': 'direct'},
+                {'type': 'vless', 'tag': 'n1', 'server': 'n1.example.net'},
+              ],
+            }),
+            nodes: const [
+              ProxyNode(
+                tag: 'n1',
+                protocol: 'vless',
+                server: 'n1.example.net',
+                serverPort: 443,
+              ),
+            ],
+          );
+          await storage.saveProfiles([profile]);
+          await storage.saveActiveProfileId(profile.id);
+          final ctrl = AppController(storage: storage);
+          await ctrl.initialize();
+          return ctrl;
+        }))!;
+        addTearDown(nodesCtrl.dispose);
+
+        tester.view.physicalSize = const Size(1400, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          LiquidGlassWidgets.wrap(
+            adaptiveQuality: false,
+            theme: MeridianGlassTheme.themeData(),
+            child: MeridianThemeStyleScope(
+              visualStyle: AppVisualStyle.liquidGlass,
+              glassBackdrop: LiquidGlassBackdrop.aurora,
+              child: MaterialApp(
+                theme: MeridianTheme.build(dark: false, liquidGlass: true),
+                home: Scaffold(body: NodesScreen(controller: nodesCtrl)),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final groupCardFinder = find.byKey(const ValueKey('group-card-proxy'));
+        expect(groupCardFinder, findsOneWidget);
+        expect(
+          find.descendant(
+            of: groupCardFinder,
+            matching: find.byType(MeridianCard),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: groupCardFinder,
+            matching: find.byType(MeridianGlassSurface),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('RoutingScreen 渲染水平内缩的圆角 TabBar 容器', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        LiquidGlassWidgets.wrap(
+          adaptiveQuality: false,
+          theme: MeridianGlassTheme.themeData(),
+          child: MeridianThemeStyleScope(
+            visualStyle: AppVisualStyle.liquidGlass,
+            glassBackdrop: LiquidGlassBackdrop.aurora,
+            child: MaterialApp(
+              theme: MeridianTheme.build(dark: true, liquidGlass: true),
+              darkTheme: MeridianTheme.build(dark: true, liquidGlass: true),
+              themeMode: ThemeMode.dark,
+              home: Scaffold(body: RoutingScreen(controller: controller)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tabBarFinder = find.byType(TabBar);
+      expect(tabBarFinder, findsOneWidget);
+      final tabBarRect = tester.getRect(tabBarFinder);
+      expect(tabBarRect.left, greaterThanOrEqualTo(14.0));
+      expect(tabBarRect.right, lessThanOrEqualTo(1200.0 - 14.0));
+
+      final roundedBoxFinder = find.ancestor(
+        of: tabBarFinder,
+        matching: find.byWidgetPredicate((w) {
+          if (w is! DecoratedBox) return false;
+          final d = w.decoration;
+          return d is BoxDecoration &&
+              d.borderRadius ==
+                  BorderRadius.circular(MeridianTheme.radiusControl) &&
+              d.border != null;
+        }),
+      );
+      expect(roundedBoxFinder, findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     for (final dark in const [false, true]) {

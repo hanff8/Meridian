@@ -8,6 +8,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/engine/core_watchdog.dart';
+import 'core/models/app_settings.dart';
 import 'state/app_controller.dart';
 import 'ui/shell/meridian_shell.dart';
 import 'ui/theme/meridian_glass.dart';
@@ -101,6 +102,7 @@ class _MeridianAppState extends State<MeridianApp> {
       ]),
       builder: (context, _) {
         final dark = ctrl.darkModeListenable.value;
+        final isGlass = ctrl.visualStyle == AppVisualStyle.liquidGlass;
         return LiquidGlassWidgets.wrap(
           adaptiveQuality: false,
           theme: MeridianGlassTheme.themeData(),
@@ -120,8 +122,8 @@ class _MeridianAppState extends State<MeridianApp> {
                 GlobalWidgetsLocalizations.delegate,
                 GlobalCupertinoLocalizations.delegate,
               ],
-              theme: MeridianTheme.build(dark: false),
-              darkTheme: MeridianTheme.build(dark: true),
+              theme: MeridianTheme.build(dark: false, liquidGlass: isGlass),
+              darkTheme: MeridianTheme.build(dark: true, liquidGlass: isGlass),
               themeMode: dark ? ThemeMode.dark : ThemeMode.light,
               themeAnimationDuration: const Duration(milliseconds: 220),
               themeAnimationCurve: Curves.easeOutCubic,
