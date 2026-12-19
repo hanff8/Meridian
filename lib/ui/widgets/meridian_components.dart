@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 
 /// 标记当前子树是否位于移动端压栈的二级页面内（外层已有 AppBar 标题）。
@@ -180,7 +181,7 @@ class _MeridianBrandMarkPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// 统一卡片容器：扁平表层、1px 发丝描边与克制圆角。
+/// 统一卡片容器：M3 tonal surface 表层、1px 细描边与平滑高亮过渡。
 class MeridianCard extends StatelessWidget {
   const MeridianCard({
     super.key,
@@ -203,21 +204,27 @@ class MeridianCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final mc = context.mc;
-    final activeBorderColor = (highlightColor ?? mc.accent).withValues(
-      alpha: 0.45,
-    );
-    return Container(
+    final accent = highlightColor ?? mc.accent;
+    final activeBorderColor = accent.withValues(alpha: 0.48);
+    final baseSurface = backgroundColor ?? colorScheme.surfaceContainerLow;
+    final resolvedBg = backgroundGradient != null
+        ? null
+        : (highlighted && backgroundColor == null
+              ? Color.alphaBlend(accent.withValues(alpha: 0.03), baseSurface)
+              : baseSurface);
+    return AnimatedContainer(
+      duration: MeridianMotion.duration(context, MeridianMotion.short2),
+      curve: MeridianMotion.standard,
       padding: padding,
       decoration: BoxDecoration(
-        color: backgroundGradient == null
-            ? (backgroundColor ?? mc.surface)
-            : null,
+        color: resolvedBg,
         gradient: backgroundGradient,
         borderRadius: BorderRadius.circular(radius),
-        boxShadow: MeridianTheme.cardShadowFor(mc),
         border: Border.all(
-          color: highlighted ? activeBorderColor : mc.border,
+          color: highlighted ? activeBorderColor : colorScheme.outlineVariant,
           width: 1.0,
         ),
       ),
@@ -393,10 +400,10 @@ class MeridianPill extends StatelessWidget {
     final mc = context.mc;
     final resolvedFg = fg ?? mc.inkSecondary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
         color: bg ?? mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(999),
         border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
       child: Row(
@@ -460,8 +467,13 @@ class MeridianEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
-    return Center(
+    final badgeColor = tone == null
+        ? colorScheme.primaryContainer
+        : tone!.withValues(alpha: 0.12);
+    final iconColor = tone ?? colorScheme.onPrimaryContainer;
+    final body = Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
         child: Padding(
@@ -474,9 +486,9 @@ class MeridianEmptyState extends StatelessWidget {
                 height: 60,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: (tone ?? mc.accent).withValues(alpha: .09),
+                  color: badgeColor,
                 ),
-                child: Icon(icon, size: 28, color: tone ?? mc.accent),
+                child: Icon(icon, size: 28, color: iconColor),
               ),
               const SizedBox(height: 12),
               Text(
@@ -506,6 +518,20 @@ class MeridianEmptyState extends StatelessWidget {
         ),
       ),
     );
+    final duration = MeridianMotion.duration(context, MeridianMotion.medium1);
+    if (duration == Duration.zero) {
+      return body;
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.0, end: 1.0),
+      duration: duration,
+      curve: MeridianMotion.emphasizedDecelerate,
+      child: body,
+      builder: (context, value, child) => Opacity(
+        opacity: value.clamp(0.0, 1.0),
+        child: child,
+      ),
+    );
   }
 }
 
@@ -522,6 +548,7 @@ class MeridianFilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     return ChoiceChip(
       label: Text(
@@ -530,8 +557,8 @@ class MeridianFilterChip extends StatelessWidget {
           fontSize: 12,
           fontWeight: FontWeight.w600,
           color: selected
-              ? Theme.of(context).colorScheme.onPrimary
-              : mc.inkSecondary,
+              ? colorScheme.onSecondaryContainer
+              : colorScheme.onSurfaceVariant,
         ),
       ),
       selected: selected,
@@ -540,10 +567,14 @@ class MeridianFilterChip extends StatelessWidget {
       mouseCursor: SystemMouseCursors.click,
       visualDensity: VisualDensity.compact,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-      side: BorderSide.none,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      side: selected
+          ? BorderSide(color: colorScheme.primary.withValues(alpha: 0.25))
+          : BorderSide(color: colorScheme.outlineVariant),
       color: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.selected)) return mc.accent;
+        if (states.contains(WidgetState.selected)) {
+          return colorScheme.secondaryContainer;
+        }
         if (states.contains(WidgetState.hovered) ||
             states.contains(WidgetState.focused)) {
           return mc.surfaceHover;

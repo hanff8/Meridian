@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 import 'core/engine/core_watchdog.dart';
 import 'state/app_controller.dart';
 import 'ui/shell/meridian_shell.dart';
+import 'ui/theme/meridian_motion.dart';
 import 'ui/theme/meridian_theme.dart';
 
 Future<void> main() async {
@@ -92,6 +93,8 @@ class _MeridianAppState extends State<MeridianApp> {
           theme: MeridianTheme.build(dark: false),
           darkTheme: MeridianTheme.build(dark: true),
           themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+          themeAnimationDuration: const Duration(milliseconds: 220),
+          themeAnimationCurve: Curves.easeOutCubic,
           home: _StartupNoticeGate(
             controller: widget.controller,
             child: MeridianShell(controller: widget.controller),
@@ -116,49 +119,53 @@ class _StartupNoticeGate extends StatelessWidget {
     // 不会因为 controller 通知而重建。
     return ListenableBuilder(
       listenable: controller,
-      child: MeridianShell(controller: controller),
+      child: child,
       builder: (context, child) {
         final message = controller.startupWarning;
-        if (message == null) return child!;
         final mc = context.mc;
         return Column(
           children: [
-            Material(
-              color: mc.warningSoft,
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        size: 18,
-                        color: mc.warning,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          message,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            height: 1.4,
-                            color: mc.inkPrimary,
+            MeridianAnimatedVisibility(
+              visible: message != null,
+              child: message == null
+                  ? const SizedBox.shrink()
+                  : Material(
+                      color: mc.warningSoft,
+                      child: SafeArea(
+                        bottom: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                size: 18,
+                                color: mc.warning,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  message,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.4,
+                                    color: mc.inkPrimary,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: '关闭提示',
+                                iconSize: 16,
+                                color: mc.inkSecondary,
+                                onPressed: controller.dismissStartupWarning,
+                                icon: const Icon(Icons.close),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                      IconButton(
-                        tooltip: '关闭提示',
-                        iconSize: 16,
-                        color: mc.inkSecondary,
-                        onPressed: controller.dismissStartupWarning,
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+                    ),
             ),
             Expanded(child: child!),
           ],

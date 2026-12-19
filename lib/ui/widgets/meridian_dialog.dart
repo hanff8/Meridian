@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 
 /// 全局统一弹窗容器。
@@ -40,6 +41,8 @@ class MeridianDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final mc = context.mc;
     final size = MediaQuery.sizeOf(context);
     final compact = MeridianTheme.isCompact(context);
@@ -49,20 +52,20 @@ class MeridianDialog extends StatelessWidget {
     final effectivePadding =
         contentPadding ??
         EdgeInsets.fromLTRB(
-          compact ? 14 : 18,
+          compact ? 16 : 20,
           14,
-          compact ? 14 : 18,
+          compact ? 16 : 20,
           14,
         );
 
     return Dialog(
-      backgroundColor: mc.surfaceElevated,
+      backgroundColor: colorScheme.surfaceContainerHigh,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       insetPadding: EdgeInsets.symmetric(horizontal: insetH, vertical: insetV),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: mc.border),
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: colorScheme.outlineVariant),
       ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
@@ -74,7 +77,7 @@ class MeridianDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildHeader(context, mc, compact),
+            _buildHeader(context, theme, mc, compact),
             Divider(height: 1, thickness: 1, color: mc.borderSubtle),
             if (scrollable)
               Flexible(
@@ -91,10 +94,10 @@ class MeridianDialog extends StatelessWidget {
               Divider(height: 1, thickness: 1, color: mc.borderSubtle),
               Padding(
                 padding: EdgeInsets.fromLTRB(
-                  compact ? 14 : 18,
-                  10,
-                  compact ? 14 : 18,
+                  compact ? 16 : 20,
                   12,
+                  compact ? 16 : 20,
+                  14,
                 ),
                 child: Align(
                   alignment: Alignment.centerRight,
@@ -114,20 +117,39 @@ class MeridianDialog extends StatelessWidget {
     );
   }
 
-  Widget _buildHeader(BuildContext context, MeridianColors mc, bool compact) {
+  Widget _buildHeader(
+    BuildContext context,
+    ThemeData theme,
+    MeridianColors mc,
+    bool compact,
+  ) {
+    final colorScheme = theme.colorScheme;
+    final hasCustomIconColor = iconColor != null;
+    final badgeBg = hasCustomIconColor
+        ? iconColor!.withValues(alpha: 0.14)
+        : colorScheme.secondaryContainer;
+    final resolvedIconColor = iconColor ?? colorScheme.onSecondaryContainer;
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        compact ? 14 : 18,
-        13,
-        compact ? 10 : 12,
-        12,
+        compact ? 16 : 20,
+        16,
+        compact ? 10 : 14,
+        14,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 17, color: iconColor ?? mc.inkSecondary),
-            const SizedBox(width: 8),
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, color: resolvedIconColor),
+            ),
+            const SizedBox(width: 12),
           ],
           Expanded(
             child: Column(
@@ -138,10 +160,10 @@ class MeridianDialog extends StatelessWidget {
                   title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontSize: 17,
                     fontWeight: FontWeight.w600,
-                    color: mc.inkPrimary,
+                    color: colorScheme.onSurface,
                   ),
                 ),
                 if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
@@ -150,7 +172,10 @@ class MeridianDialog extends StatelessWidget {
                     subtitle!,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 12,
+                      color: mc.inkMuted,
+                    ),
                   ),
                 ],
               ],
@@ -161,16 +186,16 @@ class MeridianDialog extends StatelessWidget {
             titleTrailing!,
           ],
           if (showCloseButton) ...[
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
             IconButton(
               tooltip: '关闭',
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              constraints: const BoxConstraints.tightFor(width: 30, height: 30),
               style: IconButton.styleFrom(
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              icon: Icon(Icons.close_rounded, size: 17, color: mc.inkMuted),
+              icon: Icon(Icons.close_rounded, size: 18, color: mc.inkMuted),
               onPressed: onClose ?? () => Navigator.of(context).pop(),
             ),
           ],
@@ -190,15 +215,18 @@ Future<bool?> showMeridianConfirmDialog(
   bool destructive = false,
   IconData? icon,
 }) {
-  return showDialog<bool>(
+  return showMeridianDialog<bool>(
     context: context,
     builder: (dialogContext) {
       final mc = dialogContext.mc;
       return MeridianDialog(
         title: title,
-        icon: icon ??
-            (destructive ? Icons.warning_amber_rounded : Icons.help_outline_rounded),
-        iconColor: destructive ? mc.danger : mc.inkSecondary,
+        icon:
+            icon ??
+            (destructive
+                ? Icons.warning_amber_rounded
+                : Icons.help_outline_rounded),
+        iconColor: destructive ? mc.danger : null,
         maxWidth: 420,
         content: Text(
           message,
