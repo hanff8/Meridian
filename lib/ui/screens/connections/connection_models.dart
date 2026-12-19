@@ -158,6 +158,11 @@ final RegExp _camelBoundary2 = RegExp(r'([A-Z]+)([A-Z][a-z])');
 final RegExp _multiHyphen = RegExp(r'-{2,}');
 final RegExp _separatorChars = RegExp(r'[\s_]+');
 final RegExp _trimHyphens = RegExp(r'^-+|-+$');
+final RegExp _ruleActionSuffix = RegExp(r'\s*=>\s*[^=]+$');
+final RegExp _singBoxClausePattern = RegExp(
+  r'([A-Za-z0-9_.-]+)\s*=\s*(\[[^\]]*\]|\S+)',
+);
+final RegExp _arrayItemSplit = RegExp(r'[\s,]+');
 
 const Map<String, String> _ruleTypeAliases = <String, String>{
   'match': 'FINAL',
@@ -224,31 +229,65 @@ String _normalizeRuleType(String rawType) {
   return normalized.isEmpty ? '—' : normalized;
 }
 
-/// 解析 Clash API 返回的规则字符串，如：
+/// 解析 Clash API / sing-box 返回的规则字符串，如：
 /// - `RuleSet (adg.list)` → `(type: 'RULE-SET', payload: 'adg.list')`
 /// - `DomainSuffix (example.com)` → `(type: 'DOMAIN-SUFFIX', payload: 'example.com')`
-/// - `GeoIP (CN)` → `(type: 'GEOIP', payload: 'CN')`
-/// - `Match` / `Final` → `(type: 'FINAL', payload: '')`
+/// - `rule_set=geosite-cn => route` → `(type: 'RULE-SET', payload: 'geosite-cn')`
+/// - `domain_suffix=[a.com b.com c.com] => route` → `(type: 'DOMAIN-SUFFIX', payload: 'a.com 等 3 项')`
+/// - `Match` / `Final` / `final => route` → `(type: 'FINAL', payload: '')`
 ParsedConnectionRule parseConnectionRule(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) {
+  final stripped = raw.trim().replaceFirst(_ruleActionSuffix, '').trim();
+  if (stripped.isEmpty) {
     return const ParsedConnectionRule(type: '—', payload: '');
   }
 
-  final openIdx = trimmed.indexOf('(');
-  if (openIdx > 0 && trimmed.endsWith(')')) {
-    final rawType = trimmed.substring(0, openIdx).trim();
-    final payload = trimmed.substring(openIdx + 1, trimmed.length - 1).trim();
+  final lowerStripped = stripped.toLowerCase();
+  if (lowerStripped == 'final' || lowerStripped == 'match') {
+    return const ParsedConnectionRule(type: 'FINAL', payload: '');
+  }
+
+  final openIdx = stripped.indexOf('(');
+  if (openIdx > 0 && stripped.endsWith(')')) {
+    final rawType = stripped.substring(0, openIdx).trim();
+    final payload = stripped.substring(openIdx + 1, stripped.length - 1).trim();
     return ParsedConnectionRule(
       type: _normalizeRuleType(rawType),
       payload: payload,
     );
   }
 
+  final clauseMatch = _singBoxClausePattern.firstMatch(stripped);
+  if (clauseMatch != null) {
+    final rawKey = clauseMatch.group(1) ?? '';
+    final rawValue = (clauseMatch.group(2) ?? '').trim();
+    final payload = _formatRuleClauseValue(rawValue);
+    return ParsedConnectionRule(
+      type: _normalizeRuleType(rawKey),
+      payload: payload,
+    );
+  }
+
   return ParsedConnectionRule(
-    type: _normalizeRuleType(trimmed),
+    type: _normalizeRuleType(stripped),
     payload: '',
   );
+}
+
+String _formatRuleClauseValue(String rawValue) {
+  if (rawValue.startsWith('[') && rawValue.endsWith(']')) {
+    final inner = rawValue.substring(1, rawValue.length - 1).trim();
+    if (inner.isEmpty) return '';
+    final items = inner
+        .split(_arrayItemSplit)
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+    if (items.isEmpty) return '';
+    if (items.length == 1) return items.first;
+    if (items.length == 2) return '${items[0]}, ${items[1]}';
+    return '${items.first} 等 ${items.length} 项';
+  }
+  return rawValue;
 }
 
 /// 去掉目标地址末尾端口，并剥离 IPv6 方括号（如 `[::1]:443` → `::1`）。

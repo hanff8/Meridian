@@ -16,9 +16,160 @@ import 'storage_migrator.dart';
 
 /// Windows 便携包标记文件。
 ///
-/// 只有便携 ZIP 里会带这个文件；Inno / WiX 安装目录不带，避免安装版把数据
-/// 写到 `Program Files` 旁边。
+/// 默认便携包与安装版均使用标准 `%APPDATA%` / `%LOCALAPPDATA%` 目录；
+/// 若用户需要 U 盘独立便携隔离，可在 `Meridian.exe` 同级创建此空文件。
 const String kPortableMarkerFileName = 'portable.flag';
+
+/// 用于判定目录中是否已存在用户数据的核心文件名。
+const List<String> kCoreUserDataFileNames = <String>[
+  'subscriptions.json',
+  'app_settings.json',
+  'profiles.json',
+  'kernel_configs.json',
+];
+
+/// 解析 Windows 缓存目录。
+///
+/// 纯函数，平台输入全部由调用方传入。优先级：
+///   overrideBaseDir/cache → MERIDIAN_DATA_DIR/cache →
+///   LOCALAPPDATA\dev.meridian.singbox\cache →
+///   USERPROFILE\AppData\Local\dev.meridian.singbox\cache →
+///   systemTemp\dev.meridian.singbox\cache。
+String resolveWindowsCacheDir({
+  String? overrideBaseDir,
+  required Map<String, String> environment,
+  required String systemTempDir,
+}) {
+  final override = overrideBaseDir?.trim() ?? '';
+  if (override.isNotEmpty) {
+    return _joinPath(override, 'cache');
+  }
+
+  final explicit = environment['MERIDIAN_DATA_DIR']?.trim() ?? '';
+  if (explicit.isNotEmpty) {
+    return _joinPath(explicit, 'cache');
+  }
+
+  final localAppData = environment['LOCALAPPDATA']?.trim() ?? '';
+  if (localAppData.isNotEmpty) {
+    return _joinPath(
+      _joinPath(localAppData, 'dev.meridian.singbox'),
+      'cache',
+    );
+  }
+
+  final userProfile = environment['USERPROFILE']?.trim() ?? '';
+  if (userProfile.isNotEmpty) {
+    return _joinPath(
+      _joinPath(
+        _joinPath(_joinPath(userProfile, 'AppData'), 'Local'),
+        'dev.meridian.singbox',
+      ),
+      'cache',
+    );
+  }
+
+  return _joinPath(
+    _joinPath(systemTempDir, 'dev.meridian.singbox'),
+    'cache',
+  );
+}
+
+/// 当标准数据目录尚无核心用户数据文件时，从旧版 `exeDir/portable/data`
+/// 无损迁入缺失的文件与子目录（绝不覆盖目标目录已有的文件）。
+///
+/// 任何 I/O 异常仅记录日志到 stderr，不阻塞应用启动。
+/// 返回 `true` 表示实际执行了至少一次文件拷贝。
+bool migrateLegacyPortableDataIfNeeded({
+  required String targetDirPath,
+  required String legacyPortableDirPath,
+}) {
+  final trimmedTarget = targetDirPath.trim();
+  final trimmedLegacy = legacyPortableDirPath.trim();
+  if (trimmedTarget.isEmpty || trimmedLegacy.isEmpty) return false;
+
+  final normalizedTarget = trimmedTarget
+      .replaceAll('\\', '/')
+      .replaceFirst(RegExp(r'/+$'), '')
+      .toLowerCase();
+  final normalizedLegacy = trimmedLegacy
+      .replaceAll('\\', '/')
+      .replaceFirst(RegExp(r'/+$'), '')
+      .toLowerCase();
+  if (normalizedTarget == normalizedLegacy) return false;
+
+  try {
+    final legacyDir = Directory(trimmedLegacy);
+    if (!legacyDir.existsSync()) return false;
+
+    final targetDir = Directory(trimmedTarget);
+    if (targetDir.existsSync()) {
+      for (final fileName in kCoreUserDataFileNames) {
+        if (File(_joinPath(trimmedTarget, fileName)).existsSync()) {
+          return false;
+        }
+      }
+    }
+
+    final legacyHasCoreData = kCoreUserDataFileNames.any(
+      (fileName) => File(_joinPath(trimmedLegacy, fileName)).existsSync(),
+    );
+    if (!legacyHasCoreData) return false;
+
+    targetDir.createSync(recursive: true);
+    return _copyMissingEntities(legacyDir, targetDir);
+  } catch (error) {
+    stderr.writeln('StorageService: 旧便携数据迁移失败: $error');
+    return false;
+  }
+}
+
+bool _copyMissingEntities(Directory sourceDir, Directory targetDir) {
+  var copiedAny = false;
+  List<FileSystemEntity> entities;
+  try {
+    entities = sourceDir.listSync(followLinks: false);
+  } catch (error) {
+    stderr.writeln(
+      'StorageService: 读取旧便携目录失败 ${sourceDir.path}: $error',
+    );
+    return false;
+  }
+
+  for (final entity in entities) {
+    final name = _baseName(entity.path);
+    if (name.isEmpty) continue;
+    final destPath = _joinPath(targetDir.path, name);
+    try {
+      if (entity is File) {
+        final destFile = File(destPath);
+        if (destFile.existsSync()) continue;
+        destFile.parent.createSync(recursive: true);
+        entity.copySync(destPath);
+        copiedAny = true;
+      } else if (entity is Directory) {
+        final destSubDir = Directory(destPath);
+        if (!destSubDir.existsSync()) {
+          destSubDir.createSync(recursive: true);
+        }
+        if (_copyMissingEntities(entity, destSubDir)) {
+          copiedAny = true;
+        }
+      }
+    } catch (error) {
+      stderr.writeln(
+        'StorageService: 迁移项失败 ${entity.path} -> $destPath: $error',
+      );
+    }
+  }
+  return copiedAny;
+}
+
+String _baseName(String path) {
+  final trimmed = path.replaceFirst(RegExp(r'[\\/]+$'), '');
+  final index = trimmed.lastIndexOf(RegExp(r'[\\/]'));
+  return index < 0 ? trimmed : trimmed.substring(index + 1);
+}
 
 /// 解析 Windows 数据目录。
 ///
@@ -165,6 +316,20 @@ class StorageService {
       dirPath = resolved.path;
       _isPortableMode = resolved.isPortable;
       _isVolatileBaseDir = resolved.isVolatileTemp;
+      final explicitDataDir =
+          Platform.environment['MERIDIAN_DATA_DIR']?.trim() ?? '';
+      if (explicitDataDir.isEmpty &&
+          !resolved.isPortable &&
+          !resolved.isVolatileTemp) {
+        final exeDir = _parentPath(Platform.resolvedExecutable);
+        if (exeDir.isNotEmpty) {
+          final legacyDir = _joinPath(_joinPath(exeDir, 'portable'), 'data');
+          migrateLegacyPortableDataIfNeeded(
+            targetDirPath: dirPath,
+            legacyPortableDirPath: legacyDir,
+          );
+        }
+      }
     } else {
       final xdg = Platform.environment['XDG_DATA_HOME'];
       final home = Platform.environment['HOME'] ?? Directory.current.path;
@@ -176,6 +341,41 @@ class StorageService {
     await _ensureRuntimeDir(dirPath);
     _resolvedBaseDir = dirPath;
     return dirPath;
+  }
+
+  /// 应用缓存目录（Windows 为 `%LOCALAPPDATA%\dev.meridian.singbox\cache`）。
+  ///
+  /// 创建失败仅记录 [lastWriteError]，不向上抛异常。
+  Future<String> getCacheDir() async {
+    String dir;
+    if (_overrideBaseDir != null && _overrideBaseDir.isNotEmpty) {
+      dir = _joinPath(_overrideBaseDir, 'cache');
+    } else if (Platform.isWindows) {
+      dir = resolveWindowsCacheDir(
+        overrideBaseDir: _overrideBaseDir,
+        environment: Platform.environment,
+        systemTempDir: Directory.systemTemp.path,
+      );
+    } else if (Platform.isMacOS) {
+      final home = Platform.environment['HOME'] ?? Directory.current.path;
+      dir = '$home/Library/Caches/dev.meridian.singbox';
+    } else if (Platform.isLinux) {
+      final xdg = Platform.environment['XDG_CACHE_HOME'];
+      final home = Platform.environment['HOME'] ?? Directory.current.path;
+      dir = (xdg != null && xdg.isNotEmpty)
+          ? '$xdg/dev.meridian.singbox'
+          : '$home/.cache/dev.meridian.singbox';
+    } else {
+      final base = await getBaseDir();
+      dir = _joinPath(base, 'cache');
+    }
+
+    try {
+      await Directory(dir).create(recursive: true);
+    } on FileSystemException catch (error) {
+      _recordWriteError(error);
+    }
+    return dir;
   }
 
   Future<String> getRuntimeWorkDir() async {

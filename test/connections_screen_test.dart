@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meridian/core/models/telemetry_snapshot.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
+import 'package:meridian/ui/screens/connections/connection_badges.dart';
+import 'package:meridian/ui/screens/connections/connection_models.dart';
 import 'package:meridian/ui/screens/connections_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 
@@ -470,5 +472,128 @@ void main() {
       expect(tester.getTopLeft(host0Finder).dy, lessThan(firstRowYBefore));
     }
     expect(tester.takeException(), isNull);
+  });
+
+  group('parseConnectionRule 兼容 Clash 与 sing-box 原生规则格式', () {
+    test('解析 sing-box rule_set / domain_suffix 数组 / final 与动作后缀', () {
+      final r1 = parseConnectionRule('rule_set=geosite-cn => route');
+      expect(r1.type, 'RULE-SET');
+      expect(r1.payload, 'geosite-cn');
+
+      final r2 = parseConnectionRule(
+        'domain_suffix=[google.com googleapis.com gstatic.com youtube.com ytimg.com] => route',
+      );
+      expect(r2.type, 'DOMAIN-SUFFIX');
+      expect(r2.payload, 'google.com 等 5 项');
+
+      final r3 = parseConnectionRule(
+        'domain_suffix=[a.com, b.com] => reject',
+      );
+      expect(r3.type, 'DOMAIN-SUFFIX');
+      expect(r3.payload, 'a.com, b.com');
+
+      final r4 = parseConnectionRule('domain_suffix=[only.com] => route');
+      expect(r4.type, 'DOMAIN-SUFFIX');
+      expect(r4.payload, 'only.com');
+
+      final r5 = parseConnectionRule(
+        'domain_suffix=[a.com b.com c.com] network=tcp => route',
+      );
+      expect(r5.type, 'DOMAIN-SUFFIX');
+      expect(r5.payload, 'a.com 等 3 项');
+
+      final r6 = parseConnectionRule(
+        'ip_cidr=[192.168.0.0/16 10.0.0.0/8 172.16.0.0/12] => route',
+      );
+      expect(r6.type, 'IP-CIDR');
+      expect(r6.payload, '192.168.0.0/16 等 3 项');
+
+      final r7 = parseConnectionRule('final => route');
+      expect(r7.type, 'FINAL');
+      expect(r7.payload, isEmpty);
+
+      final r8 = parseConnectionRule('match => hijack-dns');
+      expect(r8.type, 'FINAL');
+      expect(r8.payload, isEmpty);
+
+      final r9 = parseConnectionRule('RuleSet (adg.list)');
+      expect(r9.type, 'RULE-SET');
+      expect(r9.payload, 'adg.list');
+    });
+
+    testWidgets('桌面 1280x800 渲染超长 sing-box 原生规则不重叠相邻列', (tester) async {
+      _setViewport(tester, const Size(1280, 800));
+      final now = DateTime.now();
+      final controller = _FakeConnectedController(
+        storage: StorageService(overrideBaseDir: tempDir.path),
+      );
+      controller.telemetry.replaceConnections([
+        ActiveConnection(
+          id: 'sb-1',
+          network: 'TCP',
+          type: 'Mixed',
+          destination: 'www.baidu.com:443',
+          rule: 'rule_set=geosite-cn => route',
+          chains: const ['direct'],
+          uploadBytes: 1234,
+          downloadBytes: 5678,
+          startTime: now.subtract(const Duration(seconds: 5)),
+          processName: 'chrome.exe',
+        ),
+        ActiveConnection(
+          id: 'sb-2',
+          network: 'TCP',
+          type: 'Tun',
+          destination: 'www.google.com:443',
+          rule:
+              'domain_suffix=[google.com googleapis.com gstatic.com youtube.com ytimg.com] => route',
+          chains: const ['HK-01', 'proxy'],
+          uploadBytes: 2048,
+          downloadBytes: 4096,
+          startTime: now.subtract(const Duration(seconds: 15)),
+          processName: 'chrome.exe',
+        ),
+        ActiveConnection(
+          id: 'sb-3',
+          network: 'UDP',
+          type: 'Tun',
+          destination: '1.1.1.1:53',
+          rule: 'final => route',
+          chains: const ['SG-02', 'proxy'],
+          uploadBytes: 512,
+          downloadBytes: 1024,
+          startTime: now.subtract(const Duration(seconds: 25)),
+          processName: 'curl.exe',
+        ),
+      ]);
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(_wrapScreen(controller));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('RULE-SET'), findsOneWidget);
+      expect(find.text('geosite-cn'), findsOneWidget);
+      expect(find.text('DOMAIN-SUFFIX'), findsOneWidget);
+      expect(find.text('google.com 等 5 项'), findsOneWidget);
+      expect(find.text('FINAL'), findsOneWidget);
+
+      final policyHeaderRect = tester.getRect(find.text('策略'));
+      final uploadHeaderRect = tester.getRect(find.text('上传'));
+      final downloadHeaderRect = tester.getRect(find.text('下载'));
+
+      final badges = find.byType(ConnectionRuleBadge);
+      expect(badges, findsNWidgets(3));
+      for (final element in badges.evaluate()) {
+        final badgeRect = tester.getRect(find.byWidget(element.widget));
+        expect(
+          badgeRect.right,
+          lessThanOrEqualTo(policyHeaderRect.left),
+          reason: '规则徽章不应向右压盖策略列',
+        );
+        expect(badgeRect.right, lessThanOrEqualTo(uploadHeaderRect.left));
+        expect(badgeRect.right, lessThanOrEqualTo(downloadHeaderRect.left));
+      }
+    });
   });
 }

@@ -337,50 +337,57 @@ class ConnectionRuleBadge extends StatelessWidget {
     final displayType = type.trim().isEmpty ? '—' : type.trim();
     final trimmedPayload = payload.trim();
 
-    final pill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(
-          color: colorScheme.outlineVariant,
-          width: 0.75,
+    final pill = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 108),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(
+            color: colorScheme.outlineVariant,
+            width: 0.75,
+          ),
         ),
-      ),
-      child: Text(
-        displayType,
-        maxLines: 1,
-        softWrap: false,
-        style: MeridianTheme.mono(
-          size: 9.5,
-          weight: FontWeight.w700,
-          color: mc.inkSecondary,
-          height: 1.2,
+        child: Text(
+          displayType,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: MeridianTheme.mono(
+            size: 9.5,
+            weight: FontWeight.w700,
+            color: mc.inkSecondary,
+            height: 1.2,
+          ),
         ),
       ),
     );
 
-    if (trimmedPayload.isEmpty) return pill;
+    if (trimmedPayload.isEmpty) return ClipRect(child: pill);
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        pill,
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            trimmedPayload,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: MeridianTheme.mono(
-              size: 11.5,
-              weight: FontWeight.w500,
-              color: mc.inkPrimary,
-              height: 1.25,
+    return ClipRect(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          pill,
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              trimmedPayload,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: MeridianTheme.mono(
+                size: 11.5,
+                weight: FontWeight.w500,
+                color: mc.inkPrimary,
+                height: 1.25,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

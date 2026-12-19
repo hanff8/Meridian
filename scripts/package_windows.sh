@@ -258,29 +258,36 @@ Meridian Windows portable package
 =================================
 
 1. Run Meridian.exe from this folder.
-2. Core options:
+2. Data & cache locations:
+   - By default, Windows stores persistent user data in:
+     %APPDATA%\dev.meridian.singbox
+     and caches in:
+     %LOCALAPPDATA%\dev.meridian.singbox\cache
+     Upgrading to a newer portable package preserves your settings and data.
+   - To enable isolated USB/portable mode, create an empty file named
+     portable.flag next to Meridian.exe (data will be stored in portable\data),
+     or set the MERIDIAN_DATA_DIR environment variable.
+3. Core options:
    - Embedded FFI: keep boxcore.dll next to Meridian.exe.
    - External process: keep sing-box.exe next to Meridian.exe and choose
      "external process" in Settings -> Engine driver.
-3. Sub-Store: the embedded Sub-Store panel (node.exe + substore.js + frontend)
+4. Sub-Store: the embedded Sub-Store panel (node.exe + substore.js + frontend)
    lives in the substore/ subfolder. Open Settings -> Sub-Store to start it;
    the panel is served on http://127.0.0.1:3001 by default.
-4. Deployment passwords are not stored in this package. OpenWrt deploy
+5. Deployment passwords are not stored in this package. OpenWrt deploy
    settings remain in the local deploy_settings.json on the host machine.
-5. To reproduce installers, run this build on CI where Go/MinGW, WiX v6 and
+6. To reproduce installers, run this build on CI where Go/MinGW, WiX v6 and
    Inno Setup 6 are available, or use scripts/package_windows.sh with those
    tools installed.
 README
 
 log "Creating portable zip"
-# 便携标记只进入 ZIP，不留在 STAGE_DIR：后面的 Inno / WiX 会复用同一个
-# 目录收集文件，安装版不应把用户数据写到 Program Files 旁边。
-PORTABLE_MARKER="${STAGE_DIR}/portable.flag"
-: > "${PORTABLE_MARKER}"
+# 默认不再写入 portable.flag，让便携包也使用标准 %APPDATA%/%LOCALAPPDATA%
+# 持久化数据，避免解压升级新版本时丢失设置。同时清理可能存在的旧残留。
+rm -f "${STAGE_DIR}/portable.flag"
 WIN_STAGE="$(to_win_path "${STAGE_DIR}")"
 WIN_ARCHIVE="$(to_win_path "${ARCHIVE_PATH}")"
 "${PS_EXE}" -NoProfile -Command "Compress-Archive -Path '${WIN_STAGE}\\*' -DestinationPath '${WIN_ARCHIVE}' -Force"
-rm -f "${PORTABLE_MARKER}"
 [[ -f "${ARCHIVE_PATH}" ]] || die "Compress-Archive did not create ${ARCHIVE_PATH}"
 
 BUILT_SETUP=0

@@ -110,5 +110,160 @@ void main() {
     await storage.getBaseDir();
     expect(storage.isPortableMode, isFalse);
     expect(storage.isVolatileBaseDir, isFalse);
+    final cacheDir = await storage.getCacheDir();
+    expect(cacheDir, _join(dir.path, 'cache'));
+    expect(Directory(cacheDir).existsSync(), isTrue);
+  });
+
+  group('resolveWindowsCacheDir', () {
+    test('overrideBaseDir 与 MERIDIAN_DATA_DIR 优先使用子目录 cache', () {
+      expect(
+        resolveWindowsCacheDir(
+          overrideBaseDir: r'D:\CustomData',
+          environment: const {
+            'MERIDIAN_DATA_DIR': r'E:\EnvData',
+            'LOCALAPPDATA': r'C:\Users\me\AppData\Local',
+          },
+          systemTempDir: temp,
+        ),
+        _join(r'D:\CustomData', 'cache'),
+      );
+
+      expect(
+        resolveWindowsCacheDir(
+          environment: const {
+            'MERIDIAN_DATA_DIR': r'E:\EnvData',
+            'LOCALAPPDATA': r'C:\Users\me\AppData\Local',
+          },
+          systemTempDir: temp,
+        ),
+        _join(r'E:\EnvData', 'cache'),
+      );
+    });
+
+    test('依次使用 LOCALAPPDATA、USERPROFILE 与 systemTempDir', () {
+      expect(
+        resolveWindowsCacheDir(
+          environment: const {
+            'LOCALAPPDATA': r'C:\Users\me\AppData\Local',
+            'USERPROFILE': r'C:\Users\me',
+          },
+          systemTempDir: temp,
+        ),
+        _join(
+          _join(r'C:\Users\me\AppData\Local', 'dev.meridian.singbox'),
+          'cache',
+        ),
+      );
+
+      expect(
+        resolveWindowsCacheDir(
+          environment: const {'USERPROFILE': r'C:\Users\me'},
+          systemTempDir: temp,
+        ),
+        _join(
+          _join(
+            _join(_join(r'C:\Users\me', 'AppData'), 'Local'),
+            'dev.meridian.singbox',
+          ),
+          'cache',
+        ),
+      );
+
+      expect(
+        resolveWindowsCacheDir(
+          environment: const {},
+          systemTempDir: temp,
+        ),
+        _join(_join(temp, 'dev.meridian.singbox'), 'cache'),
+      );
+    });
+  });
+
+  group('migrateLegacyPortableDataIfNeeded', () {
+    test('目标无核心数据时无损拷贝文件与子目录', () {
+      final root = Directory.systemTemp.createTempSync('merdian_migrate_');
+      addTearDown(() => root.deleteSync(recursive: true));
+
+      final legacy = Directory(_join(_join(root.path, 'portable'), 'data'))
+        ..createSync(recursive: true);
+      final target = Directory(_join(root.path, 'appdata'));
+
+      File(_join(legacy.path, 'subscriptions.json')).writeAsStringSync('{"s":1}');
+      File(_join(legacy.path, 'app_settings.json')).writeAsStringSync('{"a":1}');
+      final subDir = Directory(_join(legacy.path, 'rulesets'))
+        ..createSync(recursive: true);
+      File(_join(subDir.path, 'cn.srs')).writeAsStringSync('srs-bytes');
+
+      final migrated = migrateLegacyPortableDataIfNeeded(
+        targetDirPath: target.path,
+        legacyPortableDirPath: legacy.path,
+      );
+      expect(migrated, isTrue);
+      expect(
+        File(_join(target.path, 'subscriptions.json')).readAsStringSync(),
+        '{"s":1}',
+      );
+      expect(
+        File(_join(target.path, 'app_settings.json')).readAsStringSync(),
+        '{"a":1}',
+      );
+      expect(
+        File(_join(_join(target.path, 'rulesets'), 'cn.srs')).readAsStringSync(),
+        'srs-bytes',
+      );
+    });
+
+    test('目标已存在核心数据文件时跳过迁移且不覆盖', () {
+      final root = Directory.systemTemp.createTempSync('merdian_migrate_skip_');
+      addTearDown(() => root.deleteSync(recursive: true));
+
+      final legacy = Directory(_join(_join(root.path, 'portable'), 'data'))
+        ..createSync(recursive: true);
+      final target = Directory(_join(root.path, 'appdata'))
+        ..createSync(recursive: true);
+
+      File(_join(legacy.path, 'subscriptions.json')).writeAsStringSync('old');
+      File(_join(legacy.path, 'app_settings.json')).writeAsStringSync('old-a');
+      File(_join(target.path, 'subscriptions.json')).writeAsStringSync('new');
+
+      final migrated = migrateLegacyPortableDataIfNeeded(
+        targetDirPath: target.path,
+        legacyPortableDirPath: legacy.path,
+      );
+      expect(migrated, isFalse);
+      expect(
+        File(_join(target.path, 'subscriptions.json')).readAsStringSync(),
+        'new',
+      );
+      expect(File(_join(target.path, 'app_settings.json')).existsSync(), isFalse);
+    });
+
+    test('源目录不存在或缺少核心数据时跳过迁移', () {
+      final root = Directory.systemTemp.createTempSync('merdian_migrate_empty_');
+      addTearDown(() => root.deleteSync(recursive: true));
+
+      final missingLegacy = _join(root.path, 'no-such-dir');
+      final target = _join(root.path, 'appdata');
+      expect(
+        migrateLegacyPortableDataIfNeeded(
+          targetDirPath: target,
+          legacyPortableDirPath: missingLegacy,
+        ),
+        isFalse,
+      );
+
+      final emptyLegacy = Directory(_join(root.path, 'empty-legacy'))
+        ..createSync(recursive: true);
+      File(_join(emptyLegacy.path, 'unrelated.txt')).writeAsStringSync('hi');
+      expect(
+        migrateLegacyPortableDataIfNeeded(
+          targetDirPath: target,
+          legacyPortableDirPath: emptyLegacy.path,
+        ),
+        isFalse,
+      );
+      expect(Directory(target).existsSync(), isFalse);
+    });
   });
 }
