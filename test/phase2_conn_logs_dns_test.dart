@@ -342,7 +342,9 @@ void main() {
       expect(find.text('时长 ▼'), findsNothing);
       expect(find.text('zeta.example.com:443'), findsOneWidget);
       expect(find.text('safari.exe'), findsOneWidget);
-      expect(find.text('RuleSet (zeta) › proxy › HK-01'), findsOneWidget);
+      expect(find.text('RULE-SET'), findsOneWidget);
+      expect(find.text('zeta'), findsOneWidget);
+      expect(find.text('proxy › HK-01'), findsOneWidget);
       expect(find.byTooltip('终止此连接'), findsNWidgets(3));
     });
 
