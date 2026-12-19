@@ -8,6 +8,7 @@ import '../../core/models/telemetry_snapshot.dart';
 import '../../core/storage/storage_service.dart';
 import '../../core/util/log_level.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 
@@ -87,10 +88,21 @@ class _LogsScreenState extends State<LogsScreen> {
 
   final ScrollController _logScroll = ScrollController();
   bool _followLive = true;
+  bool _backBtnMounted = false;
 
   /// 暂停跟随时的冻结快照：用户向上翻阅历史时列表不再被新日志顶动。
   List<CoreLogEntry>? _frozenEntries;
   List<CoreLogEntry> _lastFiltered = const [];
+
+  // 活跃态过滤缓存：仅在日志条数/首尾序列/筛选条件变化时重算。
+  int _cacheLogsLength = -1;
+  int? _cacheFirstSeq;
+  int? _cacheLastSeq;
+  String? _cacheKeyword;
+  _LogLevelFilter? _cacheLevelFilter;
+  String? _cacheMinLevel;
+  List<CoreLogEntry> _cachedLiveEntries = const [];
+  Widget? _lastBuiltContent;
 
   @override
   void initState() {
@@ -127,27 +139,41 @@ class _LogsScreenState extends State<LogsScreen> {
     if (awayFromLiveEdge && _followLive) {
       setState(() {
         _followLive = false;
+        _backBtnMounted = true;
         _frozenEntries = List<CoreLogEntry>.of(_lastFiltered);
       });
     } else if (!awayFromLiveEdge && !_followLive) {
+      final zeroDuration =
+          MeridianMotion.duration(context, MeridianMotion.medium1) ==
+          Duration.zero;
       setState(() {
         _followLive = true;
+        if (zeroDuration) _backBtnMounted = false;
         _frozenEntries = null;
       });
     }
   }
 
   void _resumeLive() {
+    final motionDuration = MeridianMotion.duration(
+      context,
+      MeridianMotion.medium1,
+    );
     setState(() {
       _followLive = true;
+      if (motionDuration == Duration.zero) _backBtnMounted = false;
       _frozenEntries = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_logScroll.hasClients) return;
+      if (motionDuration == Duration.zero) {
+        _logScroll.jumpTo(0);
+        return;
+      }
       _logScroll.animateTo(
         0,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
+        duration: motionDuration,
+        curve: MeridianMotion.emphasizedDecelerate,
       );
     });
   }
@@ -232,34 +258,65 @@ class _LogsScreenState extends State<LogsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!TickerMode.of(context)) {
+      return _lastBuiltContent ?? const SizedBox.shrink();
+    }
+
     final mc = context.mc;
     final ctrl = widget.controller;
     // 监听日志流与低频控制器设置：日志高频追加只由 coreLogs 触发，
     // 在「核心设置」调整 logLevel 时也能立即同步级别提示与展示过滤。
-    return ListenableBuilder(
+    final body = ListenableBuilder(
       listenable: _listenable,
       builder: (context, _) {
         final minLevel = ctrl.settings.logLevel;
         final q = _keyword.trim().toLowerCase();
+        final isFrozen = !_followLive && _frozenEntries != null;
+        final logs = ctrl.logs;
 
-        final liveEntries = ctrl.logs.reversed.where((item) {
-          if (!shouldIncludeLogLevel(item.level, minLevel: minLevel)) {
-            return false;
+        final List<CoreLogEntry> entries;
+        if (isFrozen) {
+          entries = _frozenEntries!;
+        } else {
+          final logsLength = logs.length;
+          final firstSeq = logs.isEmpty ? null : logs.first.sequence;
+          final lastSeq = logs.isEmpty ? null : logs.last.sequence;
+          final needsFilter =
+              logsLength != _cacheLogsLength ||
+              firstSeq != _cacheFirstSeq ||
+              lastSeq != _cacheLastSeq ||
+              q != _cacheKeyword ||
+              _levelFilter != _cacheLevelFilter ||
+              minLevel != _cacheMinLevel;
+          if (needsFilter) {
+            _cachedLiveEntries = logs.reversed.where((item) {
+              if (!shouldIncludeLogLevel(item.level, minLevel: minLevel)) {
+                return false;
+              }
+              if (!_matchesLevelFilter(item)) return false;
+              if (q.isEmpty) return true;
+              return item.message.toLowerCase().contains(q) ||
+                  item.source.toLowerCase().contains(q);
+            }).toList();
+            _cacheLogsLength = logsLength;
+            _cacheFirstSeq = firstSeq;
+            _cacheLastSeq = lastSeq;
+            _cacheKeyword = q;
+            _cacheLevelFilter = _levelFilter;
+            _cacheMinLevel = minLevel;
           }
-          if (!_matchesLevelFilter(item)) return false;
-          if (q.isEmpty) return true;
-          return item.message.toLowerCase().contains(q) ||
-              item.source.toLowerCase().contains(q);
-        }).toList();
-        // 脱离实时边缘时渲染冻结快照，避免新日志插入顶部导致阅读位置跳动。
-        final entries = (!_followLive && _frozenEntries != null)
-            ? _frozenEntries!
-            : liveEntries;
-        if (_followLive) _lastFiltered = liveEntries;
+          entries = _cachedLiveEntries;
+          _lastFiltered = entries;
+        }
+
         final kernelLevelRaw = normalizeLogLevel(ctrl.settings.logLevel);
         final kernelLevel = _kernelLevels.contains(kernelLevelRaw)
             ? kernelLevelRaw
             : 'info';
+        final motionDuration = MeridianMotion.duration(
+          context,
+          MeridianMotion.medium1,
+        );
 
         return Padding(
           padding: MeridianTheme.pagePadding(context),
@@ -298,7 +355,7 @@ class _LogsScreenState extends State<LogsScreen> {
                   _HeaderAction(
                     icon: Icons.delete_sweep_outlined,
                     label: '清空',
-                    onPressed: ctrl.logs.isEmpty ? null : ctrl.clearLogs,
+                    onPressed: logs.isEmpty ? null : ctrl.clearLogs,
                   ),
                 ],
               ),
@@ -331,39 +388,77 @@ class _LogsScreenState extends State<LogsScreen> {
                               return Stack(
                                 children: [
                                   Positioned.fill(
-                                    child: ListView.builder(
-                                      controller: _logScroll,
-                                      primary: false,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
+                                    child: SelectionArea(
+                                      child: ListView.builder(
+                                        controller: _logScroll,
+                                        primary: false,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                        ),
+                                        itemCount: entries.length,
+                                        itemBuilder: (context, index) {
+                                          final log = entries[index];
+                                          return _LogLine(
+                                            time: _timeFmt.format(
+                                              log.timestamp,
+                                            ),
+                                            level: log.level.toUpperCase(),
+                                            levelColor: _colorForLevel(
+                                              log.level,
+                                              mc,
+                                            ),
+                                            levelBg: _bgForLevel(log.level, mc),
+                                            message: log.message,
+                                            source: log.source,
+                                            showSource: showSource,
+                                            striped: index.isOdd,
+                                          );
+                                        },
                                       ),
-                                      itemCount: entries.length,
-                                      itemBuilder: (context, index) {
-                                        final log = entries[index];
-                                        return _LogLine(
-                                          time: _timeFmt.format(log.timestamp),
-                                          level: log.level.toUpperCase(),
-                                          levelColor: _colorForLevel(
-                                            log.level,
-                                            mc,
-                                          ),
-                                          levelBg: _bgForLevel(log.level, mc),
-                                          message: log.message,
-                                          source: log.source,
-                                          showSource: showSource,
-                                          striped: index.isOdd,
-                                        );
-                                      },
                                     ),
                                   ),
-                                  if (!_followLive)
-                                    Positioned(
-                                      right: 8,
-                                      bottom: 8,
-                                      child: _BackToLatestButton(
-                                        onTap: _resumeLive,
+                                  Positioned(
+                                    right: 8,
+                                    bottom: 8,
+                                    child: IgnorePointer(
+                                      ignoring: _followLive,
+                                      child: AnimatedSlide(
+                                        offset: _followLive
+                                            ? const Offset(0, 0.35)
+                                            : Offset.zero,
+                                        duration: motionDuration,
+                                        curve: _followLive
+                                            ? MeridianMotion
+                                                  .emphasizedAccelerate
+                                            : MeridianMotion
+                                                  .emphasizedDecelerate,
+                                        child: AnimatedOpacity(
+                                          opacity: _followLive ? 0.0 : 1.0,
+                                          duration: motionDuration,
+                                          curve: _followLive
+                                              ? MeridianMotion
+                                                    .emphasizedAccelerate
+                                              : MeridianMotion
+                                                    .emphasizedDecelerate,
+                                          onEnd: () {
+                                            if (_followLive &&
+                                                _backBtnMounted &&
+                                                mounted) {
+                                              setState(
+                                                () => _backBtnMounted = false,
+                                              );
+                                            }
+                                          },
+                                          child:
+                                              (!_followLive || _backBtnMounted)
+                                              ? _BackToLatestButton(
+                                                  onTap: _resumeLive,
+                                                )
+                                              : const SizedBox.shrink(),
+                                        ),
                                       ),
                                     ),
+                                  ),
                                 ],
                               );
                             },
@@ -376,6 +471,8 @@ class _LogsScreenState extends State<LogsScreen> {
         );
       },
     );
+    _lastBuiltContent = body;
+    return body;
   }
 }
 
@@ -520,7 +617,7 @@ class _LogToolbar extends StatelessWidget {
   }
 }
 
-/// 右下角「回到最新」悬浮胶囊：恢复实时跟随并滚回顶部。
+/// 右下角「回到最新」M3 药丸悬浮按钮：恢复实时跟随并滚回顶部。
 class _BackToLatestButton extends StatelessWidget {
   const _BackToLatestButton({required this.onTap});
 
@@ -528,41 +625,32 @@ class _BackToLatestButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
     return Material(
-      color: Colors.transparent,
+      color: colorScheme.primaryContainer,
+      elevation: 2,
+      shadowColor: colorScheme.shadow.withValues(alpha: 0.25),
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: mc.accentSoft,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: mc.accent.withValues(alpha: 0.5)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.12),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 Icons.vertical_align_bottom_rounded,
-                size: 15,
-                color: mc.accent,
+                size: 16,
+                color: colorScheme.onPrimaryContainer,
               ),
               const SizedBox(width: 6),
               Text(
                 '回到最新（恢复实时跟随）',
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: mc.accent,
+                  color: colorScheme.onPrimaryContainer,
                 ),
               ),
             ],
@@ -574,10 +662,10 @@ class _BackToLatestButton extends StatelessWidget {
 }
 
 // -----------------------------------------------------------------------------
-// 日志流：等宽字体、弱化时间戳、斑马纹
+// 日志流：轻量无状态行（外层 SelectionArea 统一支持划选复制）
 // -----------------------------------------------------------------------------
 
-class _LogLine extends StatefulWidget {
+class _LogLine extends StatelessWidget {
   const _LogLine({
     required this.time,
     required this.level,
@@ -599,105 +687,100 @@ class _LogLine extends StatefulWidget {
   final bool striped;
 
   @override
-  State<_LogLine> createState() => _LogLineState();
-}
-
-class _LogLineState extends State<_LogLine> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.symmetric(
-          horizontal: _kRowInset,
-          vertical: 5,
-        ),
-        decoration: BoxDecoration(
-          color: _hovered
-              ? mc.surfaceHover
-              : widget.striped
-              ? mc.surface.withValues(alpha: 0.5)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: _kTimeWidth,
-              child: Text(
-                widget.time,
-                style: MeridianTheme.mono(
-                  size: 10.5,
-                  weight: FontWeight.w400,
-                  color: mc.inkMuted.withValues(alpha: 0.85),
-                  height: 1.45,
-                ),
-              ),
-            ),
-            const SizedBox(width: _kColGap),
-            SizedBox(
-              width: _kLevelWidth,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: widget.levelBg,
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  child: Text(
-                    widget.level,
-                    maxLines: 1,
-                    style: MeridianTheme.mono(
-                      size: 10.5,
-                      weight: FontWeight.w700,
-                      color: widget.levelColor,
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: _kColGap),
-            Expanded(
-              child: SelectableText(
-                widget.message,
-                style: MeridianTheme.mono(
-                  size: 13,
-                  weight: FontWeight.w400,
-                  color: mc.inkPrimary,
-                  height: 1.45,
-                ),
-              ),
-            ),
-            if (widget.showSource) ...[
-              const SizedBox(width: _kColGap),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: _kSourceMaxWidth),
+    return Material(
+      color: striped ? mc.surface.withValues(alpha: 0.5) : Colors.transparent,
+      borderRadius: BorderRadius.circular(7),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(7),
+        hoverColor: mc.surfaceHover,
+        splashColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        mouseCursor: SystemMouseCursors.text,
+        onTap: () {},
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: _kRowInset,
+            vertical: 5,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: _kTimeWidth,
                 child: Text(
-                  widget.source,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
+                  time,
                   style: MeridianTheme.mono(
                     size: 10.5,
-                    color: mc.inkMuted,
+                    weight: FontWeight.w400,
+                    color: mc.inkMuted.withValues(alpha: 0.85),
                     height: 1.45,
                   ),
                 ),
               ),
+              const SizedBox(width: _kColGap),
+              SizedBox(
+                width: _kLevelWidth,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: levelBg,
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      child: Text(
+                        level,
+                        maxLines: 1,
+                        style: MeridianTheme.mono(
+                          size: 10.5,
+                          weight: FontWeight.w700,
+                          color: levelColor,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: _kColGap),
+              Expanded(
+                child: Text(
+                  message,
+                  style: MeridianTheme.mono(
+                    size: 13,
+                    weight: FontWeight.w400,
+                    color: mc.inkPrimary,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+              if (showSource) ...[
+                const SizedBox(width: _kColGap),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: _kSourceMaxWidth),
+                  child: Text(
+                    source,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: MeridianTheme.mono(
+                      size: 10.5,
+                      color: mc.inkMuted,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -705,10 +788,10 @@ class _LogLineState extends State<_LogLine> {
 }
 
 // -----------------------------------------------------------------------------
-// 页头操作按钮：紧凑高度 + 悬停态
+// 页头操作按钮：轻量 M3 Material + InkWell
 // -----------------------------------------------------------------------------
 
-class _HeaderAction extends StatefulWidget {
+class _HeaderAction extends StatelessWidget {
   const _HeaderAction({
     required this.icon,
     required this.label,
@@ -720,45 +803,33 @@ class _HeaderAction extends StatefulWidget {
   final VoidCallback? onPressed;
 
   @override
-  State<_HeaderAction> createState() => _HeaderActionState();
-}
-
-class _HeaderActionState extends State<_HeaderAction> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final enabled = widget.onPressed != null;
+    final colorScheme = Theme.of(context).colorScheme;
+    final enabled = onPressed != null;
     final fg = enabled ? mc.inkSecondary : mc.inkMuted;
-    final bg = !enabled
-        ? mc.surfaceRecessed
-        : _hovered
-        ? mc.surfaceHover
-        : mc.surface;
-    final borderColor = enabled && _hovered ? mc.borderStrong : mc.border;
+    final bg = enabled ? colorScheme.surfaceContainerLow : mc.surfaceRecessed;
 
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
+    return Material(
+      color: bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: enabled ? mc.surfaceHover : Colors.transparent,
+        onTap: onPressed,
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: borderColor),
-          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(widget.icon, size: 15, color: fg),
+              Icon(icon, size: 15, color: fg),
               const SizedBox(width: 6),
               Text(
-                widget.label,
+                label,
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: 11.5,

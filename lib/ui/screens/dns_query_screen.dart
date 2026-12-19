@@ -134,6 +134,27 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
   _DnsSortColumn _sortColumn = _DnsSortColumn.time;
   bool _sortAsc = false;
 
+  // 过滤排序结果缓存：按记录长度、首尾键、筛选与排序状态失效。
+  int _cacheLength = -1;
+  Object? _cacheFirstKey;
+  Object? _cacheLastKey;
+  String? _cacheQuery;
+  _DnsFilter? _cacheFilter;
+  _DnsSortColumn? _cacheSortColumn;
+  bool? _cacheSortAsc;
+  List<DnsConnectionRecord> _cachedFiltered = const [];
+  Widget? _lastBuiltContent;
+
+  Object _recordKey(DnsConnectionRecord r) => (
+    r.id,
+    r.timestamp.microsecondsSinceEpoch,
+    r.status,
+    r.answers.length,
+    r.latencyMs,
+    r.server,
+    r.rule,
+  );
+
   @override
   void dispose() {
     _searchCtrl.dispose();
@@ -213,20 +234,45 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!TickerMode.of(context)) {
+      return _lastBuiltContent ?? const SizedBox.shrink();
+    }
+
     final ctrl = widget.controller;
     // DNS 记录随日志 / 连接轮询高频变化；只让本页跟随遥测通知。
-    return ListenableBuilder(
+    final body = ListenableBuilder(
       listenable: ctrl.telemetry,
       builder: (context, _) {
         final all = ctrl.dnsRecords;
         final query = _query.trim().toLowerCase();
-        final filtered = all
-            .where(
-              (record) =>
-                  _matchesFilter(record) && _matchesQuery(record, query),
-            )
-            .toList()
-          ..sort(_compare);
+        final length = all.length;
+        final firstKey = all.isEmpty ? null : _recordKey(all.first);
+        final lastKey = all.isEmpty ? null : _recordKey(all.last);
+        final needsRecompute =
+            length != _cacheLength ||
+            firstKey != _cacheFirstKey ||
+            lastKey != _cacheLastKey ||
+            query != _cacheQuery ||
+            _filter != _cacheFilter ||
+            _sortColumn != _cacheSortColumn ||
+            _sortAsc != _cacheSortAsc;
+        if (needsRecompute) {
+          _cachedFiltered = all
+              .where(
+                (record) =>
+                    _matchesFilter(record) && _matchesQuery(record, query),
+              )
+              .toList()
+            ..sort(_compare);
+          _cacheLength = length;
+          _cacheFirstKey = firstKey;
+          _cacheLastKey = lastKey;
+          _cacheQuery = query;
+          _cacheFilter = _filter;
+          _cacheSortColumn = _sortColumn;
+          _cacheSortAsc = _sortAsc;
+        }
+        final filtered = _cachedFiltered;
 
         return Padding(
           padding: MeridianTheme.pagePadding(context),
@@ -296,6 +342,8 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
         );
       },
     );
+    _lastBuiltContent = body;
+    return body;
   }
 }
 
@@ -439,10 +487,12 @@ class _DnsTable extends StatelessWidget {
                   itemCount: items.length,
                   itemBuilder: (context, index) {
                     final record = items[index];
-                    return _DnsRow(
-                      record: record,
-                      timeText: timeFormatter(record.timestamp),
-                      onTap: () => onTap(record),
+                    return RepaintBoundary(
+                      child: _DnsRow(
+                        record: record,
+                        timeText: timeFormatter(record.timestamp),
+                        onTap: () => onTap(record),
+                      ),
                     );
                   },
                 ),
@@ -593,7 +643,7 @@ class _DnsTableHeader extends StatelessWidget {
   }
 }
 
-class _DnsRow extends StatefulWidget {
+class _DnsRow extends StatelessWidget {
   const _DnsRow({
     required this.record,
     required this.timeText,
@@ -605,42 +655,29 @@ class _DnsRow extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_DnsRow> createState() => _DnsRowState();
-}
-
-class _DnsRowState extends State<_DnsRow> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final record = widget.record;
     final answersText = record.answers.isEmpty
         ? '—'
         : record.answers.join(', ');
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: mc.surfaceHover,
+        onTap: onTap,
+        child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: _kRowInset,
             vertical: 6,
-          ),
-          decoration: BoxDecoration(
-            color: _hovered ? mc.surfaceHover : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
             children: [
               SizedBox(
                 width: _kTimeWidth,
                 child: Text(
-                  widget.timeText,
+                  timeText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: MeridianTheme.mono(
@@ -930,7 +967,7 @@ class _StatusPill extends StatelessWidget {
   }
 }
 
-/// 筛选胶囊：基于 ChoiceChip，选中用 accentSoft，悬停用 surfaceHover。
+/// 筛选胶囊：基于 ChoiceChip，统一使用 M3 ColorScheme 语义色。
 class _FilterPill extends StatelessWidget {
   const _FilterPill({
     required this.label,
@@ -945,41 +982,51 @@ class _FilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: ChoiceChip(
-        label: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: selected ? mc.accent : mc.inkSecondary,
-          ),
+    final colorScheme = Theme.of(context).colorScheme;
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          color: selected
+              ? colorScheme.onPrimaryContainer
+              : colorScheme.onSurfaceVariant,
         ),
-        selected: selected,
-        onSelected: (_) => onSelected(),
-        visualDensity: VisualDensity.compact,
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        mouseCursor: SystemMouseCursors.click,
-        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        color: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.disabled)) return mc.surfaceRecessed;
-          if (states.contains(WidgetState.selected)) return mc.accentSoft;
-          if (states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.focused)) {
-            return mc.surfaceHover;
-          }
-          return mc.surfaceRecessed;
-        }),
       ),
+      selected: selected,
+      onSelected: (_) => onSelected(),
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      mouseCursor: SystemMouseCursors.click,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      side: BorderSide(
+        color: selected
+            ? colorScheme.primary.withValues(alpha: 0.42)
+            : colorScheme.outlineVariant,
+      ),
+      color: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return mc.surfaceRecessed;
+        }
+        if (states.contains(WidgetState.selected)) {
+          return colorScheme.primaryContainer;
+        }
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return mc.surfaceHover;
+        }
+        return colorScheme.surfaceContainerLow;
+      }),
     );
   }
 }
 
-/// 页头操作按钮：紧凑高度 + 悬停态。
-class _HeaderAction extends StatefulWidget {
+/// 页头操作按钮：轻量 M3 Material + InkWell。
+class _HeaderAction extends StatelessWidget {
   const _HeaderAction({
     required this.icon,
     required this.label,
@@ -991,45 +1038,33 @@ class _HeaderAction extends StatefulWidget {
   final VoidCallback? onPressed;
 
   @override
-  State<_HeaderAction> createState() => _HeaderActionState();
-}
-
-class _HeaderActionState extends State<_HeaderAction> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final enabled = widget.onPressed != null;
+    final colorScheme = Theme.of(context).colorScheme;
+    final enabled = onPressed != null;
     final fg = enabled ? mc.inkSecondary : mc.inkMuted;
-    final bg = !enabled
-        ? mc.surfaceRecessed
-        : _hovered
-        ? mc.surfaceHover
-        : mc.surface;
-    final borderColor = enabled && _hovered ? mc.borderStrong : mc.border;
+    final bg = enabled ? colorScheme.surfaceContainerLow : mc.surfaceRecessed;
 
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
+    return Material(
+      color: bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: enabled ? mc.surfaceHover : Colors.transparent,
+        onTap: onPressed,
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: borderColor),
-          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(widget.icon, size: 15, color: fg),
+              Icon(icon, size: 15, color: fg),
               const SizedBox(width: 6),
               Text(
-                widget.label,
+                label,
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: 11.5,

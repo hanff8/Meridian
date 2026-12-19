@@ -7,6 +7,7 @@ import '../../core/config/dns_route_builder.dart';
 import '../../core/config/dynamic_rule_parser.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
@@ -37,10 +38,32 @@ const double _kCardBreakpoint = 600;
 
 /// 连接列表的展示项：区分仍在活动的连接与「保留已关闭」产生的历史项。
 class _ConnView {
-  const _ConnView(this.item, {this.closed = false});
+  const _ConnView(this.item, {this.closed = false, this.chainText = ''});
 
   final ActiveConnection item;
   final bool closed;
+  final String chainText;
+}
+
+/// 每轮快照预计算的小写排序/筛选键，消除比较器内 O(N log N) 字符串分配。
+class _ConnSortEntry {
+  const _ConnSortEntry({
+    required this.view,
+    required this.destinationLower,
+    required this.processLower,
+    required this.ruleLower,
+    required this.chainLower,
+    required this.trafficTotal,
+    required this.speedTotal,
+  });
+
+  final _ConnView view;
+  final String destinationLower;
+  final String processLower;
+  final String ruleLower;
+  final String chainLower;
+  final int trafficTotal;
+  final int speedTotal;
 }
 
 /// 可排序列：点击表头按钮后，按该维度对过滤后的连接列表升/降序排列。
@@ -91,33 +114,25 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
     });
   }
 
-  int _compareConnection(ActiveConnection a, ActiveConnection b) {
+  int _compareConnection(_ConnSortEntry a, _ConnSortEntry b) {
     final int r = switch (_sortColumn) {
-      _ConnSortColumn.network => a.network.compareTo(b.network),
-      _ConnSortColumn.destination => a.destination.toLowerCase().compareTo(
-        b.destination.toLowerCase(),
+      _ConnSortColumn.network => a.view.item.network.compareTo(
+        b.view.item.network,
       ),
-      _ConnSortColumn.process => a.processName.toLowerCase().compareTo(
-        b.processName.toLowerCase(),
+      _ConnSortColumn.destination => a.destinationLower.compareTo(
+        b.destinationLower,
       ),
-      _ConnSortColumn.rule => a.rule.toLowerCase().compareTo(
-        b.rule.toLowerCase(),
+      _ConnSortColumn.process => a.processLower.compareTo(b.processLower),
+      _ConnSortColumn.rule => a.ruleLower.compareTo(b.ruleLower),
+      _ConnSortColumn.chain => a.chainLower.compareTo(b.chainLower),
+      _ConnSortColumn.traffic => a.trafficTotal.compareTo(b.trafficTotal),
+      _ConnSortColumn.speed => a.speedTotal.compareTo(b.speedTotal),
+      _ConnSortColumn.age => a.view.item.startTime.compareTo(
+        b.view.item.startTime,
       ),
-      _ConnSortColumn.chain =>
-        a.chains.reversed
-            .join(' › ')
-            .toLowerCase()
-            .compareTo(b.chains.reversed.join(' › ').toLowerCase()),
-      _ConnSortColumn.traffic => (a.uploadBytes + a.downloadBytes).compareTo(
-        b.uploadBytes + b.downloadBytes,
-      ),
-      _ConnSortColumn.speed => (a.uploadSpeed + a.downloadSpeed).compareTo(
-        b.uploadSpeed + b.downloadSpeed,
-      ),
-      _ConnSortColumn.age => a.startTime.compareTo(b.startTime),
     };
     if (r != 0) return _sortAsc ? r : -r;
-    return a.id.compareTo(b.id);
+    return a.view.item.id.compareTo(b.view.item.id);
   }
 
   String _formatAge(DateTime start) {
@@ -131,54 +146,90 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
   bool _paused = false;
   bool _keepClosed = false;
+  bool _tickerEnabled = true;
 
   /// 暂停刷新时冻结的快照：让用户能细看瞬时连接而列表不跳动。
   List<ActiveConnection>? _pausedSnapshot;
   Map<String, ActiveConnection>? _pausedClosed;
+  int _pausedRevision = 0;
 
   /// 「保留已关闭」：记录上一轮仍存在、这一轮已消失的连接。
   final Map<String, ActiveConnection> _lastSeen = {};
   final Map<String, ActiveConnection> _closed = {};
+  int _dataRevision = 0;
+  int _closedVersion = 0;
+
+  // 过滤排序结果缓存。
+  int _cacheDataRevision = -1;
+  int _cacheClosedVersion = -1;
+  String? _cacheQuery;
+  String? _cacheNetworkFilter;
+  String? _cachePolicyFilter;
+  _ConnSortColumn? _cacheSortColumn;
+  bool? _cacheSortAsc;
+  bool? _cacheKeepClosed;
+  bool? _cachePaused;
+  List<_ConnView> _cachedFiltered = const <_ConnView>[];
+  int _cachedActiveCount = 0;
+  int _cachedBaseLength = 0;
+  Widget? _lastBuiltContent;
 
   @override
   void initState() {
     super.initState();
-    widget.controller.telemetry.addListener(_trackClosedConnections);
+    widget.controller.telemetry.addListener(_onTelemetryChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.of(context);
   }
 
   @override
   void didUpdateWidget(covariant ConnectionsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.telemetry.removeListener(_trackClosedConnections);
-      widget.controller.telemetry.addListener(_trackClosedConnections);
+      oldWidget.controller.telemetry.removeListener(_onTelemetryChanged);
+      widget.controller.telemetry.addListener(_onTelemetryChanged);
       _lastSeen.clear();
       _closed.clear();
+      _closedVersion++;
+      _dataRevision++;
+      _cacheDataRevision = -1;
     }
   }
 
   @override
   void dispose() {
-    widget.controller.telemetry.removeListener(_trackClosedConnections);
+    widget.controller.telemetry.removeListener(_onTelemetryChanged);
     super.dispose();
   }
 
   /// 在遥测通知时先行比对连接集合，把刚落幕的连接收进 [_closed]。
-  ///
-  /// 不需要 setState：本页的 [ListenableBuilder] 监听同一个 notifier，
-  /// 随后会用更新后的 [_closed] 重建。
+  /// 离屏或暂停时跳过整表过滤/排序与重建。
+  void _onTelemetryChanged() {
+    _dataRevision++;
+    _trackClosedConnections();
+    if (!mounted || !_tickerEnabled || _paused) return;
+    setState(() {});
+  }
+
   void _trackClosedConnections() {
     if (!_keepClosed || _paused) return;
     final current = widget.controller.connections;
     final ids = <String>{for (final conn in current) conn.id};
+    var changed = false;
     for (final entry in _lastSeen.entries.toList()) {
       if (!ids.contains(entry.key)) {
         _closed[entry.key] = entry.value;
+        changed = true;
       }
     }
     _lastSeen
       ..clear()
       ..addEntries(current.map((conn) => MapEntry(conn.id, conn)));
+    if (changed) _closedVersion++;
   }
 
   void _togglePaused() {
@@ -189,6 +240,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
           widget.controller.connections,
         );
         _pausedClosed = Map<String, ActiveConnection>.of(_closed);
+        _pausedRevision = _dataRevision;
       } else {
         _pausedSnapshot = null;
         _pausedClosed = null;
@@ -200,6 +252,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
     setState(() {
       _keepClosed = !_keepClosed;
       _closed.clear();
+      _closedVersion++;
       _lastSeen
         ..clear()
         ..addEntries(
@@ -208,20 +261,18 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
     });
   }
 
-  /// 出站策略筛选：按链路末端的真实出站与规则动作归类。
-  bool _matchesPolicy(ActiveConnection conn) {
+  /// 出站策略筛选：使用预计算的小写链路与规则字符串归类。
+  bool _matchesPolicy(String chainLower, String ruleLower) {
     if (_policyFilter == 'ALL') return true;
-    final chainText = conn.chains.join(' ').toLowerCase();
-    final ruleText = conn.rule.toLowerCase();
     final blocked =
-        chainText.contains('reject') ||
-        chainText.contains('block') ||
-        ruleText.contains('reject') ||
-        ruleText.contains('block') ||
-        ruleText.contains('drop');
+        chainLower.contains('reject') ||
+        chainLower.contains('block') ||
+        ruleLower.contains('reject') ||
+        ruleLower.contains('block') ||
+        ruleLower.contains('drop');
     final direct =
         !blocked &&
-        (chainText.contains('direct') || ruleText.contains('direct'));
+        (chainLower.contains('direct') || ruleLower.contains('direct'));
     return switch (_policyFilter) {
       'BLOCK' => blocked,
       'DIRECT' => direct,
@@ -234,107 +285,166 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tickerEnabled = TickerMode.of(context);
+    _tickerEnabled = tickerEnabled;
+    if (!tickerEnabled) {
+      return _lastBuiltContent ?? const SizedBox.shrink();
+    }
+
     final ctrl = widget.controller;
-    // 连接快照随轮询高频变化；只让本页跟随遥测通知，外壳与其它页面不动。
-    return ListenableBuilder(
-      listenable: ctrl.telemetry,
-      builder: (context, _) {
-        final live = ctrl.connections;
-        // 暂停刷新时展示冻结快照，新到达的连接不会插入列表打断阅读。
-        final base = _paused
-            ? (_pausedSnapshot ?? const <ActiveConnection>[])
-            : live;
-        final closedMap = _paused
-            ? (_pausedClosed ?? const <String, ActiveConnection>{})
-            : _closed;
-        final q = _query.trim().toLowerCase();
+    // 暂停刷新时展示冻结快照，不因遥测推送重新过滤或重排。
+    final effectiveRevision = _paused ? _pausedRevision : _dataRevision;
+    final q = _query.trim().toLowerCase();
+    final needsRecompute =
+        effectiveRevision != _cacheDataRevision ||
+        _closedVersion != _cacheClosedVersion ||
+        q != _cacheQuery ||
+        _networkFilter != _cacheNetworkFilter ||
+        _policyFilter != _cachePolicyFilter ||
+        _sortColumn != _cacheSortColumn ||
+        _sortAsc != _cacheSortAsc ||
+        _keepClosed != _cacheKeepClosed ||
+        _paused != _cachePaused;
 
-        final views = <_ConnView>[
-          for (final conn in base) _ConnView(conn),
-          if (_keepClosed)
-            for (final conn in closedMap.values) _ConnView(conn, closed: true),
-        ];
+    if (needsRecompute) {
+      final base = _paused
+          ? (_pausedSnapshot ?? const <ActiveConnection>[])
+          : ctrl.connections;
+      final closedMap = _paused
+          ? (_pausedClosed ?? const <String, ActiveConnection>{})
+          : _closed;
 
-        final filtered = views.where((view) {
-          final conn = view.item;
-          if (_networkFilter != 'ALL' && conn.network != _networkFilter) {
-            return false;
-          }
-          if (!_matchesPolicy(conn)) return false;
-          if (q.isEmpty) return true;
-          return conn.destination.toLowerCase().contains(q) ||
-              conn.rule.toLowerCase().contains(q) ||
-              conn.chains.any((c) => c.toLowerCase().contains(q)) ||
-              conn.processName.toLowerCase().contains(q);
-        }).toList()..sort((a, b) => _compareConnection(a.item, b.item));
-
-        final visibleActive = filtered.where((v) => !v.closed).length;
-        final visibleClosed = filtered.length - visibleActive;
-        final badgeText = visibleClosed > 0
-            ? '活动 $visibleActive · 已关闭 $visibleClosed'
-            : '活动 $visibleActive / 总计 ${base.length}';
-
-        return Padding(
-          padding: MeridianTheme.pagePadding(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              MeridianPageHeader(
-                title: '实时连接',
-                badge: MeridianPill(text: badgeText),
-              ),
-              const SizedBox(height: 12),
-              _ConnectionsToolbar(
-                filter: _networkFilter,
-                onFilterChanged: (value) =>
-                    setState(() => _networkFilter = value),
-                onQueryChanged: (value) => setState(() => _query = value),
-                policy: _policyFilter,
-                onPolicyChanged: (value) =>
-                    setState(() => _policyFilter = value),
-                paused: _paused,
-                onTogglePaused: _togglePaused,
-                keepClosed: _keepClosed,
-                onToggleKeepClosed: _toggleKeepClosed,
-                onCloseAll: live.isEmpty ? null : ctrl.closeAllConnections,
-                onQuickRule: _openQuickDynamicRule,
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: RepaintBoundary(
-                  child: MeridianCard(
-                    radius: 12,
-                    padding: const EdgeInsets.all(16),
-                    child: !ctrl.isConnected
-                        ? const MeridianEmptyState(
-                            icon: Icons.swap_horiz_rounded,
-                            title: '隧道尚未启动',
-                            subtitle: '启动隧道后将通过 Clash API 实时展示活动连接与规则命中链路',
-                          )
-                        : filtered.isEmpty
-                        ? const MeridianEmptyState(
-                            icon: Icons.link_off_rounded,
-                            title: '当前暂无活动连接',
-                            subtitle: '网络请求发出后，实时会话将显示在此处',
-                          )
-                        : _ConnectionTable(
-                            items: filtered,
-                            ageFormatter: _formatAge,
-                            onClose: ctrl.closeConnection,
-                            onAddRule: _openDynamicRuleForConnection,
-                            onDetail: _openConnectionDetail,
-                            sortColumn: _sortColumn,
-                            sortAsc: _sortAsc,
-                            onSort: _toggleSort,
-                          ),
-                  ),
-                ),
-              ),
-            ],
+      final entries = <_ConnSortEntry>[];
+      void append(ActiveConnection conn, {required bool closed}) {
+        if (_networkFilter != 'ALL' && conn.network != _networkFilter) return;
+        final chainText = conn.chains.reversed.join(' › ').trim();
+        final chainLower = chainText.toLowerCase();
+        final ruleLower = conn.rule.toLowerCase();
+        if (!_matchesPolicy(chainLower, ruleLower)) return;
+        final destLower = conn.destination.toLowerCase();
+        final procLower = conn.processName.toLowerCase();
+        if (q.isNotEmpty &&
+            !destLower.contains(q) &&
+            !ruleLower.contains(q) &&
+            !chainLower.contains(q) &&
+            !procLower.contains(q)) {
+          return;
+        }
+        entries.add(
+          _ConnSortEntry(
+            view: _ConnView(conn, closed: closed, chainText: chainText),
+            destinationLower: destLower,
+            processLower: procLower,
+            ruleLower: ruleLower,
+            chainLower: chainLower,
+            trafficTotal: conn.uploadBytes + conn.downloadBytes,
+            speedTotal: conn.uploadSpeed + conn.downloadSpeed,
           ),
         );
-      },
+      }
+
+      for (final conn in base) {
+        append(conn, closed: false);
+      }
+      if (_keepClosed) {
+        for (final conn in closedMap.values) {
+          append(conn, closed: true);
+        }
+      }
+      entries.sort(_compareConnection);
+      _cachedFiltered = entries.map((e) => e.view).toList(growable: false);
+      _cachedActiveCount = _cachedFiltered.where((v) => !v.closed).length;
+      _cachedBaseLength = base.length;
+      _cacheDataRevision = effectiveRevision;
+      _cacheClosedVersion = _closedVersion;
+      _cacheQuery = q;
+      _cacheNetworkFilter = _networkFilter;
+      _cachePolicyFilter = _policyFilter;
+      _cacheSortColumn = _sortColumn;
+      _cacheSortAsc = _sortAsc;
+      _cacheKeepClosed = _keepClosed;
+      _cachePaused = _paused;
+    }
+
+    final filtered = _cachedFiltered;
+    final visibleActive = _cachedActiveCount;
+    final visibleClosed = filtered.length - visibleActive;
+    final badgeText = visibleClosed > 0
+        ? '活动 $visibleActive · 已关闭 $visibleClosed'
+        : '活动 $visibleActive / 总计 $_cachedBaseLength';
+    final hasAnyConnection = _cachedBaseLength > 0;
+
+    final content = Padding(
+      padding: MeridianTheme.pagePadding(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MeridianPageHeader(
+            title: '实时连接',
+            badge: MeridianPill(text: badgeText),
+          ),
+          const SizedBox(height: 12),
+          _ConnectionsToolbar(
+            filter: _networkFilter,
+            onFilterChanged: (value) =>
+                setState(() => _networkFilter = value),
+            onQueryChanged: (value) => setState(() => _query = value),
+            policy: _policyFilter,
+            onPolicyChanged: (value) =>
+                setState(() => _policyFilter = value),
+            paused: _paused,
+            onTogglePaused: _togglePaused,
+            keepClosed: _keepClosed,
+            onToggleKeepClosed: _toggleKeepClosed,
+            onCloseAll: hasAnyConnection ? ctrl.closeAllConnections : null,
+            onQuickRule: _openQuickDynamicRule,
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: RepaintBoundary(
+              child: MeridianCard(
+                radius: 12,
+                padding: const EdgeInsets.all(16),
+                child: AnimatedSwitcher(
+                  duration: MeridianMotion.duration(
+                    context,
+                    MeridianMotion.medium1,
+                  ),
+                  transitionBuilder: MeridianFadeThrough.switcherTransition,
+                  child: !ctrl.isConnected
+                      ? const MeridianEmptyState(
+                          key: ValueKey<String>('conn-disconnected'),
+                          icon: Icons.swap_horiz_rounded,
+                          title: '隧道尚未启动',
+                          subtitle: '启动隧道后将通过 Clash API 实时展示活动连接与规则命中链路',
+                        )
+                      : filtered.isEmpty
+                      ? const MeridianEmptyState(
+                          key: ValueKey<String>('conn-empty'),
+                          icon: Icons.link_off_rounded,
+                          title: '当前暂无活动连接',
+                          subtitle: '网络请求发出后，实时会话将显示在此处',
+                        )
+                      : _ConnectionTable(
+                          key: const ValueKey<String>('conn-table'),
+                          items: filtered,
+                          ageFormatter: _formatAge,
+                          onClose: ctrl.closeConnection,
+                          onAddRule: _openDynamicRuleForConnection,
+                          onDetail: _openConnectionDetail,
+                          sortColumn: _sortColumn,
+                          sortAsc: _sortAsc,
+                          onSort: _toggleSort,
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
+    _lastBuiltContent = content;
+    return content;
   }
 
   /// 用页面级 context 打开详情，避免行被遥测刷新回收后 context 失效。
@@ -578,6 +688,7 @@ class _ConnectionsToolbar extends StatelessWidget {
 
 class _ConnectionTable extends StatefulWidget {
   const _ConnectionTable({
+    super.key,
     required this.items,
     required this.ageFormatter,
     required this.onClose,
@@ -631,10 +742,12 @@ class _ConnectionTableState extends State<_ConnectionTable> {
             separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final view = widget.items[index];
-              return _ConnectionCard(
-                view: view,
-                onClose: () => widget.onClose(view.item.id),
-                onTap: () => widget.onDetail(view.item),
+              return RepaintBoundary(
+                child: _ConnectionCard(
+                  view: view,
+                  onClose: () => widget.onClose(view.item.id),
+                  onTap: () => widget.onDetail(view.item),
+                ),
               );
             },
           );
@@ -657,13 +770,16 @@ class _ConnectionTableState extends State<_ConnectionTable> {
           itemBuilder: (context, index) {
             final view = widget.items[index];
             final item = view.item;
-            return _ConnectionRow(
-              item: item,
-              closed: view.closed,
-              ageText: widget.ageFormatter(item.startTime),
-              onClose: () => widget.onClose(item.id),
-              onAddRule: () => widget.onAddRule(item),
-              onTap: () => widget.onDetail(item),
+            return RepaintBoundary(
+              child: _ConnectionRow(
+                item: item,
+                closed: view.closed,
+                chainText: view.chainText,
+                ageText: widget.ageFormatter(item.startTime),
+                onClose: () => widget.onClose(item.id),
+                onAddRule: () => widget.onAddRule(item),
+                onTap: () => widget.onDetail(item),
+              ),
             );
           },
         );
@@ -881,10 +997,11 @@ class _SortLabel extends StatelessWidget {
   }
 }
 
-class _ConnectionRow extends StatefulWidget {
+class _ConnectionRow extends StatelessWidget {
   const _ConnectionRow({
     required this.item,
     required this.closed,
+    required this.chainText,
     required this.ageText,
     required this.onClose,
     required this.onAddRule,
@@ -893,48 +1010,33 @@ class _ConnectionRow extends StatefulWidget {
 
   final ActiveConnection item;
   final bool closed;
+  final String chainText;
   final String ageText;
   final VoidCallback onClose;
   final VoidCallback onAddRule;
   final VoidCallback onTap;
 
   @override
-  State<_ConnectionRow> createState() => _ConnectionRowState();
-}
-
-class _ConnectionRowState extends State<_ConnectionRow> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final item = widget.item;
     final isUdp = item.network == 'UDP';
     final badgeFg = isUdp ? mc.warning : mc.accent;
     final badgeBg = isUdp ? mc.warningSoft : mc.accentSoft;
     final processText = item.processName.trim();
     final ruleText = item.rule.trim();
-    final chainText = item.chains.reversed.join(' › ').trim();
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
+    return Material(
+      color: closed ? mc.surfaceRecessed : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: mc.surfaceHover,
+        onTap: onTap,
+        child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: _kRowInset,
             vertical: 7,
-          ),
-          decoration: BoxDecoration(
-            color: _hovered
-                ? mc.surfaceHover
-                : widget.closed
-                ? mc.surfaceRecessed
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
           ),
           child: _ConnectionColumnsRow(
             protocol: Align(
@@ -959,7 +1061,7 @@ class _ConnectionRowState extends State<_ConnectionRow> {
             ),
             destination: Row(
               children: [
-                if (widget.closed) ...[
+                if (closed) ...[
                   const _ClosedPill(),
                   const SizedBox(width: 5),
                 ],
@@ -971,7 +1073,7 @@ class _ConnectionRowState extends State<_ConnectionRow> {
                     style: MeridianTheme.mono(
                       size: 12.5,
                       weight: FontWeight.w600,
-                      color: widget.closed ? mc.inkMuted : mc.inkPrimary,
+                      color: closed ? mc.inkMuted : mc.inkPrimary,
                       height: 1.25,
                     ),
                   ),
@@ -1064,7 +1166,7 @@ class _ConnectionRowState extends State<_ConnectionRow> {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
               child: Text(
-                widget.ageText,
+                ageText,
                 maxLines: 1,
                 style: MeridianTheme.mono(
                   size: 11,
@@ -1082,7 +1184,7 @@ class _ConnectionRowState extends State<_ConnectionRow> {
                     icon: Icons.rule_folder_outlined,
                     tooltip: '快速添加分流规则',
                     tone: mc.accent,
-                    onTap: widget.onAddRule,
+                    onTap: onAddRule,
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -1091,7 +1193,7 @@ class _ConnectionRowState extends State<_ConnectionRow> {
                   child: _RowAction(
                     icon: Icons.close_rounded,
                     tooltip: '终止此连接',
-                    onTap: widget.onClose,
+                    onTap: onClose,
                   ),
                 ),
               ],
@@ -1124,7 +1226,9 @@ class _ConnectionCard extends StatelessWidget {
     final badgeBg = isUdp ? mc.warningSoft : mc.accentSoft;
     final process = item.processName.trim();
     final rule = item.rule.trim();
-    final chain = item.chains.reversed.join(' › ').trim();
+    final chain = view.chainText.isNotEmpty
+        ? view.chainText
+        : item.chains.reversed.join(' › ').trim();
     final detail = [
       rule.isEmpty ? '—' : rule,
       if (chain.isNotEmpty) chain,
@@ -1638,8 +1742,8 @@ void _showConnectionDetailDialog(
 // 局部交互控件
 // -----------------------------------------------------------------------------
 
-/// 行尾小图标按钮：悬停时染上危险色并浮出柔和底色。
-class _RowAction extends StatefulWidget {
+/// 行尾小图标按钮：轻量 M3 Material + InkWell 反馈，无每行动画器开销。
+class _RowAction extends StatelessWidget {
   const _RowAction({
     required this.icon,
     required this.tooltip,
@@ -1655,41 +1759,24 @@ class _RowAction extends StatefulWidget {
   final Color? tone;
 
   @override
-  State<_RowAction> createState() => _RowActionState();
-}
-
-class _RowActionState extends State<_RowAction> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final tone = widget.tone;
-    final hoverFg = tone ?? mc.danger;
     final hoverBg = tone == null
         ? mc.dangerSoft
-        : Color.alphaBlend(tone.withValues(alpha: 0.12), mc.surface);
+        : Color.alphaBlend(tone!.withValues(alpha: 0.12), mc.surface);
     return Tooltip(
-      message: widget.tooltip,
+      message: tooltip,
       waitDuration: const Duration(milliseconds: 400),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(7),
+          hoverColor: hoverBg,
+          onTap: onTap,
+          child: SizedBox(
             height: _kTrailingWidth,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: _hovered ? hoverBg : Colors.transparent,
-              borderRadius: BorderRadius.circular(7),
-            ),
-            child: Icon(
-              widget.icon,
-              size: 14,
-              color: _hovered ? hoverFg : mc.inkMuted,
+            child: Center(
+              child: Icon(icon, size: 14, color: mc.inkMuted),
             ),
           ),
         ),
@@ -1698,8 +1785,8 @@ class _RowActionState extends State<_RowAction> {
   }
 }
 
-/// 工具条按钮：紧凑高度、悬停高亮描边与底色。
-class _ToolbarAction extends StatefulWidget {
+/// 工具条按钮：紧凑高度、M3 Material + InkWell 悬停与涟漪反馈。
+class _ToolbarAction extends StatelessWidget {
   const _ToolbarAction({
     required this.icon,
     required this.label,
@@ -1717,56 +1804,44 @@ class _ToolbarAction extends StatefulWidget {
   final bool active;
 
   @override
-  State<_ToolbarAction> createState() => _ToolbarActionState();
-}
-
-class _ToolbarActionState extends State<_ToolbarAction> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final enabled = widget.onPressed != null;
-    final tone = widget.tone;
+    final enabled = onPressed != null;
     final fg = enabled
-        ? (tone ?? (widget.active ? mc.accent : mc.inkSecondary))
+        ? (tone ?? (active ? mc.accent : mc.inkSecondary))
         : mc.inkMuted;
     final bg = !enabled
         ? mc.surfaceRecessed
-        : widget.active
+        : active
         ? mc.accentSoft
-        : _hovered
-        ? (tone == null
-              ? mc.surfaceHover
-              : Color.alphaBlend(tone.withValues(alpha: 0.1), mc.surface))
         : mc.surface;
-    final borderColor = widget.active
+    final hoverBg = tone == null
+        ? mc.surfaceHover
+        : Color.alphaBlend(tone!.withValues(alpha: 0.1), mc.surface);
+    final borderColor = active
         ? mc.accent.withValues(alpha: 0.5)
-        : enabled && _hovered
-        ? mc.borderStrong
         : mc.border;
 
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
+    return Material(
+      color: bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: borderColor),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: enabled ? hoverBg : Colors.transparent,
+        onTap: onPressed,
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: borderColor),
-          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(widget.icon, size: 15, color: fg),
+              Icon(icon, size: 15, color: fg),
               const SizedBox(width: 6),
               Text(
-                widget.label,
+                label,
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: 11.5,
