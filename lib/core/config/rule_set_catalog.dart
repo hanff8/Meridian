@@ -3,6 +3,8 @@
 // 纯 Dart：不 import Flutter。UI 层只消费这里的常量与函数，避免预设 tag
 // 与下载地址在多个面板里各写一份。
 
+import 'dart:convert';
+
 import '../models/dns_route_options.dart';
 
 /// 官方 / 社区常用的 sing-box v1.14 `.srs` 规则集预设。
@@ -847,6 +849,15 @@ class RuleSetSearchIndex {
     }
 
     _entries = List<_IndexedRuleSet>.unmodifiable(byTag.values);
+    final uniqueCategories = <String>{};
+    for (final entry in _entries) {
+      final cat = entry.item.category.trim();
+      if (cat.isNotEmpty) {
+        uniqueCategories.add(cat);
+      }
+    }
+    _categories = List<String>.unmodifiable(uniqueCategories);
+
     final ordered = List<_IndexedRuleSet>.of(_entries)
       ..sort((a, b) {
         if (a.item.isCached != b.item.isCached) {
@@ -860,24 +871,45 @@ class RuleSetSearchIndex {
   }
 
   late final List<_IndexedRuleSet> _entries;
+  late final List<String> _categories;
   late final List<RuleSetCatalogItem> _emptyQueryItems;
 
-  /// 搜索规则集条目，默认最多返回 [limit] 条。
+  /// 索引内去重后的规则集总数。
+  int get totalCount => _entries.length;
+
+  /// 索引内按出现顺序排列的非空唯一分类列表。
+  List<String> get categories => _categories;
+
+  /// 搜索规则集条目；[limit] 为 null 时返回全部匹配项。
   ///
+  /// 传入非空 [category] 时仅在对应分类中检索。
   /// 排序优先级：完全匹配 tag (0) > tag 前缀匹配 (1) > tag 子串匹配 (2) >
   /// label / category / description 子串匹配 (3)；同级优先已缓存，其次短 tag，
   /// 最后按字典序排列。
-  List<RuleSetCatalogItem> search(String query, {int limit = 24}) {
-    if (limit <= 0) return const <RuleSetCatalogItem>[];
+  List<RuleSetCatalogItem> search(
+    String query, {
+    int? limit,
+    String? category,
+  }) {
+    if (limit != null && limit <= 0) return const <RuleSetCatalogItem>[];
+    final filterCat =
+        (category != null && category.isNotEmpty) ? category : null;
     final q = query.trim().toLowerCase();
     if (q.isEmpty) {
-      return _emptyQueryItems.length <= limit
+      final base = filterCat == null
           ? _emptyQueryItems
-          : _emptyQueryItems.sublist(0, limit);
+          : _emptyQueryItems
+              .where((item) => item.category == filterCat)
+              .toList(growable: false);
+      if (limit == null || base.length <= limit) return base;
+      return base.sublist(0, limit);
     }
 
     final ranked = <_RankedRuleSet>[];
     for (final entry in _entries) {
+      if (filterCat != null && entry.item.category != filterCat) {
+        continue;
+      }
       final int rank;
       if (entry.tagLower == q) {
         rank = 0;
@@ -906,7 +938,9 @@ class RuleSetSearchIndex {
       return a.entry.tagLower.compareTo(b.entry.tagLower);
     });
 
-    final count = ranked.length < limit ? ranked.length : limit;
+    final count = (limit != null && ranked.length > limit)
+        ? limit
+        : ranked.length;
     return List<RuleSetCatalogItem>.generate(
       count,
       (i) => ranked[i].entry.item,
@@ -922,14 +956,118 @@ List<RuleSetCatalogItem> searchRuleSetCatalog(
   Iterable<RuleSetCatalogItem> extraItems = const <RuleSetCatalogItem>[],
   Set<String> cachedTags = const <String>{},
   Set<String> addedTags = const <String>{},
-  int limit = 24,
+  int? limit,
+  String? category,
 }) {
   return RuleSetSearchIndex(
     catalog: catalog,
     extraItems: extraItems,
     cachedTags: cachedTags,
     addedTags: addedTags,
-  ).search(query, limit: limit);
+  ).search(query, limit: limit, category: category);
+}
+
+/// 由远程目录的 `tag` 与 `kind`（`geosite` / `geoip`）构造统一的目录条目。
+RuleSetCatalogItem buildRemoteRuleSetCatalogItem({
+  required String tag,
+  required String kind,
+}) {
+  final normalizedKind =
+      kind.trim().toLowerCase() == 'geoip' ? 'geoip' : 'geosite';
+  final normalizedTag = tag.trim();
+  final baseUrl = normalizedKind == 'geoip' ? _geoipBase : _geositeBase;
+  return RuleSetCatalogItem(
+    tag: normalizedTag,
+    label: normalizedTag,
+    category: normalizedKind == 'geoip'
+        ? '官方扩展 (geoip)'
+        : '官方扩展 (geosite)',
+    description: normalizedKind == 'geoip'
+        ? 'SagerNet 官方 sing-geoip 规则集'
+        : 'SagerNet 官方 sing-geosite 规则集',
+    url: '$baseUrl$normalizedTag.srs',
+  );
+}
+
+String? _extractSrsTag(String rawPath) {
+  final trimmed = rawPath.trim();
+  if (trimmed.isEmpty) return null;
+  final base = trimmed.split('/').last.trim();
+  if (!base.toLowerCase().endsWith('.srs')) return null;
+  final tag = base.substring(0, base.length - 4).trim();
+  return tag.isEmpty ? null : tag;
+}
+
+/// 解析 jsDelivr Data API (`?structure=flat`) 返回的规则集列表 JSON。
+///
+/// 示例结构：`{"files":[{"name":"/geosite-openai.srs"},...]}`。
+/// JSON 非法或结构不匹配时返回空列表，便于上层回退到其他数据源。
+List<RuleSetCatalogItem> parseJsDelivrRuleSetCatalog(
+  String jsonBody, {
+  required String kind,
+}) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(jsonBody);
+  } catch (_) {
+    return const <RuleSetCatalogItem>[];
+  }
+  if (decoded is! Map) return const <RuleSetCatalogItem>[];
+  final files = decoded['files'];
+  if (files is! List) return const <RuleSetCatalogItem>[];
+
+  final byTag = <String, RuleSetCatalogItem>{};
+  for (final entry in files) {
+    if (entry is! Map) continue;
+    final name = entry['name'];
+    if (name is! String) continue;
+    final tag = _extractSrsTag(name);
+    if (tag == null) continue;
+    byTag.putIfAbsent(
+      tag,
+      () => buildRemoteRuleSetCatalogItem(tag: tag, kind: kind),
+    );
+  }
+  final items = byTag.values.toList()
+    ..sort((a, b) => a.tag.compareTo(b.tag));
+  return List<RuleSetCatalogItem>.unmodifiable(items);
+}
+
+/// 解析 GitHub Git Trees API 返回的规则集列表 JSON。
+///
+/// 示例结构：`{"tree":[{"path":"geosite-openai.srs","type":"blob"},...]}`。
+/// JSON 非法或结构不匹配时返回空列表。
+List<RuleSetCatalogItem> parseGithubTreeRuleSetCatalog(
+  String jsonBody, {
+  required String kind,
+}) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(jsonBody);
+  } catch (_) {
+    return const <RuleSetCatalogItem>[];
+  }
+  if (decoded is! Map) return const <RuleSetCatalogItem>[];
+  final tree = decoded['tree'];
+  if (tree is! List) return const <RuleSetCatalogItem>[];
+
+  final byTag = <String, RuleSetCatalogItem>{};
+  for (final entry in tree) {
+    if (entry is! Map) continue;
+    final type = entry['type'];
+    if (type != null && type != 'blob') continue;
+    final path = entry['path'];
+    if (path is! String) continue;
+    final tag = _extractSrsTag(path);
+    if (tag == null) continue;
+    byTag.putIfAbsent(
+      tag,
+      () => buildRemoteRuleSetCatalogItem(tag: tag, kind: kind),
+    );
+  }
+  final items = byTag.values.toList()
+    ..sort((a, b) => a.tag.compareTo(b.tag));
+  return List<RuleSetCatalogItem>.unmodifiable(items);
 }
 
 /// 规则集中心模板预设：一键填入 `AppSettings.ruleSetHubTemplate`。
