@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -1290,6 +1291,117 @@ void main() {
           );
           expect(tester.takeException(), isNull);
         }
+      },
+    );
+
+    testWidgets(
+      'MeridianGlassLightHost 与 MeridianSpecularRim 响应悬停、按压与远距离指针且零重建',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        MeridianGlassLightController? lightCtrl;
+        var cardBuildCount = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MeridianTheme.build(dark: true, liquidGlass: true),
+            home: Scaffold(
+              body: MeridianGlassLightHost(
+                child: Stack(
+                  children: [
+                    Positioned(
+                      left: 100,
+                      top: 100,
+                      width: 240,
+                      height: 120,
+                      child: Builder(
+                        builder: (context) {
+                          lightCtrl = MeridianGlassLightScope.maybeOf(context);
+                          cardBuildCount++;
+                          return const MeridianSpecularRim(
+                            key: ValueKey('rim-card-near'),
+                            dark: true,
+                            child: SizedBox.expand(child: Text('动态追光卡片')),
+                          );
+                        },
+                      ),
+                    ),
+                    const Positioned(
+                      left: 800,
+                      top: 600,
+                      width: 200,
+                      height: 100,
+                      child: MeridianSpecularRim(
+                        key: ValueKey('rim-card-far'),
+                        dark: true,
+                        child: SizedBox.expand(child: Text('远端静态卡片')),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(lightCtrl, isNotNull);
+        expect(cardBuildCount, 1);
+        expect(lightCtrl!.pointerPosition, isNull);
+        expect(lightCtrl!.strength, 0.0);
+        expect(lightCtrl!.isPressed, isFalse);
+
+        final nearCenter = tester.getCenter(
+          find.byKey(const ValueKey('rim-card-near')),
+        );
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: nearCenter);
+        await gesture.moveTo(nearCenter);
+        await tester.pumpAndSettle();
+
+        expect(lightCtrl!.pointerPosition, nearCenter);
+        expect(lightCtrl!.strength, closeTo(1.0, 0.001));
+        expect(lightCtrl!.isPressed, isFalse);
+        expect(cardBuildCount, 1);
+        expect(tester.takeException(), isNull);
+
+        // 移动到远端（超出近场卡片 260px 门控范围）同样零异常、零重建。
+        final farPoint = const Offset(1050, 750);
+        await gesture.moveTo(farPoint);
+        await tester.pumpAndSettle();
+        expect(lightCtrl!.pointerPosition, farPoint);
+        expect(lightCtrl!.strength, closeTo(1.0, 0.001));
+        expect(cardBuildCount, 1);
+        expect(tester.takeException(), isNull);
+
+        // 回到近场卡片验证按下/抬起光泽增益与归位。
+        await gesture.moveTo(nearCenter);
+        await gesture.down(nearCenter);
+        await tester.pumpAndSettle();
+        expect(lightCtrl!.isPressed, isTrue);
+        expect(lightCtrl!.strength, closeTo(1.0, 0.001));
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(lightCtrl!.isPressed, isFalse);
+        expect(lightCtrl!.strength, closeTo(1.0, 0.001));
+        expect(cardBuildCount, 1);
+
+        // 鼠标退出后平滑衰减并清空指针，且无无限 Ticker。
+        await gesture.removePointer();
+        await tester.pumpAndSettle();
+        expect(lightCtrl!.pointerPosition, isNull);
+        expect(lightCtrl!.isPressed, isFalse);
+        expect(lightCtrl!.strength, 0.0);
+        expect(cardBuildCount, 1);
+        expect(tester.takeException(), isNull);
       },
     );
   });

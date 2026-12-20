@@ -133,9 +133,11 @@ class _MeridianAppState extends State<MeridianApp> {
               themeMode: dark ? ThemeMode.dark : ThemeMode.light,
               themeAnimationDuration: const Duration(milliseconds: 220),
               themeAnimationCurve: Curves.easeOutCubic,
-              home: _StartupNoticeGate(
-                controller: ctrl,
-                child: MeridianShell(controller: ctrl),
+              home: MeridianGlassLightHost(
+                child: _StartupNoticeGate(
+                  controller: ctrl,
+                  child: MeridianShell(controller: ctrl),
+                ),
               ),
             ),
           ),

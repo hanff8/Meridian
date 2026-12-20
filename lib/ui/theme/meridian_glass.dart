@@ -2,7 +2,9 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/models/app_settings.dart';
@@ -392,11 +394,277 @@ class _MeridianBackdropPainter extends CustomPainter {
       palette != oldDelegate.palette || dark != oldDelegate.dark;
 }
 
-/// 玻璃边缘的多层斜切镜面高光。
+/// 追踪全局指针/触控光学位置与强度的零重建控制器。
 ///
-/// 通过 `CustomPaint.foregroundPainter` 零额外布局开销绘制 4 层轻量矢量光学边缘
-/// （外框分离细线、双瓣主高光描边、内缘折射斜切光带、顶部焦散高光），
-/// 增强折射玻璃与实色磨砂卡片的厚度与立体边界感。
+/// 由 [MeridianGlassLightHost] 持有并经 [MeridianGlassLightScope] 下发；
+/// [MeridianSpecularRim] 的渲染对象直接订阅该控制器，在邻近范围内按需触发 `markNeedsPaint`，
+/// 指针移动不会引发任何 Widget 重建。
+class MeridianGlassLightController extends ChangeNotifier {
+  Offset? _pointerPosition;
+  bool _isPressed = false;
+  double _strength = 0.0;
+
+  /// 当前指针的全局逻辑坐标；离开或淡出完成后为 `null`。
+  Offset? get pointerPosition => _pointerPosition;
+
+  /// 当前是否有指针处于按下状态。
+  bool get isPressed => _isPressed;
+
+  /// 光照衰减强度，范围 `0.0..1.0`。
+  double get strength => _strength;
+
+  /// 更新全局指针位置、按压态与光照强度；无实质变化时跳过通知。
+  void updatePointer(
+    Offset globalPosition, {
+    required bool pressed,
+    required double strength,
+  }) {
+    final nextStrength = strength.clamp(0.0, 1.0);
+    final prevPos = _pointerPosition;
+    final posChanged =
+        prevPos == null || (globalPosition - prevPos).distanceSquared >= 0.25;
+    final pressedChanged = _isPressed != pressed;
+    final strengthChanged = (_strength - nextStrength).abs() >= 0.002;
+    if (!posChanged && !pressedChanged && !strengthChanged) {
+      return;
+    }
+    _pointerPosition = globalPosition;
+    _isPressed = pressed;
+    _strength = nextStrength;
+    notifyListeners();
+  }
+
+  /// 仅更新光照强度（用于淡入/淡出动画帧），端点 `0.0`/`1.0` 始终精准送达。
+  void updateStrength(double strength) {
+    final next = strength.clamp(0.0, 1.0);
+    if (next == _strength) return;
+    if ((_strength - next).abs() < 0.002 && next != 0.0 && next != 1.0) {
+      return;
+    }
+    _strength = next;
+    notifyListeners();
+  }
+
+  /// 清空指针坐标与按压态并归零强度。
+  void clear() {
+    if (_pointerPosition == null && !_isPressed && _strength == 0.0) {
+      return;
+    }
+    _pointerPosition = null;
+    _isPressed = false;
+    _strength = 0.0;
+    notifyListeners();
+  }
+}
+
+/// 将 [MeridianGlassLightController] 向下传递的静态作用域。
+///
+/// [updateShouldNotify] 固定返回 `false`，确保指针移动永远不会触发子 Widget 重建。
+class MeridianGlassLightScope extends InheritedWidget {
+  const MeridianGlassLightScope({
+    super.key,
+    required this.controller,
+    required super.child,
+  });
+
+  final MeridianGlassLightController controller;
+
+  /// 非订阅式读取最近的光照控制器。
+  static MeridianGlassLightController? maybeOf(BuildContext context) {
+    return context
+        .getInheritedWidgetOfExactType<MeridianGlassLightScope>()
+        ?.controller;
+  }
+
+  @override
+  bool updateShouldNotify(MeridianGlassLightScope oldWidget) => false;
+}
+
+/// 监听全局指针悬停/按压/移动并驱动有限时长光学衰减动画的宿主组件。
+///
+/// 使用单个有限时长的 [AnimationController]（无 `repeat()`），确保 `pumpAndSettle()` 正常结束，
+/// 并遵守 [MeridianMotion.duration] 的「减少动态效果」设置。
+class MeridianGlassLightHost extends StatefulWidget {
+  const MeridianGlassLightHost({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<MeridianGlassLightHost> createState() => _MeridianGlassLightHostState();
+}
+
+class _MeridianGlassLightHostState extends State<MeridianGlassLightHost>
+    with SingleTickerProviderStateMixin {
+  late final MeridianGlassLightController _controller;
+  late final AnimationController _strengthAnim;
+  final Set<int> _pressedPointers = <int>{};
+  bool _mouseInside = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = MeridianGlassLightController();
+    _strengthAnim =
+        AnimationController(
+            vsync: this,
+            duration: MeridianMotion.medium1,
+            reverseDuration: MeridianMotion.medium2,
+          )
+          ..addListener(_syncStrength)
+          ..addStatusListener(_handleStatus);
+  }
+
+  @override
+  void dispose() {
+    _strengthAnim
+      ..removeListener(_syncStrength)
+      ..removeStatusListener(_handleStatus)
+      ..dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _syncStrength() {
+    _controller.updateStrength(_strengthAnim.value);
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed &&
+        !_mouseInside &&
+        _pressedPointers.isEmpty) {
+      _controller.clear();
+    }
+  }
+
+  Duration _effectiveDuration(Duration base) =>
+      MeridianMotion.duration(context, base);
+
+  void _activate(Offset globalPosition, {required bool pressed}) {
+    final forwardDur = _effectiveDuration(MeridianMotion.medium1);
+    final reverseDur = _effectiveDuration(MeridianMotion.medium2);
+    _strengthAnim.duration = forwardDur;
+    _strengthAnim.reverseDuration = reverseDur;
+
+    if (forwardDur == Duration.zero) {
+      _strengthAnim.stop();
+      _strengthAnim.value = 1.0;
+      _controller.updatePointer(globalPosition, pressed: pressed, strength: 1.0);
+      return;
+    }
+
+    _controller.updatePointer(
+      globalPosition,
+      pressed: pressed,
+      strength: _strengthAnim.value,
+    );
+    if (_strengthAnim.status != AnimationStatus.completed &&
+        _strengthAnim.status != AnimationStatus.forward) {
+      _strengthAnim.forward();
+    }
+  }
+
+  void _fadeOut() {
+    final reverseDur = _effectiveDuration(MeridianMotion.medium2);
+    _strengthAnim.reverseDuration = reverseDur;
+
+    if (reverseDur == Duration.zero) {
+      _strengthAnim.stop();
+      _strengthAnim.value = 0.0;
+      _controller.clear();
+      return;
+    }
+
+    if (_strengthAnim.value > 0.0) {
+      if (_strengthAnim.status != AnimationStatus.reverse) {
+        _strengthAnim.reverse();
+      }
+    } else {
+      _controller.clear();
+    }
+  }
+
+  void _handlePointerHover(PointerHoverEvent event) {
+    _mouseInside = true;
+    _activate(event.position, pressed: _pressedPointers.isNotEmpty);
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _pressedPointers.add(event.pointer);
+    if (event.kind == PointerDeviceKind.mouse) {
+      _mouseInside = true;
+    }
+    _activate(event.position, pressed: true);
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    _activate(event.position, pressed: _pressedPointers.isNotEmpty);
+  }
+
+  void _handlePointerRelease(PointerEvent event) {
+    _pressedPointers.remove(event.pointer);
+    final isPressed = _pressedPointers.isNotEmpty;
+    if (event.kind == PointerDeviceKind.mouse) {
+      _controller.updatePointer(
+        event.position,
+        pressed: isPressed,
+        strength: _strengthAnim.value,
+      );
+      if (!_mouseInside && !isPressed) {
+        _fadeOut();
+      }
+      return;
+    }
+
+    if (!isPressed) {
+      _controller.updatePointer(
+        event.position,
+        pressed: false,
+        strength: _strengthAnim.value,
+      );
+      _fadeOut();
+    } else {
+      _controller.updatePointer(
+        event.position,
+        pressed: true,
+        strength: _strengthAnim.value,
+      );
+    }
+  }
+
+  void _handleMouseExit(PointerExitEvent event) {
+    _mouseInside = false;
+    if (_pressedPointers.isEmpty) {
+      _fadeOut();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MeridianGlassLightScope(
+      controller: _controller,
+      child: MouseRegion(
+        opaque: false,
+        onEnter: (_) => _mouseInside = true,
+        onExit: _handleMouseExit,
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerHover: _handlePointerHover,
+          onPointerDown: _handlePointerDown,
+          onPointerMove: _handlePointerMove,
+          onPointerUp: _handlePointerRelease,
+          onPointerCancel: _handlePointerRelease,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+/// 玻璃边缘的多层动态斜切镜面高光。
+///
+/// 通过零重建 [RenderProxyBox] 直接订阅 [MeridianGlassLightScope]，以邻近门控方式
+/// 绘制 4 层纯矢量光学边缘（外框分离细线、追光周界镜面高光、磁吸高光热斑与色散肩部、
+/// 内缘唇厚高光与局域焦散微光），无自定义 GLSL 着色器且无常驻动画。
 class MeridianSpecularRim extends StatelessWidget {
   const MeridianSpecularRim({
     super.key,
@@ -459,24 +727,24 @@ class MeridianSpecularRim extends StatelessWidget {
           : Colors.white.withValues(alpha: 0.72);
     }
 
-    return CustomPaint(
-      foregroundPainter: _MeridianSpecularRimPainter(
-        radius: radius,
-        strokeWidth: effectiveStroke,
-        topLeftColor: topLeftColor,
-        midColor: midColor,
-        secondaryColor: secondaryColor,
-        sheenColor: sheenColor,
-        outerHairlineColor: outerHairlineColor,
-        intensity: intensity,
-      ),
+    return _MeridianSpecularRimRenderWidget(
+      radius: radius,
+      strokeWidth: effectiveStroke,
+      topLeftColor: topLeftColor,
+      midColor: midColor,
+      secondaryColor: secondaryColor,
+      sheenColor: sheenColor,
+      outerHairlineColor: outerHairlineColor,
+      intensity: intensity,
+      dark: dark,
+      light: MeridianGlassLightScope.maybeOf(context),
       child: child,
     );
   }
 }
 
-class _MeridianSpecularRimPainter extends CustomPainter {
-  const _MeridianSpecularRimPainter({
+class _MeridianSpecularRimRenderWidget extends SingleChildRenderObjectWidget {
+  const _MeridianSpecularRimRenderWidget({
     required this.radius,
     required this.strokeWidth,
     required this.topLeftColor,
@@ -485,6 +753,9 @@ class _MeridianSpecularRimPainter extends CustomPainter {
     required this.sheenColor,
     required this.outerHairlineColor,
     required this.intensity,
+    required this.dark,
+    required this.light,
+    required super.child,
   });
 
   final double radius;
@@ -495,14 +766,228 @@ class _MeridianSpecularRimPainter extends CustomPainter {
   final Color sheenColor;
   final Color outerHairlineColor;
   final double intensity;
+  final bool dark;
+  final MeridianGlassLightController? light;
+
+  @override
+  _RenderMeridianSpecularRim createRenderObject(BuildContext context) {
+    return _RenderMeridianSpecularRim(
+      radius: radius,
+      strokeWidth: strokeWidth,
+      topLeftColor: topLeftColor,
+      midColor: midColor,
+      secondaryColor: secondaryColor,
+      sheenColor: sheenColor,
+      outerHairlineColor: outerHairlineColor,
+      intensity: intensity,
+      dark: dark,
+      light: light,
+    );
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMeridianSpecularRim renderObject,
+  ) {
+    renderObject
+      ..radius = radius
+      ..strokeWidth = strokeWidth
+      ..topLeftColor = topLeftColor
+      ..midColor = midColor
+      ..secondaryColor = secondaryColor
+      ..sheenColor = sheenColor
+      ..outerHairlineColor = outerHairlineColor
+      ..intensity = intensity
+      ..dark = dark
+      ..light = light;
+  }
+}
+
+class _RenderMeridianSpecularRim extends RenderProxyBox {
+  _RenderMeridianSpecularRim({
+    required double radius,
+    required double strokeWidth,
+    required Color topLeftColor,
+    required Color midColor,
+    required Color secondaryColor,
+    required Color sheenColor,
+    required Color outerHairlineColor,
+    required double intensity,
+    required bool dark,
+    required MeridianGlassLightController? light,
+  }) : _radius = radius,
+       _strokeWidth = strokeWidth,
+       _topLeftColor = topLeftColor,
+       _midColor = midColor,
+       _secondaryColor = secondaryColor,
+       _sheenColor = sheenColor,
+       _outerHairlineColor = outerHairlineColor,
+       _intensity = intensity,
+       _dark = dark,
+       _light = light;
+
+  static const double _proximityRadius = 260.0;
+  static const double _falloffDistance = 240.0;
+  static const double _restAngle = -math.pi * 0.75;
+  static const double _pressedBoost = 1.35;
+  static const double _activeThreshold = 0.004;
+  static const Color _prismaticCyan = Color(0xFF9BE7FF);
+  static const Color _prismaticViolet = Color(0xFFD6B4FF);
+
+  double _radius;
+  double _strokeWidth;
+  Color _topLeftColor;
+  Color _midColor;
+  Color _secondaryColor;
+  Color _sheenColor;
+  Color _outerHairlineColor;
+  double _intensity;
+  bool _dark;
+  MeridianGlassLightController? _light;
+
+  Rect? _lastGlobalRect;
+  bool _wasIlluminated = false;
+
+  set radius(double value) {
+    if (_radius == value) return;
+    _radius = value;
+    markNeedsPaint();
+  }
+
+  set strokeWidth(double value) {
+    if (_strokeWidth == value) return;
+    _strokeWidth = value;
+    markNeedsPaint();
+  }
+
+  set topLeftColor(Color value) {
+    if (_topLeftColor == value) return;
+    _topLeftColor = value;
+    markNeedsPaint();
+  }
+
+  set midColor(Color value) {
+    if (_midColor == value) return;
+    _midColor = value;
+    markNeedsPaint();
+  }
+
+  set secondaryColor(Color value) {
+    if (_secondaryColor == value) return;
+    _secondaryColor = value;
+    markNeedsPaint();
+  }
+
+  set sheenColor(Color value) {
+    if (_sheenColor == value) return;
+    _sheenColor = value;
+    markNeedsPaint();
+  }
+
+  set outerHairlineColor(Color value) {
+    if (_outerHairlineColor == value) return;
+    _outerHairlineColor = value;
+    markNeedsPaint();
+  }
+
+  set intensity(double value) {
+    if (_intensity == value) return;
+    _intensity = value;
+    markNeedsPaint();
+  }
+
+  set dark(bool value) {
+    if (_dark == value) return;
+    _dark = value;
+    markNeedsPaint();
+  }
+
+  set light(MeridianGlassLightController? value) {
+    if (identical(_light, value)) return;
+    if (attached) _light?.removeListener(_handleLightChanged);
+    _light = value;
+    if (attached) _light?.addListener(_handleLightChanged);
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _light?.addListener(_handleLightChanged);
+  }
+
+  @override
+  void detach() {
+    _light?.removeListener(_handleLightChanged);
+    super.detach();
+  }
+
+  void _handleLightChanged() {
+    final pointerGlobal = _light?.pointerPosition;
+    final globalRect = _lastGlobalRect;
+    final inRange =
+        pointerGlobal != null &&
+        globalRect != null &&
+        globalRect.inflate(_proximityRadius).contains(pointerGlobal);
+    if (inRange || _wasIlluminated) {
+      markNeedsPaint();
+    }
+  }
 
   static Color _scaleAlpha(Color color, double factor) =>
       color.withValues(alpha: (color.a * factor).clamp(0.0, 1.0));
 
   @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final k = intensity.clamp(0.0, 1.5);
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    if (size.isEmpty) {
+      _wasIlluminated = false;
+      return;
+    }
+
+    final globalRect = (attached && hasSize && !size.isEmpty)
+        ? (localToGlobal(Offset.zero) & size)
+        : null;
+    _lastGlobalRect = globalRect;
+
+    final light = _light;
+    final pointerGlobal = light?.pointerPosition;
+    final strength = light?.strength ?? 0.0;
+    final isPressed = light?.isPressed ?? false;
+
+    Offset? localPointer;
+    double effectiveLight = 0.0;
+    if (pointerGlobal != null &&
+        attached &&
+        hasSize &&
+        !size.isEmpty &&
+        strength > 0.001) {
+      localPointer = globalToLocal(pointerGlobal);
+      final nearestX = localPointer.dx.clamp(0.0, size.width);
+      final nearestY = localPointer.dy.clamp(0.0, size.height);
+      final distance = (localPointer - Offset(nearestX, nearestY)).distance;
+      if (distance < _falloffDistance) {
+        final t = 1.0 - (distance / _falloffDistance);
+        final smoothFalloff = t * t * (3.0 - 2.0 * t);
+        effectiveLight =
+            smoothFalloff * strength * (isPressed ? _pressedBoost : 1.0);
+      }
+    }
+
+    final activePointer = (localPointer != null && effectiveLight > _activeThreshold)
+        ? localPointer
+        : null;
+    final isIlluminated = activePointer != null;
+    _wasIlluminated = isIlluminated;
+    final clampedLight = effectiveLight.clamp(0.0, 1.0);
+    final k = _intensity.clamp(0.0, 1.5);
+
+    final canvas = context.canvas;
+    canvas.save();
+    if (offset != Offset.zero) {
+      canvas.translate(offset.dx, offset.dy);
+    }
 
     // 1. 外框锐利分离细线（0.75px），避免玻璃边缘融入同色背景。
     const outerHairlineWidth = 0.75;
@@ -516,45 +1001,62 @@ class _MeridianSpecularRimPainter extends CustomPainter {
     final outerMaxRadius = math.min(outerRect.width, outerRect.height) / 2;
     final outerRRect = RRect.fromRectAndRadius(
       outerRect,
-      Radius.circular(math.min(math.max(0.0, radius - outerHalf), outerMaxRadius)),
+      Radius.circular(math.min(math.max(0.0, _radius - outerHalf), outerMaxRadius)),
     );
     canvas.drawRRect(
       outerRRect,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = outerHairlineWidth
-        ..color = _scaleAlpha(outerHairlineColor, math.min(1.0, k + 0.1)),
+        ..color = _scaleAlpha(_outerHairlineColor, math.min(1.0, k + 0.1)),
     );
 
-    // 2. 非均匀方向性周界镜面高光（SweepGradient 锚定左上角）。
-    //    左上角锐利受光 → 上/左沿平滑延续 → 右上/左下低谷收敛 → 右下轻盈冷色反光。
-    final half = strokeWidth / 2;
+    // 2. 动态环境 + 追光角度偏转的周界镜面高光（SweepGradient）。
+    //    静止时锚定左上角 -135°；指针接近时沿最短角差平滑偏转至指针方向。
+    final half = _strokeWidth / 2;
     final rect = Rect.fromLTWH(
       half,
       half,
-      math.max(0.0, size.width - strokeWidth),
-      math.max(0.0, size.height - strokeWidth),
+      math.max(0.0, size.width - _strokeWidth),
+      math.max(0.0, size.height - _strokeWidth),
     );
     final maxRadius = math.min(rect.width, rect.height) / 2;
-    final effectiveRadius = math.min(math.max(0.0, radius - half), maxRadius);
+    final effectiveRadius = math.min(math.max(0.0, _radius - half), maxRadius);
     final rrect = RRect.fromRectAndRadius(
       rect,
       Radius.circular(effectiveRadius),
     );
-    final peak = _scaleAlpha(topLeftColor, k);
-    final shoulder = _scaleAlpha(Color.lerp(topLeftColor, midColor, 0.30)!, k);
-    final trough = _scaleAlpha(midColor, k * 0.42);
-    final deepTrough = _scaleAlpha(midColor, k * 0.22);
-    final counter = _scaleAlpha(secondaryColor, k);
+
+    var sweepAngle = _restAngle;
+    if (activePointer != null) {
+      final center = rect.center;
+      final pointerAngle = math.atan2(
+        activePointer.dy - center.dy,
+        activePointer.dx - center.dx,
+      );
+      final delta = math.atan2(
+        math.sin(pointerAngle - _restAngle),
+        math.cos(pointerAngle - _restAngle),
+      );
+      sweepAngle = _restAngle + delta * clampedLight;
+    }
+
+    final peak = _scaleAlpha(_topLeftColor, k * (1.0 + 0.15 * clampedLight));
+    final shoulder = _scaleAlpha(
+      Color.lerp(_topLeftColor, _midColor, 0.30)!,
+      k,
+    );
+    final trough = _scaleAlpha(_midColor, k * 0.42);
+    final deepTrough = _scaleAlpha(_midColor, k * 0.22);
+    final counter = _scaleAlpha(_secondaryColor, k);
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
+      ..strokeWidth = _strokeWidth
       ..shader = SweepGradient(
         center: Alignment.center,
         startAngle: 0.0,
         endAngle: math.pi * 2,
-        // 旋转 225°（-135°），使 stop 0.0 正对左上角。
-        transform: const GradientRotation(-math.pi * 0.75),
+        transform: GradientRotation(sweepAngle),
         stops: const [
           0.0,
           0.11,
@@ -580,8 +1082,65 @@ class _MeridianSpecularRimPainter extends CustomPainter {
       ).createShader(rect);
     canvas.drawRRect(rrect, paint);
 
-    // 3. 1px 内缘斜切反光细线（内缩 strokeWidth），左上亮、右下淡出，营造玻璃唇厚。
-    final innerLipRRect = rrect.deflate(strokeWidth);
+    // 3. 磁吸追光热斑与冰青/淡紫色散肩部（仅指针在作用半径内绘制）。
+    if (activePointer != null) {
+      final hotspotRadius = math.min(
+        math.max(size.longestSide * 0.55, 130.0),
+        220.0,
+      );
+      final hotspotRect = Rect.fromCircle(
+        center: activePointer,
+        radius: hotspotRadius,
+      );
+      final coreAlpha =
+          ((_dark ? 0.88 : 0.96) * k * effectiveLight).clamp(0.0, 1.0);
+      final cyanAlpha =
+          ((_dark ? 0.48 : 0.54) * k * effectiveLight).clamp(0.0, 1.0);
+      final violetAlpha =
+          ((_dark ? 0.34 : 0.36) * k * effectiveLight).clamp(0.0, 1.0);
+
+      final hotspotPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _strokeWidth * 1.45
+        ..shader = RadialGradient(
+          stops: const [0.0, 0.24, 0.52, 0.78, 1.0],
+          colors: [
+            Colors.white.withValues(alpha: coreAlpha),
+            Color.lerp(Colors.white, _prismaticCyan, 0.45)!
+                .withValues(alpha: coreAlpha * 0.72),
+            _prismaticCyan.withValues(alpha: cyanAlpha),
+            _prismaticViolet.withValues(alpha: violetAlpha),
+            _prismaticViolet.withValues(alpha: 0.0),
+          ],
+        ).createShader(hotspotRect);
+      canvas.drawRRect(rrect, hotspotPaint);
+
+      final innerBevelRRect = rrect.deflate(1.6);
+      if (innerBevelRRect.width > 0 && innerBevelRRect.height > 0) {
+        final innerBevelPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..shader = RadialGradient(
+            stops: const [0.0, 0.38, 0.75, 1.0],
+            colors: [
+              Colors.white.withValues(
+                alpha: (coreAlpha * (_dark ? 0.42 : 0.58)).clamp(0.0, 1.0),
+              ),
+              _prismaticCyan.withValues(
+                alpha: (cyanAlpha * 0.40).clamp(0.0, 1.0),
+              ),
+              _prismaticViolet.withValues(
+                alpha: (violetAlpha * 0.25).clamp(0.0, 1.0),
+              ),
+              Colors.transparent,
+            ],
+          ).createShader(hotspotRect);
+        canvas.drawRRect(innerBevelRRect, innerBevelPaint);
+      }
+    }
+
+    // 4. 1px 内缘斜切反光细线 + 顶部倒角柔光带 + 局域焦散微光。
+    final innerLipRRect = rrect.deflate(_strokeWidth);
     if (innerLipRRect.width > 0 && innerLipRRect.height > 0) {
       paint
         ..strokeWidth = 1.0
@@ -590,48 +1149,66 @@ class _MeridianSpecularRimPainter extends CustomPainter {
           end: Alignment.bottomRight,
           stops: const [0.0, 0.32, 0.68, 1.0],
           colors: [
-            _scaleAlpha(topLeftColor, 0.42 * k),
-            _scaleAlpha(topLeftColor, 0.12 * k),
-            topLeftColor.withValues(alpha: 0.0),
-            topLeftColor.withValues(alpha: 0.0),
+            _scaleAlpha(_topLeftColor, 0.42 * k),
+            _scaleAlpha(_topLeftColor, 0.12 * k),
+            _topLeftColor.withValues(alpha: 0.0),
+            _topLeftColor.withValues(alpha: 0.0),
           ],
         ).createShader(rect);
       canvas.drawRRect(innerLipRRect, paint);
     }
 
-    // 4. 顶部倒角柔光带，按强度缩放并裁切于内缘圆角之内。
-    final sheenHeight = math.min(size.height * 0.24, 16.0);
-    final scaledSheen = _scaleAlpha(sheenColor, k);
-    if (sheenHeight > 0 && scaledSheen.a > 0) {
-      final innerClip = rrect.deflate(strokeWidth * 0.5);
-      if (innerClip.width > 0 && innerClip.height > 0) {
-        final sheenRect = Rect.fromLTWH(0, 0, size.width, sheenHeight);
+    final innerClip = rrect.deflate(_strokeWidth * 0.5);
+    if (innerClip.width > 0 && innerClip.height > 0) {
+      final sheenHeight = math.min(size.height * 0.24, 16.0);
+      final scaledSheen = _scaleAlpha(_sheenColor, k);
+      final hasSheen = sheenHeight > 0 && scaledSheen.a > 0;
+      final causticAlpha =
+          activePointer != null ? (_dark ? 0.075 : 0.14) * clampedLight : 0.0;
+      final hasCaustic = causticAlpha > 0.001 && activePointer != null;
+
+      if (hasSheen || hasCaustic) {
         canvas.save();
         canvas.clipRRect(innerClip);
-        canvas.drawRect(
-          sheenRect,
-          Paint()
-            ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [scaledSheen, scaledSheen.withValues(alpha: 0.0)],
-            ).createShader(sheenRect),
-        );
+        if (hasSheen) {
+          final sheenRect = Rect.fromLTWH(0, 0, size.width, sheenHeight);
+          canvas.drawRect(
+            sheenRect,
+            Paint()
+              ..shader = LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [scaledSheen, scaledSheen.withValues(alpha: 0.0)],
+              ).createShader(sheenRect),
+          );
+        }
+        if (hasCaustic) {
+          final causticRadius = math.min(
+            math.max(size.longestSide * 0.55, 130.0),
+            220.0,
+          );
+          final causticRect = Rect.fromCircle(
+            center: activePointer,
+            radius: causticRadius,
+          );
+          canvas.drawRect(
+            Offset.zero & size,
+            Paint()
+              ..shader = RadialGradient(
+                stops: const [0.0, 0.42, 1.0],
+                colors: [
+                  Colors.white.withValues(alpha: causticAlpha),
+                  _prismaticCyan.withValues(alpha: causticAlpha * 0.35),
+                  Colors.white.withValues(alpha: 0.0),
+                ],
+              ).createShader(causticRect),
+          );
+        }
         canvas.restore();
       }
     }
-  }
 
-  @override
-  bool shouldRepaint(_MeridianSpecularRimPainter oldDelegate) {
-    return radius != oldDelegate.radius ||
-        strokeWidth != oldDelegate.strokeWidth ||
-        topLeftColor != oldDelegate.topLeftColor ||
-        midColor != oldDelegate.midColor ||
-        secondaryColor != oldDelegate.secondaryColor ||
-        sheenColor != oldDelegate.sheenColor ||
-        outerHairlineColor != oldDelegate.outerHairlineColor ||
-        intensity != oldDelegate.intensity;
+    canvas.restore();
   }
 }
 
