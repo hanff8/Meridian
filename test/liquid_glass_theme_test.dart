@@ -953,11 +953,12 @@ void main() {
               dark: dark,
               accent: Colors.blueAccent,
             );
-            expect(cardSettings.thickness, 22);
-            expect(cardSettings.refractiveIndex, 1.26);
+            expect(cardSettings.blur, dark ? 15 : 17);
+            expect(cardSettings.thickness, 18);
+            expect(cardSettings.refractiveIndex, 1.18);
             expect(cardSettings.lightIntensity, dark ? 0.72 : 0.86);
             expect(cardSettings.ambientStrength, dark ? 0.22 : 0.30);
-            expect(cardSettings.chromaticAberration, 0.035);
+            expect(cardSettings.chromaticAberration, 0.025);
             expect(
               cardSettings.specularSharpness,
               GlassSpecularSharpness.sharp,
@@ -968,15 +969,20 @@ void main() {
                 accent: Colors.blueAccent,
                 highlighted: true,
               ).thickness,
-              26,
+              22,
             );
             final chromeSettings = MeridianGlassSurface.chromeSettingsFor(
               dark: dark,
               accent: Colors.blueAccent,
             );
-            expect(chromeSettings.thickness, 30);
-            expect(chromeSettings.lightIntensity, dark ? 0.78 : 0.90);
-            expect(chromeSettings.chromaticAberration, 0.03);
+            expect(chromeSettings.blur, dark ? 11 : 13);
+            expect(chromeSettings.thickness, 34);
+            expect(chromeSettings.refractiveIndex, 1.32);
+            expect(chromeSettings.saturation, dark ? 1.58 : 1.44);
+            expect(chromeSettings.lightIntensity, dark ? 0.84 : 0.94);
+            expect(chromeSettings.ambientStrength, dark ? 0.18 : 0.24);
+            expect(chromeSettings.chromaticAberration, 0.038);
+            expect(chromeSettings.glassColor.a, lessThan(0.45));
 
             await tester.pumpWidget(
               LiquidGlassWidgets.wrap(
@@ -1039,6 +1045,253 @@ void main() {
         );
       }
     }
+
+    testWidgets(
+      'MeridianGlassTheme.resolveAdaptiveQuality 按 GlassAdaptiveScope 上限只降不升',
+      (tester) async {
+        expect(MeridianGlassTheme.shouldUseAdaptiveQuality, isFalse);
+
+        for (final ceiling in const [
+          GlassQuality.premium,
+          GlassQuality.standard,
+          GlassQuality.minimal,
+        ]) {
+          GlassQuality? fromPremium;
+          GlassQuality? fromStandard;
+          GlassQuality? fromMinimal;
+
+          await tester.pumpWidget(
+            GlassAdaptiveScope(
+              key: ValueKey(ceiling),
+              initialQuality: ceiling,
+              minQuality: GlassQuality.minimal,
+              maxQuality: GlassQuality.premium,
+              child: Builder(
+                builder: (context) {
+                  fromPremium = MeridianGlassTheme.resolveAdaptiveQuality(
+                    context,
+                    desired: GlassQuality.premium,
+                  );
+                  fromStandard = MeridianGlassTheme.resolveAdaptiveQuality(
+                    context,
+                    desired: GlassQuality.standard,
+                  );
+                  fromMinimal = MeridianGlassTheme.resolveAdaptiveQuality(
+                    context,
+                    desired: GlassQuality.minimal,
+                  );
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          );
+
+          switch (ceiling) {
+            case GlassQuality.premium:
+              expect(fromPremium, GlassQuality.premium);
+              expect(fromStandard, GlassQuality.standard);
+              expect(fromMinimal, GlassQuality.minimal);
+            case GlassQuality.standard:
+              expect(fromPremium, GlassQuality.standard);
+              expect(fromStandard, GlassQuality.standard);
+              expect(fromMinimal, GlassQuality.minimal);
+            case GlassQuality.minimal:
+              expect(fromPremium, GlassQuality.minimal);
+              expect(fromStandard, GlassQuality.minimal);
+              expect(fromMinimal, GlassQuality.minimal);
+          }
+          expect(tester.takeException(), isNull);
+        }
+
+        // 无 GlassAdaptiveScope 时原样返回 desired。
+        GlassQuality? unscoped;
+        await tester.pumpWidget(
+          Builder(
+            builder: (context) {
+              unscoped = MeridianGlassTheme.resolveAdaptiveQuality(
+                context,
+                desired: GlassQuality.premium,
+              );
+              return const SizedBox.shrink();
+            },
+          ),
+        );
+        expect(unscoped, GlassQuality.premium);
+      },
+    );
+
+    testWidgets(
+      'MeridianGlassSolidSurface primary 与 secondary 分级保持零着色器并具备独立光学层次',
+      (tester) async {
+        for (final dark in const [false, true]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: MeridianTheme.build(dark: false, liquidGlass: true),
+              darkTheme: MeridianTheme.build(dark: true, liquidGlass: true),
+              themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+              home: const Scaffold(
+                body: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      MeridianGlassSolidSurface(
+                        key: ValueKey('tier-primary'),
+                        tier: MeridianGlassTier.primary,
+                        child: Text('主级磨砂'),
+                      ),
+                      MeridianGlassSolidSurface(
+                        key: ValueKey('tier-secondary'),
+                        tier: MeridianGlassTier.secondary,
+                        child: Text('次级磨砂'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final primaryFinder = find.byKey(const ValueKey('tier-primary'));
+          final secondaryFinder = find.byKey(const ValueKey('tier-secondary'));
+
+          for (final finder in [primaryFinder, secondaryFinder]) {
+            expect(
+              find.descendant(
+                of: finder,
+                matching: find.byType(MeridianSpecularRim),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.descendant(
+                of: finder,
+                matching: find.byType(GlassContainer),
+              ),
+              findsNothing,
+            );
+            expect(
+              find.descendant(
+                of: finder,
+                matching: find.byType(BackdropFilter),
+              ),
+              findsNothing,
+            );
+          }
+
+          final primaryRim = tester.widget<MeridianSpecularRim>(
+            find.descendant(
+              of: primaryFinder,
+              matching: find.byType(MeridianSpecularRim),
+            ),
+          );
+          final secondaryRim = tester.widget<MeridianSpecularRim>(
+            find.descendant(
+              of: secondaryFinder,
+              matching: find.byType(MeridianSpecularRim),
+            ),
+          );
+          expect(primaryRim.intensity, 1.0);
+          expect(secondaryRim.intensity, 0.78);
+          expect(secondaryRim.strokeWidth, 1.0);
+
+          final primaryBox =
+              tester
+                      .widget<DecoratedBox>(
+                        find.descendant(
+                          of: primaryFinder,
+                          matching: find.byType(DecoratedBox),
+                        ),
+                      )
+                      .decoration
+                  as BoxDecoration;
+          final secondaryBox =
+              tester
+                      .widget<DecoratedBox>(
+                        find.descendant(
+                          of: secondaryFinder,
+                          matching: find.byType(DecoratedBox),
+                        ),
+                      )
+                      .decoration
+                  as BoxDecoration;
+
+          final primaryGrad = primaryBox.gradient! as LinearGradient;
+          final secondaryGrad = secondaryBox.gradient! as LinearGradient;
+          expect(primaryGrad.colors, isNot(equals(secondaryGrad.colors)));
+          expect(
+            primaryGrad.colors.first.a,
+            greaterThan(secondaryGrad.colors.first.a),
+          );
+          expect(primaryBox.boxShadow!.single.blurRadius, 16);
+          expect(secondaryBox.boxShadow!.single.blurRadius, 12);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'MeridianGlassChromePanel 使用高透低不透明度折射参数（glassColor.a < 0.45）',
+      (tester) async {
+        for (final dark in const [false, true]) {
+          await tester.pumpWidget(
+            LiquidGlassWidgets.wrap(
+              adaptiveQuality: false,
+              theme: MeridianGlassTheme.themeData(dark: dark),
+              child: MeridianThemeStyleScope(
+                visualStyle: AppVisualStyle.liquidGlass,
+                glassBackdrop: LiquidGlassBackdrop.aurora,
+                child: MaterialApp(
+                  theme: MeridianTheme.build(dark: false, liquidGlass: true),
+                  darkTheme: MeridianTheme.build(dark: true, liquidGlass: true),
+                  themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+                  home: const Scaffold(
+                    body: Center(
+                      child: MeridianGlassChromePanel(
+                        child: Text('重折射悬浮栏'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final layer = tester.widget<AdaptiveLiquidGlassLayer>(
+            find.descendant(
+              of: find.byType(MeridianGlassChromePanel),
+              matching: find.byType(AdaptiveLiquidGlassLayer),
+            ),
+          );
+          expect(layer.settings!.glassColor.a, lessThan(0.45));
+          expect(layer.settings!.refractiveIndex, 1.32);
+          expect(layer.settings!.thickness, 34);
+          expect(layer.quality, GlassQuality.premium);
+
+          final overlayBox =
+              tester
+                      .widget<DecoratedBox>(
+                        find.descendant(
+                          of: find.byType(GlassContainer),
+                          matching: find.byType(DecoratedBox),
+                        ),
+                      )
+                      .decoration
+                  as BoxDecoration;
+          final overlayGradient = overlayBox.gradient! as LinearGradient;
+          expect(
+            overlayGradient.colors.first.a,
+            closeTo(dark ? 0.04 : 0.14, 0.005),
+          );
+          expect(
+            overlayGradient.colors.last.a,
+            closeTo(dark ? 0.05 : 0.06, 0.005),
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }
 

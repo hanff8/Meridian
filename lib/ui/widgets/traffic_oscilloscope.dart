@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../core/models/telemetry_snapshot.dart';
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_theme.dart';
 import 'meridian_components.dart';
 
@@ -120,6 +121,7 @@ class TrafficOscilloscope extends StatelessWidget {
 
     return MeridianCard(
       surface: MeridianCardSurface.solid,
+      glassTier: MeridianGlassTier.secondary,
       padding: cardPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

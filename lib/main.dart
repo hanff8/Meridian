@@ -19,7 +19,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!Platform.environment.containsKey('FLUTTER_TEST')) {
     try {
-      await LiquidGlassWidgets.initialize();
+      await LiquidGlassWidgets.initialize(enablePerformanceMonitor: kDebugMode);
     } catch (_) {}
   }
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
@@ -104,7 +104,13 @@ class _MeridianAppState extends State<MeridianApp> {
         final dark = ctrl.darkModeListenable.value;
         final isGlass = ctrl.visualStyle == AppVisualStyle.liquidGlass;
         return LiquidGlassWidgets.wrap(
-          adaptiveQuality: false,
+          adaptiveQuality: MeridianGlassTheme.shouldUseAdaptiveQuality,
+          adaptiveConfig: const GlassAdaptiveScopeConfig(
+            initialQuality: GlassQuality.premium,
+            minQuality: GlassQuality.minimal,
+            maxQuality: GlassQuality.premium,
+            allowStepUp: true,
+          ),
           theme: MeridianGlassTheme.themeData(dark: dark),
           child: MeridianThemeStyleScope(
             visualStyle: ctrl.visualStyle,

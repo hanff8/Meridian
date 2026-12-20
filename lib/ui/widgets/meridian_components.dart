@@ -200,6 +200,7 @@ class MeridianCard extends StatelessWidget {
     this.backgroundGradient,
     this.backgroundColor,
     this.surface = MeridianCardSurface.glass,
+    this.glassTier = MeridianGlassTier.primary,
   });
 
   final Widget child;
@@ -210,6 +211,7 @@ class MeridianCard extends StatelessWidget {
   final Gradient? backgroundGradient;
   final Color? backgroundColor;
   final MeridianCardSurface surface;
+  final MeridianGlassTier glassTier;
 
   @override
   Widget build(BuildContext context) {
@@ -221,6 +223,7 @@ class MeridianCard extends StatelessWidget {
           highlighted: highlighted,
           highlightColor: highlightColor,
           backgroundColor: backgroundColor,
+          tier: glassTier,
           child: child,
         );
       }

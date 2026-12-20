@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -96,7 +98,33 @@ class MeridianGlassTheme {
     }
     return const GlassThemeData(light: lightVariant, dark: darkVariant);
   }
+
+  /// 在真实设备上启用自适应渲染质量；Web 与 `flutter test` 环境保持关闭。
+  static bool get shouldUseAdaptiveQuality =>
+      !kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST');
+
+  static int _qualityRank(GlassQuality quality) => switch (quality) {
+    GlassQuality.minimal => 0,
+    GlassQuality.standard => 1,
+    GlassQuality.premium => 2,
+  };
+
+  /// 根据最近 [GlassAdaptiveScope] 的实时质量上限收敛 [desired]（只降不升）。
+  static GlassQuality resolveAdaptiveQuality(
+    BuildContext context, {
+    required GlassQuality desired,
+  }) {
+    final ceiling = GlassAdaptiveScopeData.maybeOf(context)?.effectiveQuality;
+    if (ceiling == null) return desired;
+    return _qualityRank(ceiling) < _qualityRank(desired) ? ceiling : desired;
+  }
 }
+
+/// 零着色器磨砂卡片的光学层次分级。
+///
+/// - [primary]：主操作磁贴与关键入口，更明亮通透、高光边缘更锐利。
+/// - [secondary]：指标矩阵、出口信息与实时波形等辅助数据卡，更深邃收敛以突出前景读数。
+enum MeridianGlassTier { primary, secondary }
 
 /// 静态渐变色盘定义，避免任何无限动画占用渲染线程。
 ///
@@ -379,6 +407,7 @@ class MeridianSpecularRim extends StatelessWidget {
     this.accent,
     this.borderColor,
     this.strokeWidth,
+    this.intensity = 1.0,
   });
 
   final Widget child;
@@ -388,6 +417,7 @@ class MeridianSpecularRim extends StatelessWidget {
   final Color? accent;
   final Color? borderColor;
   final double? strokeWidth;
+  final double intensity;
 
   @override
   Widget build(BuildContext context) {
@@ -438,6 +468,7 @@ class MeridianSpecularRim extends StatelessWidget {
         secondaryColor: secondaryColor,
         sheenColor: sheenColor,
         outerHairlineColor: outerHairlineColor,
+        intensity: intensity,
       ),
       child: child,
     );
@@ -453,6 +484,7 @@ class _MeridianSpecularRimPainter extends CustomPainter {
     required this.secondaryColor,
     required this.sheenColor,
     required this.outerHairlineColor,
+    required this.intensity,
   });
 
   final double radius;
@@ -462,10 +494,15 @@ class _MeridianSpecularRimPainter extends CustomPainter {
   final Color secondaryColor;
   final Color sheenColor;
   final Color outerHairlineColor;
+  final double intensity;
+
+  static Color _scaleAlpha(Color color, double factor) =>
+      color.withValues(alpha: (color.a * factor).clamp(0.0, 1.0));
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
+    final k = intensity.clamp(0.0, 1.5);
 
     // 1. 外框锐利分离细线（0.75px），避免玻璃边缘融入同色背景。
     const outerHairlineWidth = 0.75;
@@ -486,10 +523,11 @@ class _MeridianSpecularRimPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = outerHairlineWidth
-        ..color = outerHairlineColor,
+        ..color = _scaleAlpha(outerHairlineColor, math.min(1.0, k + 0.1)),
     );
 
-    // 2. 主双瓣斜向高光描边（左上主高光 → 中段衰减 → 右下冷色/次级反光）。
+    // 2. 非均匀方向性周界镜面高光（SweepGradient 锚定左上角）。
+    //    左上角锐利受光 → 上/左沿平滑延续 → 右上/左下低谷收敛 → 右下轻盈冷色反光。
     final half = strokeWidth / 2;
     final rect = Rect.fromLTWH(
       half,
@@ -503,45 +541,68 @@ class _MeridianSpecularRimPainter extends CustomPainter {
       rect,
       Radius.circular(effectiveRadius),
     );
+    final peak = _scaleAlpha(topLeftColor, k);
+    final shoulder = _scaleAlpha(Color.lerp(topLeftColor, midColor, 0.30)!, k);
+    final trough = _scaleAlpha(midColor, k * 0.42);
+    final deepTrough = _scaleAlpha(midColor, k * 0.22);
+    final counter = _scaleAlpha(secondaryColor, k);
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        stops: const [0.0, 0.20, 0.48, 0.76, 1.0],
+      ..shader = SweepGradient(
+        center: Alignment.center,
+        startAngle: 0.0,
+        endAngle: math.pi * 2,
+        // 旋转 225°（-135°），使 stop 0.0 正对左上角。
+        transform: const GradientRotation(-math.pi * 0.75),
+        stops: const [
+          0.0,
+          0.11,
+          0.25,
+          0.37,
+          0.50,
+          0.63,
+          0.75,
+          0.89,
+          1.0,
+        ],
         colors: [
-          topLeftColor,
-          Color.lerp(topLeftColor, midColor, 0.68)!,
-          midColor,
-          Color.lerp(midColor, secondaryColor, 0.65)!,
-          secondaryColor,
+          peak,
+          shoulder,
+          trough,
+          deepTrough,
+          counter,
+          deepTrough,
+          trough,
+          shoulder,
+          peak,
         ],
       ).createShader(rect);
     canvas.drawRRect(rrect, paint);
 
-    // 3. 内缘光学斜切光带，模拟玻璃厚度内部散射反光。
-    final innerBevelRRect = rrect.deflate(strokeWidth * 1.15);
-    if (innerBevelRRect.width > 0 && innerBevelRRect.height > 0) {
+    // 3. 1px 内缘斜切反光细线（内缩 strokeWidth），左上亮、右下淡出，营造玻璃唇厚。
+    final innerLipRRect = rrect.deflate(strokeWidth);
+    if (innerLipRRect.width > 0 && innerLipRRect.height > 0) {
       paint
-        ..strokeWidth = 2.2 * strokeWidth
+        ..strokeWidth = 1.0
         ..shader = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          stops: const [0.0, 0.38, 0.66, 1.0],
+          stops: const [0.0, 0.32, 0.68, 1.0],
           colors: [
-            topLeftColor.withValues(alpha: topLeftColor.a * 0.28),
+            _scaleAlpha(topLeftColor, 0.42 * k),
+            _scaleAlpha(topLeftColor, 0.12 * k),
             topLeftColor.withValues(alpha: 0.0),
-            secondaryColor.withValues(alpha: 0.0),
-            secondaryColor.withValues(alpha: secondaryColor.a * 0.16),
+            topLeftColor.withValues(alpha: 0.0),
           ],
         ).createShader(rect);
-      canvas.drawRRect(innerBevelRRect, paint);
+      canvas.drawRRect(innerLipRRect, paint);
     }
 
-    // 4. 顶部焦散高光带，表现卡片上沿的倒角受光面。
-    final sheenHeight = math.min(size.height * 0.28, 18.0);
-    if (sheenHeight > 0 && sheenColor.a > 0) {
+    // 4. 顶部倒角柔光带，按强度缩放并裁切于内缘圆角之内。
+    final sheenHeight = math.min(size.height * 0.24, 16.0);
+    final scaledSheen = _scaleAlpha(sheenColor, k);
+    if (sheenHeight > 0 && scaledSheen.a > 0) {
       final innerClip = rrect.deflate(strokeWidth * 0.5);
       if (innerClip.width > 0 && innerClip.height > 0) {
         final sheenRect = Rect.fromLTWH(0, 0, size.width, sheenHeight);
@@ -553,7 +614,7 @@ class _MeridianSpecularRimPainter extends CustomPainter {
             ..shader = LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [sheenColor, sheenColor.withValues(alpha: 0.0)],
+              colors: [scaledSheen, scaledSheen.withValues(alpha: 0.0)],
             ).createShader(sheenRect),
         );
         canvas.restore();
@@ -569,7 +630,8 @@ class _MeridianSpecularRimPainter extends CustomPainter {
         midColor != oldDelegate.midColor ||
         secondaryColor != oldDelegate.secondaryColor ||
         sheenColor != oldDelegate.sheenColor ||
-        outerHairlineColor != oldDelegate.outerHairlineColor;
+        outerHairlineColor != oldDelegate.outerHairlineColor ||
+        intensity != oldDelegate.intensity;
   }
 }
 
@@ -621,15 +683,15 @@ class MeridianGlassSurface extends StatelessWidget {
                 const Color(0x94FFFFFF),
               ));
     return LiquidGlassSettings(
-      blur: dark ? 14 : 16,
-      thickness: highlighted ? 26 : 22,
-      refractiveIndex: 1.26,
+      blur: dark ? 15 : 17,
+      thickness: highlighted ? 22 : 18,
+      refractiveIndex: 1.18,
       saturation: dark ? 1.42 : 1.32,
       lightIntensity: dark ? 0.72 : 0.86,
       ambientStrength: dark ? 0.22 : 0.30,
       glowIntensity: highlighted ? 0.90 : 0.62,
       shadowElevation: dark ? 0.0 : (highlighted ? 0.9 : 0.5),
-      chromaticAberration: 0.035,
+      chromaticAberration: 0.025,
       specularSharpness: GlassSpecularSharpness.sharp,
       whitenStrength: dark ? 0.02 : 0.06,
       whitenGated: !dark,
@@ -649,22 +711,22 @@ class MeridianGlassSurface extends StatelessWidget {
         (dark
             ? Color.alphaBlend(
                 accent.withValues(alpha: highlighted ? 0.10 : 0.02),
-                const Color(0x780F1B30),
+                const Color(0x470B1526),
               )
             : Color.alphaBlend(
                 accent.withValues(alpha: highlighted ? 0.08 : 0.0),
-                const Color(0x99FFFFFF),
+                const Color(0x5CEFF6FF),
               ));
     return LiquidGlassSettings(
-      blur: dark ? 12 : 14,
-      thickness: 30,
-      refractiveIndex: 1.28,
-      saturation: dark ? 1.52 : 1.40,
-      lightIntensity: dark ? 0.78 : 0.90,
-      ambientStrength: dark ? 0.20 : 0.28,
+      blur: dark ? 11 : 13,
+      thickness: 34,
+      refractiveIndex: 1.32,
+      saturation: dark ? 1.58 : 1.44,
+      lightIntensity: dark ? 0.84 : 0.94,
+      ambientStrength: dark ? 0.18 : 0.24,
       glowIntensity: 0.75,
       shadowElevation: 0.0,
-      chromaticAberration: 0.03,
+      chromaticAberration: 0.038,
       specularSharpness: GlassSpecularSharpness.sharp,
       whitenStrength: dark ? 0.01 : 0.04,
       whitenGated: !dark,
@@ -679,6 +741,10 @@ class MeridianGlassSurface extends StatelessWidget {
     final mc = context.mc;
     final accent = highlightColor ?? mc.accent;
     final tint = backgroundColor?.withValues(alpha: dark ? 0.58 : 0.68);
+    final effectiveQuality = MeridianGlassTheme.resolveAdaptiveQuality(
+      context,
+      desired: quality,
+    );
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -701,7 +767,7 @@ class MeridianGlassSurface extends StatelessWidget {
         child: GlassContainer(
           padding: EdgeInsets.zero,
           useOwnLayer: true,
-          quality: quality,
+          quality: effectiveQuality,
           clipBehavior: Clip.antiAlias,
           shape: LiquidRoundedSuperellipse(borderRadius: radius),
           settings: settingsFor(
@@ -729,6 +795,7 @@ class MeridianGlassSolidSurface extends StatelessWidget {
     this.highlightColor,
     this.backgroundColor,
     this.borderColor,
+    this.tier = MeridianGlassTier.primary,
   });
 
   final Widget child;
@@ -738,6 +805,7 @@ class MeridianGlassSolidSurface extends StatelessWidget {
   final Color? highlightColor;
   final Color? backgroundColor;
   final Color? borderColor;
+  final MeridianGlassTier tier;
 
   @override
   Widget build(BuildContext context) {
@@ -745,6 +813,7 @@ class MeridianGlassSolidSurface extends StatelessWidget {
     final mc = context.mc;
     final accent = highlightColor ?? mc.accent;
     final baseColor = backgroundColor ?? mc.surface;
+    final isSecondary = tier == MeridianGlassTier.secondary;
     final resolvedColor = highlighted
         ? Color.alphaBlend(
             accent.withValues(alpha: dark ? 0.12 : 0.07),
@@ -754,13 +823,16 @@ class MeridianGlassSolidSurface extends StatelessWidget {
     final topFrost = Color.lerp(
       resolvedColor,
       Colors.white,
-      dark ? 0.08 : 0.34,
+      dark ? (isSecondary ? 0.05 : 0.08) : (isSecondary ? 0.22 : 0.34),
     )!;
     final bottomTint = Color.lerp(
       resolvedColor,
       dark ? const Color(0xFF040914) : const Color(0xFFD8E6F7),
-      dark ? 0.14 : 0.12,
+      dark ? (isSecondary ? 0.18 : 0.14) : (isSecondary ? 0.16 : 0.12),
     )!;
+    final alphas = isSecondary
+        ? (dark ? const (0.68, 0.58, 0.50) : const (0.72, 0.60, 0.50))
+        : (dark ? const (0.86, 0.76, 0.66) : const (0.89, 0.78, 0.66));
 
     return MeridianSpecularRim(
       radius: radius,
@@ -768,6 +840,8 @@ class MeridianGlassSolidSurface extends StatelessWidget {
       highlighted: highlighted,
       accent: accent,
       borderColor: borderColor,
+      strokeWidth: isSecondary ? 1.0 : null,
+      intensity: isSecondary ? 0.78 : 1.0,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: backgroundColor == null ? null : resolvedColor,
@@ -778,18 +852,22 @@ class MeridianGlassSolidSurface extends StatelessWidget {
                   end: Alignment.bottomRight,
                   stops: const [0.0, 0.48, 1.0],
                   colors: [
-                    topFrost.withValues(alpha: dark ? 0.90 : 0.91),
-                    resolvedColor.withValues(alpha: dark ? 0.78 : 0.77),
-                    bottomTint.withValues(alpha: dark ? 0.68 : 0.64),
+                    topFrost.withValues(alpha: alphas.$1),
+                    resolvedColor.withValues(alpha: alphas.$2),
+                    bottomTint.withValues(alpha: alphas.$3),
                   ],
                 ),
           borderRadius: BorderRadius.circular(radius),
           boxShadow: [
             BoxShadow(
-              color: mc.cardShadow.withValues(alpha: dark ? 0.26 : 0.11),
-              blurRadius: 16,
+              color: mc.cardShadow.withValues(
+                alpha: dark
+                    ? (isSecondary ? 0.20 : 0.26)
+                    : (isSecondary ? 0.08 : 0.11),
+              ),
+              blurRadius: isSecondary ? 12 : 16,
               spreadRadius: -6,
-              offset: const Offset(0, 5),
+              offset: Offset(0, isSecondary ? 4 : 5),
             ),
           ],
         ),
@@ -844,7 +922,10 @@ class MeridianGlassControlGroup extends StatelessWidget {
 
     final layer = AdaptiveLiquidGlassLayer(
       shape: superellipse,
-      quality: GlassQuality.premium,
+      quality: MeridianGlassTheme.resolveAdaptiveQuality(
+        context,
+        desired: GlassQuality.premium,
+      ),
       settings: settings,
       blendAmount: blendAmount,
       child: content,
@@ -917,7 +998,10 @@ class MeridianGlassChromePanel extends StatelessWidget {
       borderColor: borderColor,
       child: AdaptiveLiquidGlassLayer(
         shape: superellipse,
-        quality: GlassQuality.premium,
+        quality: MeridianGlassTheme.resolveAdaptiveQuality(
+          context,
+          desired: GlassQuality.premium,
+        ),
         settings: settings,
         blendAmount: blendAmount,
         child: GlassContainer(
@@ -931,8 +1015,8 @@ class MeridianGlassChromePanel extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  mc.onOcean.withValues(alpha: dark ? .07 : .38),
-                  mc.surface.withValues(alpha: dark ? .12 : .18),
+                  mc.onOcean.withValues(alpha: dark ? 0.04 : 0.14),
+                  mc.surface.withValues(alpha: dark ? 0.05 : 0.06),
                 ],
               ),
             ),

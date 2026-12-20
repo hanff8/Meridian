@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassSwitch;
+    show GlassQuality, GlassSwitch;
 
 import '../../core/models/app_settings.dart';
 import '../../core/models/telemetry_snapshot.dart';
@@ -431,6 +431,7 @@ class _TelemetryMatrix extends StatelessWidget {
             if (!glass) return grid;
             return MeridianCard(
               surface: MeridianCardSurface.solid,
+              glassTier: MeridianGlassTier.secondary,
               padding: EdgeInsets.zero,
               child: grid,
             );
@@ -827,6 +828,7 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
 
         return MeridianCard(
           surface: MeridianCardSurface.solid,
+          glassTier: MeridianGlassTier.secondary,
           radius: 16,
           padding: EdgeInsets.all(MeridianTheme.isCompact(context) ? 14 : 16),
           child: Column(
@@ -1722,6 +1724,7 @@ class _DashboardSwitch extends StatelessWidget {
                   width: 48,
                   height: 24,
                   useOwnLayer: true,
+                  quality: GlassQuality.standard,
                   activeColor: context.mc.brand,
                   value: value,
                   onChanged: onChanged,
