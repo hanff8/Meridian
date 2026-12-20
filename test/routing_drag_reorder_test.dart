@@ -225,9 +225,29 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> scrollToRuleHandles(
+    WidgetTester tester, {
+    String targetBadge = '#1',
+  }) async {
+    final scrollable = find
+        .byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text(targetBadge),
+      300,
+      scrollable: scrollable,
+    );
+    // 再向下滚动一小段，让规则卡片完整位于视口内并留出拖拽空间。
+    await tester.drag(scrollable, const Offset(0, -240));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('DNS 规则可通过手柄拖拽排序并持久化', (tester) async {
     await pumpScreen(tester, _editable);
-    await openTab(tester, 'DNS 规则');
+    await openTab(tester, 'DNS');
+    await scrollToRuleHandles(tester, targetBadge: '#3');
 
     final before = idsOf(_editable.settings.dnsRules.map((r) => r.id));
     expect(before, ['dns-a', 'dns-b', 'dns-c']);
@@ -250,7 +270,8 @@ void main() {
 
   testWidgets('路由规则可通过手柄拖拽排序并持久化', (tester) async {
     await pumpScreen(tester, _editable);
-    await openTab(tester, '路由规则');
+    await openTab(tester, '路由');
+    await scrollToRuleHandles(tester, targetBadge: '#2');
 
     expect(
       idsOf(_editable.settings.routeRules.map((r) => r.id)),
@@ -273,7 +294,8 @@ void main() {
 
   testWidgets('原生直通只读态提示且禁止拖拽', (tester) async {
     await pumpScreen(tester, _hybrid);
-    await openTab(tester, 'DNS 规则');
+    await openTab(tester, 'DNS');
+    await scrollToRuleHandles(tester, targetBadge: 'DNS 规则');
 
     expect(find.textContaining('当前为原生直通配置'), findsWidgets);
     final listeners = tester.widgetList<ReorderableDragStartListener>(
@@ -288,11 +310,12 @@ void main() {
   testWidgets('360×800 超长匹配条件规则卡片零溢出', (tester) async {
     await pumpScreen(tester, _narrow, size: const Size(360, 800));
 
-    for (final tab in const ['DNS 规则', '路由规则']) {
+    for (final tab in const ['DNS', '路由']) {
       await tester.ensureVisible(find.text(tab).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text(tab).first, warnIfMissed: false);
       await tester.pumpAndSettle();
+      await scrollToRuleHandles(tester, targetBadge: '#1');
       expect(find.text('#1'), findsOneWidget);
       expect(tester.takeException(), isNull, reason: '$tab 页出现溢出或异常');
     }

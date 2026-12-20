@@ -926,13 +926,13 @@ void main() {
       );
     }
 
-    /// 路由策略页是懒加载 ListView，规则集卡片在首屏之外，先滚动到目标。
+    /// 路由页为单一 CustomScrollView，滚动外层 Scrollable 到目标。
     Future<void> scrollRoutePanelTo(
       WidgetTester tester,
       Finder target,
     ) async {
       final scrollable = find
-          .descendant(
+          .ancestor(
             of: find.byType(RouteStrategyPanel),
             matching: find.byType(Scrollable),
           )
@@ -966,7 +966,7 @@ void main() {
         panel.dnsFinalOptions(editable.settings),
         contains('dns-google'),
       );
-      // 下拉框本身可交互（非混合模式）。
+      // 下拉框本身可交互（非原生直通模式）。
       final dropdown = tester.widget<DropdownButtonFormField<String>>(
         find.byWidgetPredicate(
           (w) =>
@@ -990,9 +990,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('路由策略页展示进程 / 多网络配置并引导到规则集页签', (tester) async {
+    testWidgets('路由页展示进程 / 多网络配置且桌面端隐藏 Android 专属项', (tester) async {
       await pumpScreen(tester, editable);
-      await tester.tap(find.text('路由策略').first);
+      await tester.tap(find.text('路由').first);
       await tester.pumpAndSettle();
 
       // 最终出站下拉可编辑。
@@ -1007,7 +1007,8 @@ void main() {
 
       expect(find.text('进程与系统网络接口'), findsOneWidget);
       expect(find.text('进程匹配'), findsOneWidget);
-      expect(find.text('覆盖 Android VPN'), findsOneWidget);
+      // 桌面端不应显示 Android 专属开关。
+      expect(find.text('覆盖 Android VPN'), findsNothing);
 
       await scrollRoutePanelTo(tester, find.text('多网络策略与回退'));
       expect(find.text('多网络策略与回退'), findsOneWidget);
@@ -1016,7 +1017,7 @@ void main() {
 
     testWidgets('原生直通模式下路由策略只读并提示切换托管配置', (tester) async {
       await pumpScreen(tester, hybrid);
-      await tester.tap(find.text('路由策略').first);
+      await tester.tap(find.text('路由').first);
       await tester.pumpAndSettle();
 
       final finalDropdown = tester.widget<DropdownButtonFormField<String>>(
@@ -1028,12 +1029,17 @@ void main() {
       );
       expect(finalDropdown.onChanged, isNull);
 
-      final switches = tester.widgetList<Switch>(find.byType(Switch));
+      final switches = tester.widgetList<Switch>(
+        find.descendant(
+          of: find.byType(RouteStrategyPanel),
+          matching: find.byType(Switch),
+        ),
+      );
       final editableSwitches =
           switches.where((widget) => widget.onChanged != null).length;
       expect(editableSwitches, 0);
       expect(
-        find.textContaining('当前为原生直通配置，路由完全按原文运行'),
+        find.textContaining('当前为原生直通配置，原配置路由只读'),
         findsOneWidget,
       );
 
@@ -1050,9 +1056,9 @@ void main() {
       await pumpScreen(tester, editable, size: const Size(360, 800));
       expect(tester.takeException(), isNull);
 
-      await tester.ensureVisible(find.text('路由策略').first);
+      await tester.ensureVisible(find.text('路由').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('路由策略').first, warnIfMissed: false);
+      await tester.tap(find.text('路由').first, warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });

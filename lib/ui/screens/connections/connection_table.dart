@@ -735,6 +735,7 @@ class _ConnectionCompactCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(
+                  flex: 2,
                   child: Text(
                     entry.processKey,
                     maxLines: 1,
@@ -747,7 +748,13 @@ class _ConnectionCompactCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                statsRow,
+                Expanded(
+                  flex: 5,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: statsRow,
+                  ),
+                ),
               ],
             )
           else

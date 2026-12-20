@@ -350,9 +350,9 @@ void main() {
           reason: '二级页面 $entry 应在 AppBar 显示标题',
         );
         expect(tester.takeException(), isNull, reason: '二级页面 $entry 在 360×800 溢出');
-        // 路由页额外校验「路由策略」页签滚动与绕过开关不溢出。
+        // 路由页额外校验「路由」页签滚动与绕过开关不溢出。
         if (entry == '路由与 DNS') {
-          await tester.tap(find.text('路由策略'));
+          await tester.tap(find.text('路由').first);
           await tester.pumpAndSettle();
           expect(find.textContaining('绕过局域网与中国大陆地址'), findsOneWidget);
           expect(tester.takeException(), isNull);

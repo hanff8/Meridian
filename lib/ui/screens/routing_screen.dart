@@ -17,19 +17,14 @@ import '../widgets/rule_set_panel.dart';
 
 /// DNS 与路由的集中配置页。
 ///
-/// 包含五个 tab：
-///   1. DNS 设置   —— 总开关、最终 DNS、独立缓存、远程/直连 DNS
-///   2. DNS 规则   —— 结构化规则卡片（启用 / 编辑 / 拖拽或按钮排序 / 恢复默认）
-///   3. 路由策略   —— 最终出站、绕过大陆、自动探测出口网卡
-///   4. 路由规则   —— 结构化规则卡片（启用 / 编辑 / 拖拽或按钮排序 / 恢复默认）
-///   5. 规则集     —— `.srs` / `.json` 定义、缓存状态、下载源与模板
+/// 包含三个 tab：
+///   1. DNS    —— DNS 基础设置（可折叠）+ DNS 规则（结构化规则卡片与拖拽排序）
+///   2. 路由   —— 路由策略（可折叠）+ 路由规则（结构化规则卡片与拖拽排序）
+///   3. 规则集 —— `.srs` / `.json` 定义、缓存状态、下载源与模板
 ///
 /// 这里是 DNS / 绕过大陆唯一的设置入口，全部持久化都通过
 /// [AppController.updateSettings] 完成；「路由编辑」草稿已迁到「模板与部署」。
 /// 本页设置作为客户端全局覆写（Override）作用于当前激活配置。
-///
-/// DNS 与路由的覆盖开关互相独立：DNS 规则页签只受「覆盖原配置的 DNS」
-/// 控制，路由策略 / 路由规则页签只受「覆盖原配置的路由」控制。
 class RoutingScreen extends StatefulWidget {
   const RoutingScreen({super.key, required this.controller});
 
@@ -42,10 +37,8 @@ class RoutingScreen extends StatefulWidget {
 class _RoutingScreenState extends State<RoutingScreen>
     with SingleTickerProviderStateMixin {
   static const List<String> _tabLabels = [
-    'DNS 设置',
-    'DNS 规则',
-    '路由策略',
-    '路由规则',
+    'DNS',
+    '路由',
     '规则集',
   ];
 
@@ -264,7 +257,7 @@ class _RoutingScreenState extends State<RoutingScreen>
           child: MeridianPageHeader(
             title: '路由与 DNS',
             subtitle: _hasRawProfile
-                ? '当前为原生直通配置「${widget.controller.activeKernelConfig?.name ?? ''}」· 按原文运行，不做混合覆盖'
+                ? '当前为原生直通配置「${widget.controller.activeKernelConfig?.name ?? ''}」· 原配置只读，路由支持新增置顶动态规则'
                 : '当前托管配置「${widget.controller.activeKernelConfig?.name ?? ''}」· 实时编译为 sing-box 配置',
           ),
         ),
@@ -297,7 +290,7 @@ class _RoutingScreenState extends State<RoutingScreen>
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
                   dividerColor: Colors.transparent,
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 16),
                   tabs: [for (final label in _tabLabels) Tab(text: label)],
                 ),
               ),
@@ -308,10 +301,8 @@ class _RoutingScreenState extends State<RoutingScreen>
           child: TabBarView(
             controller: _tabController,
             children: [
-              _buildDnsSettingsTab(),
-              _buildDnsRulesTab(),
-              _buildRouteStrategyTab(),
-              _buildRouteRulesTab(),
+              _buildDnsTab(),
+              _buildRouteTab(),
               _buildRuleSetTab(),
             ],
           ),
@@ -321,14 +312,49 @@ class _RoutingScreenState extends State<RoutingScreen>
   }
 
   // ---------------------------------------------------------------------------
-  // Tab 1: DNS 设置
+  // Tab 1: DNS（基础设置 + DNS 规则）
   // ---------------------------------------------------------------------------
 
-  Widget _buildDnsSettingsTab() {
-    return DnsSettingsPanel(
-      controller: widget.controller,
-      dnsFinalOptions: _dnsFinalOptions,
-      dnsFinalLabel: _dnsFinalLabel,
+  Widget _buildDnsTab() {
+    final mc = context.mc;
+    final rules = _settings.dnsRules;
+    final locked = _isDnsHybrid;
+    return _buildRulesTabView(
+      locked: locked,
+      scope: _HybridScope.dns,
+      unsupportedCount: widget.controller.unsupportedDnsRules.length,
+      settingsSection: DnsSettingsPanel(
+        controller: widget.controller,
+        dnsFinalOptions: _dnsFinalOptions,
+        dnsFinalLabel: _dnsFinalLabel,
+        embedded: true,
+      ),
+      rulesSectionTitle: 'DNS 规则',
+      toolbar: _RulesToolbar(
+        count: rules.length,
+        onAdd: locked ? null : _addDnsRule,
+        onRestore: locked ? null : _restoreDefaultDnsRules,
+        addLabel: '新增 DNS 规则',
+      ),
+      emptyText: '尚无 DNS 规则，可新增或恢复默认规则。',
+      itemCount: rules.length,
+      itemKey: (i) => ValueKey<String>('dns-rule-${rules[i].id}'),
+      itemBuilder: (i) => _RuleCard(
+        index: i,
+        summary: _dnsRuleSummary(rules[i]),
+        enabled: rules[i].enabled,
+        locked: locked,
+        dragHandle: _dragHandle(i, locked),
+        onToggle: (v) => _toggleDnsRule(rules[i], v),
+        onEdit: () => _editDnsRule(rules[i]),
+        onDelete: () => _deleteDnsRule(rules[i]),
+        onMoveUp: i == 0 ? null : () => _moveDnsRule(i, i - 1),
+        onMoveDown: i == rules.length - 1 ? null : () => _moveDnsRule(i, i + 1),
+        accentColor: mc.accent,
+      ),
+      onReorder: (oldIndex, newIndex) {
+        unawaited(widget.controller.reorderDnsRules(oldIndex, newIndex));
+      },
     );
   }
 
@@ -361,55 +387,17 @@ class _RoutingScreenState extends State<RoutingScreen>
     return role == null ? tag : '$role ($tag)';
   }
 
-  // ---------------------------------------------------------------------------
-  // Tab 2: DNS 规则
-  // ---------------------------------------------------------------------------
-
-  Widget _buildDnsRulesTab() {
-    final mc = context.mc;
-    final rules = _settings.dnsRules;
-    final locked = _isDnsHybrid;
-    return _buildRulesTabView(
-      locked: locked,
-      scope: _HybridScope.dns,
-      unsupportedCount: widget.controller.unsupportedDnsRules.length,
-      toolbar: _RulesToolbar(
-        count: rules.length,
-        onAdd: locked ? null : _addDnsRule,
-        onRestore: locked ? null : _restoreDefaultDnsRules,
-        addLabel: '新增 DNS 规则',
-      ),
-      emptyText: '尚无 DNS 规则，可新增或恢复默认规则。',
-      itemCount: rules.length,
-      itemKey: (i) => ValueKey<String>('dns-rule-${rules[i].id}'),
-      itemBuilder: (i) => _RuleCard(
-        index: i,
-        summary: _dnsRuleSummary(rules[i]),
-        enabled: rules[i].enabled,
-        locked: locked,
-        dragHandle: _dragHandle(i, locked),
-        onToggle: (v) => _toggleDnsRule(rules[i], v),
-        onEdit: () => _editDnsRule(rules[i]),
-        onDelete: () => _deleteDnsRule(rules[i]),
-        onMoveUp: i == 0 ? null : () => _moveDnsRule(i, i - 1),
-        onMoveDown: i == rules.length - 1 ? null : () => _moveDnsRule(i, i + 1),
-        accentColor: mc.accent,
-      ),
-      onReorder: (oldIndex, newIndex) {
-        unawaited(widget.controller.reorderDnsRules(oldIndex, newIndex));
-      },
-    );
-  }
-
-  /// DNS / 路由规则页共用的滚动与拖拽布局。
+  /// DNS / 路由页共用的滚动与拖拽布局（上方可折叠设置 + 下方规则列表）。
   ///
   /// 用 `SliverReorderableList` 而不是 `ReorderableListView`：页签外层已经有
-  /// `TabBarView` 的滚动语义，用 sliver 可以把提示条、工具栏与可拖拽卡片
+  /// `TabBarView` 的滚动语义，用 sliver 可以把提示条、设置卡片、工具栏与可拖拽卡片
   /// 放进同一个滚动视图，窄屏下不会出现嵌套滚动导致的溢出或手势冲突。
   Widget _buildRulesTabView({
     required bool locked,
     required _HybridScope scope,
     required int unsupportedCount,
+    required Widget settingsSection,
+    required String rulesSectionTitle,
     required Widget toolbar,
     required String emptyText,
     required int itemCount,
@@ -428,8 +416,15 @@ class _RoutingScreenState extends State<RoutingScreen>
               children: [
                 if (locked) ...[
                   _HybridModeNotice(scope: scope),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                 ],
+                settingsSection,
+                const SizedBox(height: 18),
+                MeridianSectionHeader(
+                  title: rulesSectionTitle,
+                  icon: Icons.format_list_bulleted_rounded,
+                ),
+                const SizedBox(height: 10),
                 if (unsupportedCount > 0) ...[
                   _UnsupportedRulesNotice(count: unsupportedCount),
                   const SizedBox(height: 10),
@@ -530,18 +525,8 @@ class _RoutingScreenState extends State<RoutingScreen>
   String _dnsRuleSummary(DnsRule r) => formatDnsRuleSummary(r);
 
   // ---------------------------------------------------------------------------
-  // Tab 3: 路由策略
+  // Tab 2: 路由（路由策略 + 路由规则）
   // ---------------------------------------------------------------------------
-
-  Widget _buildRouteStrategyTab() {
-    // 绕过大陆已内置进 RouteStrategyPanel 的 ListView，窄屏下整页顺畅滚动，
-    // 不再在顶部固定占去一块不可滚动区域。
-    return RouteStrategyPanel(
-      controller: widget.controller,
-      routeFinalOptions: _routeFinalOptions,
-      routeFinalLabel: _routeFinalLabel,
-    );
-  }
 
   /// 最终出站的候选值：代理 / 直连两个逻辑出口、当前配置里的策略组（含
   /// 界面新增的自定义策略组），外加当前值本身。
@@ -574,11 +559,7 @@ class _RoutingScreenState extends State<RoutingScreen>
       if (group.name.trim().isNotEmpty) group.name.trim(),
   ];
 
-  // ---------------------------------------------------------------------------
-  // Tab 4: 路由规则
-  // ---------------------------------------------------------------------------
-
-  Widget _buildRouteRulesTab() {
+  Widget _buildRouteTab() {
     final mc = context.mc;
     final rules = _settings.routeRules;
     final locked = _isRouteHybrid;
@@ -586,6 +567,13 @@ class _RoutingScreenState extends State<RoutingScreen>
       locked: locked,
       scope: _HybridScope.route,
       unsupportedCount: widget.controller.unsupportedRouteRules.length,
+      settingsSection: RouteStrategyPanel(
+        controller: widget.controller,
+        routeFinalOptions: _routeFinalOptions,
+        routeFinalLabel: _routeFinalLabel,
+        embedded: true,
+      ),
+      rulesSectionTitle: '路由规则',
       toolbar: _RulesToolbar(
         count: rules.length,
         onAdd: _addRouteRule,
@@ -620,7 +608,7 @@ class _RoutingScreenState extends State<RoutingScreen>
   }
 
   // ---------------------------------------------------------------------------
-  // Tab 5: 规则集
+  // Tab 3: 规则集
   // ---------------------------------------------------------------------------
 
   Widget _buildRuleSetTab() => RuleSetPanel(controller: widget.controller);
@@ -768,7 +756,7 @@ class _RulesToolbar extends StatelessWidget {
 /// 原生直通配置只读提示的作用域。
 enum _HybridScope {
   dns('当前为原生直通配置，DNS 规则完全按原文运行；如需在此编辑，请前往「内核配置」切换至托管配置'),
-  route('当前为原生直通配置，路由规则完全按原文运行；如需在此编辑，请前往「内核配置」切换至托管配置');
+  route('当前为原生直通配置，原配置路由只读；可新增动态路由规则（将自动置顶生效），如需编辑完整路由请前往「内核配置」切换至托管配置');
 
   const _HybridScope(this.message);
 

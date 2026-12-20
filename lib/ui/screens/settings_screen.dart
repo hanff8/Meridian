@@ -9,9 +9,11 @@ import '../../core/engine/subprocess_engine.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/platform/windows_autostart.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/per_app_proxy_dialog.dart';
 import 'core_download_screen.dart';
 import 'routing_screen.dart';
 import 'theme_gallery_screen.dart';
@@ -100,14 +102,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _loadFromSettings(AppSettings s) {
-    _mixedPortCtrl = TextEditingController(text: '${s.mixedPort}');
-    _clashPortCtrl = TextEditingController(text: '${s.clashApiPort}');
-    _clashSecretCtrl = TextEditingController(text: s.clashApiSecret);
-    _tunMtuCtrl = TextEditingController(text: '${s.tunMtu}');
-    _testUrlCtrl = TextEditingController(text: s.latencyTestUrl);
-    _latencyTimeoutCtrl = TextEditingController(text: '${s.latencyTimeoutMs}');
-    _externalBinCtrl = TextEditingController(text: s.externalBinaryPath);
-    _customLibCtrl = TextEditingController(text: s.customLibraryPath);
+    _mixedPortCtrl = TextEditingController(text: '${s.mixedPort}')
+      ..addListener(_onTextFieldEdited);
+    _clashPortCtrl = TextEditingController(text: '${s.clashApiPort}')
+      ..addListener(_onTextFieldEdited);
+    _clashSecretCtrl = TextEditingController(text: s.clashApiSecret)
+      ..addListener(_onTextFieldEdited);
+    _tunMtuCtrl = TextEditingController(text: '${s.tunMtu}')
+      ..addListener(_onTextFieldEdited);
+    _testUrlCtrl = TextEditingController(text: s.latencyTestUrl)
+      ..addListener(_onTextFieldEdited);
+    _latencyTimeoutCtrl = TextEditingController(text: '${s.latencyTimeoutMs}')
+      ..addListener(_onTextFieldEdited);
+    _externalBinCtrl = TextEditingController(text: s.externalBinaryPath)
+      ..addListener(_onTextFieldEdited);
+    _customLibCtrl = TextEditingController(text: s.customLibraryPath)
+      ..addListener(_onTextFieldEdited);
     _enginePref = s.enginePreference;
     _tunStack = s.tunStack;
     _tunStrictRoute = s.tunStrictRoute;
@@ -118,6 +128,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _restoreSystemProxyOnExit = s.restoreSystemProxyOnExit;
     _logLevel = s.logLevel;
     _androidNetworkSwitchBehavior = s.androidNetworkSwitchBehavior;
+  }
+
+  void _onTextFieldEdited() {
+    if (mounted) setState(() {});
+  }
+
+  /// 判断当前表单是否存在尚未点击「保存并应用」的修改。
+  bool get _hasUnsavedChanges {
+    final s = widget.controller.settings;
+    return _mixedPortCtrl.text.trim() != '${s.mixedPort}' ||
+        _clashPortCtrl.text.trim() != '${s.clashApiPort}' ||
+        _clashSecretCtrl.text.trim() != s.clashApiSecret ||
+        _tunMtuCtrl.text.trim() != '${s.tunMtu}' ||
+        _testUrlCtrl.text.trim() != s.latencyTestUrl ||
+        _latencyTimeoutCtrl.text.trim() != '${s.latencyTimeoutMs}' ||
+        _externalBinCtrl.text.trim() != s.externalBinaryPath ||
+        _customLibCtrl.text.trim() != s.customLibraryPath ||
+        _enginePref != s.enginePreference ||
+        _tunStack != s.tunStack ||
+        _tunStrictRoute != s.tunStrictRoute ||
+        _tunEnabled != s.tunEnabled ||
+        _allowLan != s.allowLan ||
+        _launchAtStartup != s.launchAtStartup ||
+        _minimizeToTrayOnClose != s.minimizeToTrayOnClose ||
+        _restoreSystemProxyOnExit != s.restoreSystemProxyOnExit ||
+        _logLevel != s.logLevel ||
+        _androidNetworkSwitchBehavior != s.androidNetworkSwitchBehavior;
   }
 
   /// 设置被别处改写时（导入配置反向同步、切换配置、外部保存）刷新文本字段。
@@ -276,7 +313,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  /// 桌面由壳层切页签；移动端（或独立渲染）压成带返回键的普通路由。
+  /// 统一优先走壳层回调；独立渲染兜底时保持与壳层一致的标题与玻璃背景。
   void _openRouting() {
     final jump = widget.onOpenRouting;
     if (jump != null) {
@@ -284,36 +321,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final mc = context.mc;
+    final isGlass = context.isLiquidGlass;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final backdrop = context.glassBackdrop;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          backgroundColor: mc.canvas,
-          appBar: AppBar(
-            backgroundColor: mc.surface,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            toolbarHeight: 52,
-            title: Text(
-              'DNS 与路由',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: mc.inkPrimary,
+        builder: (_) {
+          final scaffold = Scaffold(
+            backgroundColor: isGlass ? Colors.transparent : mc.canvas,
+            appBar: AppBar(
+              backgroundColor: isGlass ? Colors.transparent : mc.surface,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              toolbarHeight: 52,
+              title: Text(
+                '路由与 DNS',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: mc.inkPrimary,
+                ),
+              ),
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Divider(height: 1, color: mc.border),
               ),
             ),
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(1),
-              child: Divider(height: 1, color: mc.border),
+            body: MeridianPushedRouteScope(
+              child: SafeArea(
+                child: RoutingScreen(controller: widget.controller),
+              ),
             ),
-          ),
-          body: MeridianPushedRouteScope(
-            child: SafeArea(
-              child: RoutingScreen(controller: widget.controller),
-            ),
-          ),
-        ),
+          );
+          if (isGlass) {
+            return MeridianGlassBackground(
+              backdrop: backdrop,
+              dark: isDark,
+              child: scaffold,
+            );
+          }
+          return scaffold;
+        },
       ),
     );
+  }
+
+  Future<void> _pickPerAppPackages() async {
+    await showDialog<List<String>>(
+      context: context,
+      builder: (_) => PerAppProxyDialog(controller: widget.controller),
+    );
+    if (mounted) setState(() {});
   }
 
   @override
@@ -345,8 +403,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 actions: [
                   FilledButton.icon(
                     onPressed: _saveAll,
-                    icon: const Icon(Icons.check_rounded, size: 17),
-                    label: const Text('保存并应用'),
+                    icon: Icon(
+                      _hasUnsavedChanges
+                          ? Icons.save_outlined
+                          : Icons.check_rounded,
+                      size: 17,
+                    ),
+                    label: Text(_hasUnsavedChanges ? '保存并应用 · 未保存' : '保存并应用'),
                   ),
                 ],
               ),
@@ -381,21 +444,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 10),
 
-              // 1. 基础网络：DNS / 绕过大陆只保留跳转入口，避免两个可编辑位置。
+              // 1. 基础网络：聚焦本机代理端口、API 与日志级别；移动端在底部保留路由页快捷入口。
               _SettingsSectionCard(
                 title: '基础网络',
                 icon: Icons.settings_input_component_rounded,
                 children: [
-                  _SettingRow(
-                    title: '远程 / 直连 DNS、绕过局域网与中国大陆',
-                    subtitle: '统一在「路由与 DNS」中编辑当前激活托管内核配置的分流规则',
-                    trailing: OutlinedButton.icon(
-                      onPressed: _openRouting,
-                      icon: const Icon(Icons.alt_route_rounded, size: 17),
-                      label: const Text('前往路由与 DNS 设置'),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
                   _responsiveFields(
                     isMobile: isMobile,
                     children: [
@@ -429,11 +482,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onChanged: (v) => setState(() => _allowLan = v),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _logLevel,
+                    decoration: const InputDecoration(labelText: '内核日志级别'),
+                    items: const [
+                      DropdownMenuItem(value: 'debug', child: Text('Debug')),
+                      DropdownMenuItem(value: 'info', child: Text('Info')),
+                      DropdownMenuItem(value: 'warn', child: Text('Warn')),
+                      DropdownMenuItem(value: 'error', child: Text('Error')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _logLevel = v);
+                    },
+                  ),
+                  if (isMobile) ...[
+                    const SizedBox(height: 12),
+                    Divider(height: 1, color: mc.borderSubtle),
+                    const SizedBox(height: 12),
+                    _SettingRow(
+                      title: '远程 / 直连 DNS、绕过局域网与中国大陆',
+                      subtitle: '统一在「路由与 DNS」中编辑当前激活托管内核配置的分流规则',
+                      trailing: OutlinedButton.icon(
+                        onPressed: _openRouting,
+                        icon: const Icon(Icons.alt_route_rounded, size: 17),
+                        label: const Text('前往路由与 DNS 设置'),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 12),
 
-              // 2. TUN 模式
+              // 2. TUN 模式（含移动端网络切换策略与分应用代理，均属 DeviceRuntimeSettings）
               _SettingsSectionCard(
                 title: 'TUN 模式',
                 icon: Icons.vpn_lock_rounded,
@@ -485,6 +567,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onChanged: (v) => setState(() => _tunStrictRoute = v),
                     ),
                   ),
+                  if (isMobile) ...[
+                    const SizedBox(height: 12),
+                    Divider(height: 1, color: mc.borderSubtle),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _androidNetworkSwitchBehavior,
+                      decoration: const InputDecoration(
+                        labelText: '网络切换（Wi-Fi / 移动数据）行为',
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'auto', child: Text('自动平滑切换')),
+                        DropdownMenuItem(
+                          value: 'reconnect',
+                          child: Text('自动重连隧道'),
+                        ),
+                        DropdownMenuItem(value: 'keep', child: Text('保持当前连接')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => _androidNetworkSwitchBehavior = v);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    Divider(height: 1, color: mc.borderSubtle),
+                    const SizedBox(height: 12),
+                    _buildPerAppProxySection(widget.controller.settings),
+                  ],
                 ],
               ),
               const SizedBox(height: 16),
@@ -547,6 +658,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             label: const Text('打开主题页'),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 12),
+                      Divider(height: 1, color: mc.borderSubtle),
+                      const SizedBox(height: 10),
+                      _SettingRow(
+                        title: '深色模式',
+                        subtitle: widget.controller.settings.darkMode
+                            ? '已使用深色外观'
+                            : '已使用浅色外观',
+                        onTap: () => widget.controller.toggleDarkMode(),
+                        trailing: Switch(
+                          value: widget.controller.settings.darkMode,
+                          mouseCursor: SystemMouseCursors.click,
+                          onChanged: (_) => widget.controller.toggleDarkMode(),
+                        ),
                       ),
                     ],
                   );
@@ -710,34 +836,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: _logLevel,
-                    decoration: const InputDecoration(labelText: '内核日志级别'),
-                    items: const [
-                      DropdownMenuItem(value: 'debug', child: Text('Debug')),
-                      DropdownMenuItem(value: 'info', child: Text('Info')),
-                      DropdownMenuItem(value: 'warn', child: Text('Warn')),
-                      DropdownMenuItem(value: 'error', child: Text('Error')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _logLevel = v);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  _SettingRow(
-                    title: '深色模式',
-                    subtitle: widget.controller.settings.darkMode
-                        ? '已使用深色外观'
-                        : '已使用浅色外观',
-                    onTap: () => widget.controller.toggleDarkMode(),
-                    trailing: Switch(
-                      value: widget.controller.settings.darkMode,
-                      mouseCursor: SystemMouseCursors.click,
-                      onChanged: (_) => widget.controller.toggleDarkMode(),
-                    ),
-                  ),
+
                   if (isWindowsDesktop) ...[
                     const SizedBox(height: 12),
                     Divider(height: 1, color: mc.borderSubtle),
@@ -805,27 +904,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         label: Text(_batteryIgnoring ? '已允许' : '前往设置'),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      initialValue: _androidNetworkSwitchBehavior,
-                      decoration: const InputDecoration(
-                        labelText: '网络切换（Wi-Fi / 移动数据）行为',
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'auto', child: Text('自动平滑切换')),
-                        DropdownMenuItem(
-                          value: 'reconnect',
-                          child: Text('自动重连隧道'),
-                        ),
-                        DropdownMenuItem(value: 'keep', child: Text('保持当前连接')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() => _androidNetworkSwitchBehavior = v);
-                        }
-                      },
                     ),
                   ],
                 ],
@@ -916,6 +994,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
         for (var i = 0; i < children.length; i++) ...[
           if (i > 0) const SizedBox(width: 12),
           Expanded(child: children[i]),
+        ],
+      ],
+    );
+  }
+
+  /// Android 分应用代理（属于 DeviceRuntimeSettings，切换配置方案不影响它）。
+  Widget _buildPerAppProxySection(AppSettings s) {
+    final mc = context.mc;
+    final selectedCount = s.perAppProxyPackages.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '分应用代理（Android）',
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+            color: mc.inkPrimary,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          '控制哪些应用走系统 VPN。白名单 / 黑名单变化后立即重载内核生效。',
+          style: TextStyle(fontSize: 11.5, height: 1.5, color: mc.inkSecondary),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final mode in PerAppProxyMode.values)
+              ChoiceChip(
+                label: Text(
+                  switch (mode) {
+                    PerAppProxyMode.all => '全部应用代理',
+                    PerAppProxyMode.allowlist => '仅选中应用代理（白名单）',
+                    PerAppProxyMode.disallowlist => '绕过选中应用（黑名单）',
+                  },
+                  style: const TextStyle(fontSize: 12),
+                ),
+                selected: s.perAppProxyMode == mode,
+                onSelected: (_) async {
+                  await widget.controller.updateSettings(
+                    s.copyWith(perAppProxyMode: mode),
+                    reloadCore: true,
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            MeridianPill(
+              icon: Icons.apps_rounded,
+              text: '已选 $selectedCount 个应用',
+              fg: mc.inkSecondary,
+              mono: false,
+            ),
+            OutlinedButton.icon(
+              onPressed: s.perAppProxyMode == PerAppProxyMode.all
+                  ? null
+                  : _pickPerAppPackages,
+              icon: const Icon(Icons.playlist_add_check_rounded, size: 16),
+              label: const Text('选择应用', style: TextStyle(fontSize: 12.5)),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 32),
+              ),
+            ),
+          ],
+        ),
+        if (s.perAppProxyMode == PerAppProxyMode.allowlist &&
+            selectedCount == 0) ...[
+          const SizedBox(height: 6),
+          Text(
+            '白名单至少需要选择一个已安装应用，否则内核会拒绝启动。',
+            style: TextStyle(fontSize: 10.5, color: mc.warning),
+          ),
         ],
       ],
     );

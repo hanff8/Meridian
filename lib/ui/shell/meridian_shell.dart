@@ -185,10 +185,8 @@ class _MeridianShellState extends State<MeridianShell> {
       MeridianTab.substore => SubStoreScreen(controller: ctrl),
       MeridianTab.settings => SettingsScreen(
         controller: ctrl,
-        // 桌面在壳内切页签；移动端设置页自身负责压栈，传 null 即可。
-        onOpenRouting: _isDesktop && !pushed
-            ? () => _openTab(MeridianTab.routing)
-            : null,
+        // 统一由壳层切页签（桌面）或压带玻璃背景的标准路由（移动端）。
+        onOpenRouting: () => _openTab(MeridianTab.routing),
       ),
       MeridianTab.tools => ToolsScreen(controller: ctrl, onOpenTab: _openTab),
     };

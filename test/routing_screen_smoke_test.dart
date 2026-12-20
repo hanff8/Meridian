@@ -114,22 +114,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('托管配置下 5 个页签正常渲染且可编辑 DNS 与最终出站', (tester) async {
+  testWidgets('托管配置下 3 个页签正常渲染且可编辑 DNS 与最终出站', (tester) async {
     await pumpRouting(tester, _managedController);
 
-    expect(find.text('DNS 设置'), findsWidgets);
+    expect(find.text('DNS'), findsWidgets);
     expect(find.textContaining('当前托管配置'), findsOneWidget);
     expect(find.text('远程代理 DNS'), findsOneWidget);
     expect(find.text('国内直连 DNS'), findsOneWidget);
     expect(find.text(_managedController.settings.remoteDns), findsOneWidget);
 
-    for (final tab in const ['DNS 规则', '路由策略', '路由规则', '规则集']) {
+    for (final tab in const ['路由', '规则集']) {
       await tester.tap(find.text(tab).first);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: '切到 $tab 异常');
     }
 
-    await tester.tap(find.text('路由策略').first);
+    await tester.tap(find.text('路由').first);
     await tester.pumpAndSettle();
     final dropdown = tester.widget<DropdownButtonFormField<String>>(
       find.byWidgetPredicate(
@@ -146,12 +146,9 @@ void main() {
 
     expect(find.textContaining('当前为原生直通配置'), findsWidgets);
 
-    await tester.tap(find.text('DNS 规则').first);
+    await tester.tap(find.text('路由').first);
     await tester.pumpAndSettle();
     expect(find.textContaining('当前为原生直通配置'), findsWidgets);
-
-    await tester.tap(find.text('路由策略').first);
-    await tester.pumpAndSettle();
     final dropdown = tester.widget<DropdownButtonFormField<String>>(
       find.byWidgetPredicate(
         (w) =>
@@ -165,7 +162,7 @@ void main() {
   testWidgets('托管配置中的自定义策略组出现在 route.final 候选中', (tester) async {
     await pumpRouting(tester, _customGroupController);
 
-    await tester.tap(find.text('路由策略').first);
+    await tester.tap(find.text('路由').first);
     await tester.pumpAndSettle();
     await tester.tap(
       find.byWidgetPredicate(

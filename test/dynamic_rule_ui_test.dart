@@ -20,6 +20,7 @@ import 'package:meridian/ui/screens/routing_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 import 'package:meridian/ui/widgets/dynamic_rule_dialog.dart';
 import 'package:meridian/ui/widgets/meridian_dialog.dart';
+import 'package:meridian/ui/widgets/route_strategy_panel.dart';
 import 'package:meridian/ui/widgets/rule_set_picker.dart';
 
 /// 动态规则的状态层 + UI 入口测试。
@@ -468,7 +469,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('路由规则').first);
+      await tester.tap(find.text('路由').first);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('新增路由规则'),
+        300,
+        scrollable: find
+            .ancestor(
+              of: find.byType(RouteStrategyPanel),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('动态规则 (Loon/Surge)'), findsNothing);
@@ -490,7 +502,7 @@ void main() {
       expect(find.text('高级规则 (sing-box)'), findsOneWidget);
     });
 
-    testWidgets('混合模式下统一「新增路由规则」仍可用且自动置顶', (tester) async {
+    testWidgets('原生直通模式下统一「新增路由规则」仍可用且自动置顶', (tester) async {
       tester.view.physicalSize = const Size(1200, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(() {
@@ -505,7 +517,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('路由规则').first);
+      await tester.tap(find.text('路由').first);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('新增路由规则'),
+        300,
+        scrollable: find
+            .ancestor(
+              of: find.byType(RouteStrategyPanel),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
 
       expect(find.textContaining('当前为原生直通配置'), findsWidgets);
@@ -515,7 +538,7 @@ void main() {
           matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
         ),
       );
-      expect(button.onPressed, isNotNull, reason: '混合模式也允许新增置顶路由规则');
+      expect(button.onPressed, isNotNull, reason: '原生直通模式也允许新增置顶路由规则');
     });
   });
 }

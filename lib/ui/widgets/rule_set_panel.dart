@@ -331,7 +331,8 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
       children: [
         Text(
           '占位符：{kind} 自动推导 geoip / geosite，{tag} 为规则集 tag，'
-          '{ext} 为 srs / json。主源不可用时按下方自定义源顺序回退。',
+          '{ext} 为 srs / json。主源不可用时按下方自定义源顺序回退；'
+          '下载源与代理偏好属于全局软件设置，切换原生直通配置不影响下载。',
           style: TextStyle(fontSize: 10.5, height: 1.5, color: mc.inkMuted),
         ),
         const SizedBox(height: 10),

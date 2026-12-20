@@ -170,7 +170,7 @@ void main() {
       await tester.tap(find.text('设置'));
       await tester.pumpAndSettle();
 
-      expect(find.text('前往路由与 DNS 设置'), findsOneWidget);
+      expect(find.text('前往路由与 DNS 设置'), findsNothing);
       expect(find.text('核心版本管理'), findsOneWidget);
       expect(find.text('管理内核版本'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -178,7 +178,7 @@ void main() {
   });
 
   group('配置单一事实来源', () {
-    testWidgets('路由页展示当前托管内核配置并保留策略页签', (tester) async {
+    testWidgets('路由页展示当前托管内核配置并保留路由页签', (tester) async {
       setSize(tester, const Size(1200, 900));
       await tester.pumpWidget(
         app(Scaffold(body: RoutingScreen(controller: controller))),
@@ -188,15 +188,17 @@ void main() {
       expect(find.textContaining('当前托管配置'), findsOneWidget);
       expect(find.text('路由编辑'), findsNothing);
 
-      // 绕过大陆归口到「路由策略」页签。
-      await tester.tap(find.text('路由策略').first);
+      // 绕过大陆归口到「路由」页签。
+      await tester.tap(find.text('路由').first);
       await tester.pumpAndSettle();
       expect(find.textContaining('绕过局域网与中国大陆地址'), findsOneWidget);
     });
 
-    testWidgets('设置页通过 onOpenRouting 跳到路由页', (tester) async {
+    testWidgets('移动端设置页通过 onOpenRouting 跳到路由页', (tester) async {
+      AppSettings.debugPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppSettings.debugPlatformOverride = null);
       var jumped = false;
-      setSize(tester, const Size(1200, 900));
+      setSize(tester, const Size(400, 900));
       await tester.pumpWidget(
         app(
           Scaffold(
@@ -213,7 +215,10 @@ void main() {
       expect(find.text('远程代理 DNS'), findsNothing);
       expect(find.text('国内直连 DNS'), findsNothing);
 
-      await tester.tap(find.text('前往路由与 DNS 设置'));
+      final btn = find.text('前往路由与 DNS 设置');
+      await tester.ensureVisible(btn);
+      await tester.pumpAndSettle();
+      await tester.tap(btn);
       await tester.pumpAndSettle();
       expect(jumped, isTrue);
       expect(tester.takeException(), isNull);
