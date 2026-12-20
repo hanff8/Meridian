@@ -12,6 +12,8 @@ class MeridianMotion {
   static const Curve emphasizedAccelerate = Cubic(0.3, 0.0, 0.8, 0.15);
   static const Curve standard = Cubic(0.2, 0.0, 0.0, 1.0);
   static const Curve standardDecelerate = Curves.easeOutCubic;
+  // 液态滑动曲线（起手干脆、末端丝滑落位，无过冲）
+  static const Curve liquidGlide = Cubic(0.16, 1.0, 0.30, 1.0);
 
   // M3 时长阶梯
   static const Duration short1 = Duration(milliseconds: 100);
