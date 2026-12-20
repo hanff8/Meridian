@@ -196,6 +196,7 @@ class _MeridianCrossFadeStackState extends State<MeridianCrossFadeStack>
     ];
 
     return ClipRect(
+      clipBehavior: isTransitioning ? Clip.hardEdge : Clip.none,
       child: Stack(
         fit: StackFit.expand,
         children: [
