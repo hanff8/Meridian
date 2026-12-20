@@ -1908,8 +1908,9 @@ class _NavBadgePill extends StatelessWidget {
 /// 侧边栏底部的运行状态坞：状态与端口跟随 AppController，速率读数单独监听
 /// 遥测 Notifier 且仅在上下行速率变动时重建。
 ///
-/// 在 Liquid Glass 模式下直接使用轻量半透明内嵌容器，绝不嵌套第二层
-/// [MeridianGlassSurface] / [BackdropFilter]，确保悬浮侧边栏只消耗一次背景拷贝。
+/// 在 Liquid Glass 模式下使用轻量半透明渐变内嵌容器配合 [MeridianSpecularRim]
+/// 镜面边缘，绝不嵌套第二层 [MeridianGlassSurface] / [BackdropFilter]，
+/// 确保悬浮侧边栏只消耗一次背景拷贝。
 class _SidebarStatusDock extends StatelessWidget {
   const _SidebarStatusDock({
     required this.controller,
@@ -1928,15 +1929,39 @@ class _SidebarStatusDock extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final isGlass = context.isLiquidGlass;
     final mc = context.mc;
+    final dockAccent = connected ? mc.signalUp : colorScheme.primary;
 
     final decoration = isGlass
         ? BoxDecoration(
-            color: Colors.white.withValues(alpha: isDark ? 0.06 : 0.34),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: isDark ? 0.12 : 0.50),
-              width: 1,
-            ),
+            gradient: isDark
+                ? LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Colors.white.withValues(alpha: connected ? 0.16 : 0.13),
+                      dockAccent.withValues(alpha: connected ? 0.10 : 0.06),
+                      Colors.white.withValues(alpha: 0.04),
+                    ],
+                    stops: const [0.0, 0.55, 1.0],
+                  )
+                : LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Colors.white.withValues(alpha: 0.72),
+                      dockAccent.withValues(alpha: connected ? 0.12 : 0.07),
+                      Colors.white.withValues(alpha: 0.42),
+                    ],
+                    stops: const [0.0, 0.58, 1.0],
+                  ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.06),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
           )
         : BoxDecoration(
             color: isDark
@@ -1948,102 +1973,159 @@ class _SidebarStatusDock extends StatelessWidget {
             ),
           );
 
+    final statusDotShadows = isGlass && connected
+        ? [
+            BoxShadow(
+              color: mc.signalUp.withValues(alpha: 0.55),
+              blurRadius: 8,
+              spreadRadius: 1,
+            ),
+          ]
+        : null;
+
+    Widget wrapGlassRim(Widget card) {
+      if (!isGlass) return card;
+      return MeridianSpecularRim(
+        radius: 14,
+        dark: isDark,
+        highlighted: connected,
+        accent: dockAccent,
+        child: card,
+      );
+    }
+
     if (compact) {
       return Tooltip(
         message:
             '${controller.lifecycleState.label} · :${controller.effectiveMixedPort}',
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: decoration,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedContainer(
-                duration: MeridianMotion.duration(
-                  context,
-                  MeridianMotion.medium1,
+        child: wrapGlassRim(
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: decoration,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: MeridianMotion.duration(
+                    context,
+                    MeridianMotion.medium1,
+                  ),
+                  curve: MeridianMotion.standard,
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: connected ? mc.signalUp : mc.inkMuted,
+                    shape: BoxShape.circle,
+                    boxShadow: statusDotShadows,
+                  ),
                 ),
-                curve: MeridianMotion.standard,
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: connected ? mc.signalUp : mc.inkMuted,
-                  shape: BoxShape.circle,
+                const SizedBox(height: 6),
+                Icon(
+                  Icons.speed_rounded,
+                  size: 15,
+                  color: connected ? mc.accent : colorScheme.onSurfaceVariant,
                 ),
-              ),
-              const SizedBox(height: 6),
-              Icon(
-                Icons.speed_rounded,
-                size: 15,
-                color: connected ? mc.accent : colorScheme.onSurfaceVariant,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      decoration: decoration,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              AnimatedContainer(
-                duration: MeridianMotion.duration(
-                  context,
-                  MeridianMotion.medium1,
-                ),
-                curve: MeridianMotion.standard,
-                width: 7.5,
-                height: 7.5,
-                decoration: BoxDecoration(
-                  color: connected ? mc.signalUp : mc.inkMuted,
-                  shape: BoxShape.circle,
+    final portText = Text(
+      ': ${controller.effectiveMixedPort}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: isGlass
+          ? MeridianTheme.tabular(
+              size: 11.5,
+              weight: FontWeight.w600,
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.86)
+                  : colorScheme.onSurface.withValues(alpha: 0.82),
+            )
+          : MeridianTheme.tabular(
+              size: 12,
+              color: colorScheme.onSurfaceVariant,
+            ),
+    );
+
+    final Widget portBadge = isGlass
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 1.5),
+            decoration: ShapeDecoration(
+              shape: StadiumBorder(
+                side: BorderSide(
+                  color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.68),
+                  width: 0.75,
                 ),
               ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  controller.lifecycleState.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: isDark ? 0.14 : 0.68),
+                  Colors.white.withValues(alpha: isDark ? 0.05 : 0.34),
+                ],
+              ),
+            ),
+            child: portText,
+          )
+        : portText;
+
+    return wrapGlassRim(
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: decoration,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                AnimatedContainer(
+                  duration: MeridianMotion.duration(
+                    context,
+                    MeridianMotion.medium1,
+                  ),
+                  curve: MeridianMotion.standard,
+                  width: 7.5,
+                  height: 7.5,
+                  decoration: BoxDecoration(
+                    color: connected ? mc.signalUp : mc.inkMuted,
+                    shape: BoxShape.circle,
+                    boxShadow: statusDotShadows,
                   ),
                 ),
-              ),
-              const SizedBox(width: 4),
-              Flexible(
-                flex: 0,
-                child: Text(
-                  ': ${controller.effectiveMixedPort}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: MeridianTheme.tabular(
-                    size: 12,
-                    color: colorScheme.onSurfaceVariant,
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    controller.lifecycleState.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 9),
-          Divider(
-            height: 1,
-            color: isGlass
-                ? (isDark
-                      ? Colors.white.withValues(alpha: 0.12)
-                      : Colors.black.withValues(alpha: 0.08))
-                : colorScheme.outlineVariant,
-          ),
-          const SizedBox(height: 9),
-          _SidebarThroughputRow(telemetry: controller.telemetry),
-        ],
+                const SizedBox(width: 4),
+                Flexible(flex: 0, child: portBadge),
+              ],
+            ),
+            const SizedBox(height: 9),
+            Divider(
+              height: 1,
+              color: isGlass
+                  ? (isDark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : Colors.black.withValues(alpha: 0.08))
+                  : colorScheme.outlineVariant,
+            ),
+            const SizedBox(height: 9),
+            _SidebarThroughputRow(telemetry: controller.telemetry),
+          ],
+        ),
       ),
     );
   }
