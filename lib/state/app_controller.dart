@@ -29,6 +29,7 @@ import '../core/engine/subprocess_engine.dart';
 import '../core/models/app_preferences.dart';
 import '../core/models/app_settings.dart';
 import '../core/models/app_settings_bundle.dart';
+import '../core/models/dashboard_layout.dart';
 import '../core/models/device_runtime_settings.dart';
 import '../core/models/dns_connection_record.dart';
 import '../core/models/dns_route_options.dart';
@@ -3025,6 +3026,52 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 当前生效的控制台磁贴布局（未自定义时返回默认布局）。
+  List<DashboardTileConfig> get dashboardTiles =>
+      _preferences.dashboardTiles.isEmpty
+      ? kDefaultDashboardLayout
+      : normalizeDashboardLayout(_preferences.dashboardTiles);
+
+  /// 是否已保存自定义控制台磁贴布局。
+  bool get hasCustomDashboardLayout => _preferences.dashboardTiles.isNotEmpty;
+
+  /// 更新并持久化控制台磁贴布局（自动去重并补齐缺失磁贴）。
+  Future<void> updateDashboardTiles(List<DashboardTileConfig> tiles) async {
+    final normalized = normalizeDashboardLayout(tiles);
+    _preferences = _preferences.copyWith(dashboardTiles: normalized);
+    notifyListeners();
+    await _persistAppSettingsBundle();
+  }
+
+  /// 重置控制台磁贴布局为默认 Bento 布局。
+  Future<void> resetDashboardTiles() async {
+    if (_preferences.dashboardTiles.isEmpty) return;
+    _preferences = _preferences.copyWith(
+      dashboardTiles: const <DashboardTileConfig>[],
+    );
+    notifyListeners();
+    await _persistAppSettingsBundle();
+  }
+
+  /// 指定页面是否启用网格视图。
+  bool isGridView(String key) => _preferences.gridViewModes[key] ?? false;
+
+  /// 设置并持久化指定页面的网格视图开关。
+  Future<void> setGridView(String key, bool enabled) async {
+    final trimmed = key.trim();
+    if (trimmed.isEmpty) return;
+    if ((_preferences.gridViewModes[trimmed] ?? false) == enabled) return;
+    final next = Map<String, bool>.from(_preferences.gridViewModes);
+    if (enabled) {
+      next[trimmed] = true;
+    } else {
+      next.remove(trimmed);
+    }
+    _preferences = _preferences.copyWith(gridViewModes: next);
+    notifyListeners();
+    await _persistAppSettingsBundle();
+  }
+
   /// 更新纯客户端软件偏好（主题、托盘、启动、引擎路径、Sub-Store、规则集镜像等）。
   Future<void> updatePreferences(
     AppPreferences updated, {
@@ -3084,9 +3131,11 @@ class AppController extends ChangeNotifier {
     final logLevelChanged = previousLogLevel != nextLogLevel;
     final normalized = updated.copyWith(logLevel: nextLogLevel);
 
-    _preferences = AppPreferences.fromLegacyAppSettings(
-      normalized,
-    ).copyWith(strategyGroupIcons: _preferences.strategyGroupIcons);
+    _preferences = AppPreferences.fromLegacyAppSettings(normalized).copyWith(
+      strategyGroupIcons: _preferences.strategyGroupIcons,
+      dashboardTiles: _preferences.dashboardTiles,
+      gridViewModes: _preferences.gridViewModes,
+    );
     _runtimeSettings = DeviceRuntimeSettings.fromLegacyAppSettings(normalized);
     _coreLogs.setMinLevel(nextLogLevel);
 

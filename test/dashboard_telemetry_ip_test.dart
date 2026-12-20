@@ -11,6 +11,7 @@ import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/dashboard_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 import 'package:meridian/ui/widgets/meridian_components.dart';
+import 'package:meridian/ui/widgets/meridian_globe.dart';
 
 String _tmpDir(String name) {
   final dir = Directory('${Directory.systemTemp.path}/merdian_test_$name');
@@ -116,6 +117,51 @@ void main() {
       );
       expect(empty.locationLabel, '未知地区');
       expect(empty.ispLabel, '未知运营商');
+      expect(empty.hasCoordinates, isFalse);
+      expect(empty.resolvedCoordinates, isNull);
+    });
+
+    test('精确坐标优先于国家中心点回退', () {
+      final exact = OutboundIpInfo(
+        ip: '203.0.113.42',
+        countryCode: 'JP',
+        latitude: 34.6937,
+        longitude: 135.5023,
+        checkedAt: DateTime(2026, 12, 5),
+      );
+      expect(exact.hasCoordinates, isTrue);
+      expect(exact.resolvedLatitude, closeTo(34.6937, 0.0001));
+      expect(exact.resolvedLongitude, closeTo(135.5023, 0.0001));
+
+      final fallback = OutboundIpInfo(
+        ip: '203.0.113.43',
+        countryCode: 'sg',
+        checkedAt: DateTime(2026, 12, 5),
+      );
+      expect(fallback.hasCoordinates, isFalse);
+      expect(fallback.resolvedLatitude, closeTo(1.35, 0.01));
+      expect(fallback.resolvedLongitude, closeTo(103.82, 0.01));
+    });
+
+    test('toJson / fromJson / == / hashCode 往返一致', () {
+      final withCoords = OutboundIpInfo(
+        ip: '203.0.113.42',
+        country: '日本',
+        countryCode: 'JP',
+        region: '东京都',
+        city: '东京',
+        isp: 'Cloudflare, Inc.',
+        asn: 'AS13335',
+        org: 'Cloudflare, Inc.',
+        latencyMs: 42,
+        checkedAt: DateTime(2026, 12, 5, 10, 30),
+        outboundTag: 'JP-02',
+        latitude: 35.6895,
+        longitude: 139.6917,
+      );
+      final roundTrip = OutboundIpInfo.fromJson(withCoords.toJson());
+      expect(roundTrip, withCoords);
+      expect(roundTrip.hashCode, withCoords.hashCode);
     });
   });
 
@@ -126,7 +172,8 @@ void main() {
       final info = OutboundIpDetector.parseIpSb(
         '{"ip":"203.0.113.7","country":"Japan","country_code":"JP",'
         '"region":"Tokyo","city":"Tokyo","isp":"Cloudflare, Inc.",'
-        '"asn":13335,"organization":"Cloudflare, Inc."}',
+        '"asn":13335,"organization":"Cloudflare, Inc.",'
+        '"latitude":35.6895,"longitude":"139.6917"}',
         88,
         checkedAt,
         'auto',
@@ -137,12 +184,16 @@ void main() {
       expect(info.asn, 'AS13335');
       expect(info.latencyMs, 88);
       expect(info.outboundTag, 'auto');
+      expect(info.hasCoordinates, isTrue);
+      expect(info.latitude, closeTo(35.6895, 0.0001));
+      expect(info.longitude, closeTo(139.6917, 0.0001));
     });
 
     test('ipwho.is', () {
       final info = OutboundIpDetector.parseIpWhoIs(
         '{"ip":"198.51.100.9","success":true,"country":"Singapore",'
         '"country_code":"SG","region":"Singapore","city":"Singapore",'
+        '"latitude":1.3521,"longitude":103.8198,'
         '"connection":{"asn":13335,"org":"Cloudflare","isp":"Cloudflare"}}',
         61,
         checkedAt,
@@ -152,6 +203,9 @@ void main() {
       expect(info!.ip, '198.51.100.9');
       expect(info.countryCode, 'SG');
       expect(info.ispLabel, 'AS13335 Cloudflare');
+      expect(info.hasCoordinates, isTrue);
+      expect(info.latitude, closeTo(1.3521, 0.0001));
+      expect(info.longitude, closeTo(103.8198, 0.0001));
     });
 
     test('ip-api.com 的 as 字段拆出 ASN 与组织', () {
@@ -159,7 +213,7 @@ void main() {
         '{"status":"success","query":"192.0.2.55","country":"美国",'
         '"countryCode":"US","regionName":"加利福尼亚","city":"洛杉矶",'
         '"isp":"Cloudflare, Inc.","org":"Cloudflare, Inc.",'
-        '"as":"AS13335 Cloudflare, Inc."}',
+        '"as":"AS13335 Cloudflare, Inc.","lat":34.0522,"lon":-118.2437}',
         120,
         checkedAt,
         'US-01',
@@ -169,6 +223,9 @@ void main() {
       expect(info.locationLabel, '美国 · 洛杉矶');
       expect(info.asn, 'AS13335');
       expect(info.ispLabel, 'AS13335 Cloudflare, Inc.');
+      expect(info.hasCoordinates, isTrue);
+      expect(info.latitude, closeTo(34.0522, 0.0001));
+      expect(info.longitude, closeTo(-118.2437, 0.0001));
     });
 
     test('Cloudflare trace 的 key=value', () {
@@ -183,6 +240,9 @@ void main() {
       expect(info!.ip, '203.0.113.99');
       expect(info.countryCode, 'JP');
       expect(info.locationLabel, 'JP');
+      expect(info.hasCoordinates, isFalse);
+      expect(info.resolvedLatitude, closeTo(35.68, 0.01));
+      expect(info.resolvedLongitude, closeTo(139.69, 0.01));
     });
 
     test('失败/非法响应返回 null', () {
@@ -472,6 +532,14 @@ void main() {
       expect(find.text('AS13335 Cloudflare, Inc.'), findsOneWidget);
       expect(find.text('42 ms'), findsOneWidget);
       expect(find.text('重新检测'), findsOneWidget);
+      final globePaint = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .where((w) => w.painter is MeridianGlobe)
+          .single;
+      final globe = globePaint.painter! as MeridianGlobe;
+      expect(globe.latitude, closeTo(35.68, 0.01));
+      expect(globe.longitude, closeTo(139.69, 0.01));
+      expect(globe.locationLabel, 'JP · 东京');
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.byTooltip('隐藏 IP'));

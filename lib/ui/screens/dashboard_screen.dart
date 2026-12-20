@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassQuality, GlassSwitch;
 
 import '../../core/models/app_settings.dart';
+import '../../core/models/dashboard_layout.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../core/net/outbound_ip_detector.dart';
 import '../../state/app_controller.dart';
@@ -16,7 +17,7 @@ import '../widgets/meridian_globe.dart';
 import 'routing_screen.dart';
 
 /// 控制台。宽屏并排显示连接控制和遥测，窄屏优先显示当前出口与常用开关。
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     required this.controller,
@@ -40,14 +41,22 @@ class DashboardScreen extends StatelessWidget {
   final VoidCallback? onOpenRouting;
 
   @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  bool _editMode = false;
+
+  @override
   Widget build(BuildContext context) {
     return _ActiveDashboardListener(
-      controller: controller,
+      controller: widget.controller,
       builder: (context) => _buildContent(context),
     );
   }
 
   Widget _buildContent(BuildContext context) {
+    final controller = widget.controller;
     final size = MediaQuery.sizeOf(context);
     final shortDesktop = size.width >= 820 && size.height < 850;
     final padding = MeridianTheme.pagePadding(context);
@@ -79,12 +88,15 @@ class DashboardScreen extends StatelessWidget {
                   MediaQuery.sizeOf(context).width >= 820 &&
                   scale <= 1.05;
               final medium = !wide && width >= 680;
+              final compactHeader = width < 480;
               final gap = width < 600 || shortDesktop ? 12.0 : 14.0;
+              final useCustomGrid =
+                  _editMode || controller.hasCustomDashboardLayout;
               final controls = _ControlBentoCluster(
                 controller: controller,
-                onOpenRouting: onOpenRouting,
+                onOpenRouting: widget.onOpenRouting,
                 tileGap: gap,
-                expandToFill: wide,
+                expandToFill: wide && !useCustomGrid,
                 tight: shortDesktop && wide,
               );
               final traffic = RepaintBoundary(
@@ -104,15 +116,15 @@ class DashboardScreen extends StatelessWidget {
               );
               final outlet = _CurrentOutboundBar(
                 controller: controller,
-                onTap: onOpenNodes,
+                onTap: widget.onOpenNodes,
               );
               final ip = _OutboundIpCard(controller: controller);
               final metrics = _TelemetryMatrix(
                 controller: controller,
                 gap: gap,
                 shortHeight: shortDesktop,
-                onOpenConnections: onOpenConnections,
-                onOpenDns: onOpenDns,
+                onOpenConnections: widget.onOpenConnections,
+                onOpenDns: widget.onOpenDns,
               );
               final hero = _TrafficHeroCard(controller: controller);
               final heroRowHeight =
@@ -120,6 +132,89 @@ class DashboardScreen extends StatelessWidget {
                       ? 246.0
                       : (AppSettings.isMobileHost ? 296.0 : 288.0)) *
                   scale.clamp(1.0, 1.2);
+              final customHeroHeight =
+                  ((shortDesktop ? 226.0 : 248.0) * scale.clamp(1.0, 1.12))
+                      .clamp(220.0, 280.0);
+              final actionShape = glass ? const StadiumBorder() : null;
+              final actionBorder = BorderSide(
+                color: glass
+                    ? mc.onOcean.withValues(alpha: dark ? .18 : .8)
+                    : mc.border,
+              );
+              final editFg = _editMode
+                  ? mc.accent
+                  : (glass ? mc.inkPrimary : mc.inkSecondary);
+              final editBg = _editMode
+                  ? mc.accentSoft
+                  : (glass ? mc.surface.withValues(alpha: .68) : mc.surface);
+              final resetButton = _editMode && controller.hasCustomDashboardLayout
+                  ? (compactHeader
+                        ? IconButton(
+                            key: const ValueKey('dashboard-reset-tiles'),
+                            tooltip: '恢复默认',
+                            onPressed: controller.resetDashboardTiles,
+                            icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                            color: mc.inkSecondary,
+                            visualDensity: VisualDensity.compact,
+                          )
+                        : TextButton.icon(
+                            key: const ValueKey('dashboard-reset-tiles'),
+                            onPressed: controller.resetDashboardTiles,
+                            icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                            label: const Text('恢复默认'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: mc.inkSecondary,
+                              backgroundColor: glass
+                                  ? mc.surface.withValues(alpha: .68)
+                                  : mc.surface,
+                              shape: actionShape,
+                              side: actionBorder,
+                              minimumSize: const Size(0, 40),
+                            ),
+                          ))
+                  : null;
+              final editButton = compactHeader
+                  ? IconButton(
+                      key: const ValueKey('dashboard-edit-tiles'),
+                      tooltip: _editMode ? '完成' : '编辑磁贴',
+                      onPressed: () => setState(() => _editMode = !_editMode),
+                      icon: Icon(
+                        _editMode
+                            ? Icons.check_rounded
+                            : Icons.dashboard_customize_outlined,
+                        size: 18,
+                      ),
+                      color: editFg,
+                      style: IconButton.styleFrom(
+                        backgroundColor: editBg,
+                        shape: actionShape,
+                        side: actionBorder,
+                        minimumSize: const Size(38, 38),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    )
+                  : TextButton.icon(
+                      key: const ValueKey('dashboard-edit-tiles'),
+                      onPressed: () => setState(() => _editMode = !_editMode),
+                      icon: Icon(
+                        _editMode
+                            ? Icons.check_rounded
+                            : Icons.dashboard_customize_outlined,
+                        size: 17,
+                      ),
+                      label: Text(_editMode ? '完成' : '编辑磁贴'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: editFg,
+                        backgroundColor: editBg,
+                        shape: actionShape,
+                        side: _editMode
+                            ? BorderSide(
+                                color: mc.accent.withValues(alpha: 0.4),
+                              )
+                            : actionBorder,
+                        minimumSize: const Size(0, 40),
+                      ),
+                    );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -136,11 +231,18 @@ class DashboardScreen extends StatelessWidget {
                             color: context.mc.inkSecondary,
                           ),
                         ),
+                      if (resetButton != null) ...[
+                        const SizedBox(width: 6),
+                        resetButton,
+                      ],
+                      const SizedBox(width: 6),
+                      editButton,
+                      const SizedBox(width: 6),
                       Flexible(
                         child: Align(
                           alignment: Alignment.centerRight,
                           child: TextButton.icon(
-                            onPressed: onOpenProfiles,
+                            onPressed: widget.onOpenProfiles,
                             icon: const Icon(Icons.layers_outlined, size: 18),
                             label: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -163,14 +265,8 @@ class DashboardScreen extends StatelessWidget {
                               backgroundColor: glass
                                   ? mc.surface.withValues(alpha: .68)
                                   : mc.surface,
-                              shape: glass ? const StadiumBorder() : null,
-                              side: BorderSide(
-                                color: glass
-                                    ? mc.onOcean.withValues(
-                                        alpha: dark ? .18 : .8,
-                                      )
-                                    : mc.border,
-                              ),
+                              shape: actionShape,
+                              side: actionBorder,
                               minimumSize: const Size(0, 40),
                             ),
                           ),
@@ -179,7 +275,27 @@ class DashboardScreen extends StatelessWidget {
                     ],
                   ),
                   SizedBox(height: gap),
-                  if (wide) ...[
+                  if (useCustomGrid)
+                    _CustomizableBentoGrid(
+                      tiles: controller.dashboardTiles,
+                      editMode: _editMode,
+                      wide: wide,
+                      medium: medium,
+                      gap: gap,
+                      builders: <DashboardTileId, Widget>{
+                        DashboardTileId.hero: SizedBox(
+                          height: customHeroHeight,
+                          child: hero,
+                        ),
+                        DashboardTileId.controls: controls,
+                        DashboardTileId.traffic: traffic,
+                        DashboardTileId.outlet: outlet,
+                        DashboardTileId.ip: ip,
+                        DashboardTileId.metrics: metrics,
+                      },
+                      onUpdate: controller.updateDashboardTiles,
+                    )
+                  else if (wide) ...[
                     SizedBox(
                       height: heroRowHeight,
                       child: Row(
@@ -255,6 +371,341 @@ class DashboardScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 可自定义 Bento 磁贴网格（编辑模式支持拖拽排序、显隐与尺寸切换）
+// -----------------------------------------------------------------------------
+
+class _CustomizableBentoGrid extends StatelessWidget {
+  const _CustomizableBentoGrid({
+    required this.tiles,
+    required this.editMode,
+    required this.wide,
+    required this.medium,
+    required this.gap,
+    required this.builders,
+    required this.onUpdate,
+  });
+
+  final List<DashboardTileConfig> tiles;
+  final bool editMode;
+  final bool wide;
+  final bool medium;
+  final double gap;
+  final Map<DashboardTileId, Widget> builders;
+  final ValueChanged<List<DashboardTileConfig>> onUpdate;
+
+  int _spanFor(DashboardTileConfig tile) {
+    if (wide) return tile.size.desktopCols;
+    if (medium) return tile.size.mediumCols;
+    return 12;
+  }
+
+  void _toggleVisible(DashboardTileId id, bool visible) {
+    final next = [
+      for (final t in tiles) t.id == id ? t.copyWith(visible: visible) : t,
+    ];
+    onUpdate(next);
+  }
+
+  void _cycleSize(DashboardTileId id) {
+    final next = [
+      for (final t in tiles)
+        t.id == id ? t.copyWith(size: t.size.nextSize) : t,
+    ];
+    onUpdate(next);
+  }
+
+  void _reorder(DashboardTileId draggedId, DashboardTileId targetId) {
+    if (draggedId == targetId) return;
+    final next = List<DashboardTileConfig>.from(tiles);
+    final fromIndex = next.indexWhere((t) => t.id == draggedId);
+    final toIndex = next.indexWhere((t) => t.id == targetId);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return;
+    final moved = next.removeAt(fromIndex);
+    next.insert(toIndex, moved);
+    onUpdate(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final hiddenTiles = tiles.where((t) => !t.visible).toList();
+    final visibleTiles = tiles.where((t) => t.visible).toList();
+
+    final rows = <List<({DashboardTileConfig tile, int span})>>[];
+    var currentRow = <({DashboardTileConfig tile, int span})>[];
+    var currentCols = 0;
+
+    for (final tile in visibleTiles) {
+      final span = _spanFor(tile);
+      if (currentRow.isNotEmpty && currentCols + span > 12) {
+        rows.add(currentRow);
+        currentRow = <({DashboardTileConfig tile, int span})>[];
+        currentCols = 0;
+      }
+      currentRow.add((tile: tile, span: span));
+      currentCols += span;
+    }
+    if (currentRow.isNotEmpty) {
+      rows.add(currentRow);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (editMode && hiddenTiles.isNotEmpty) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: mc.surfaceRecessed,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: mc.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '已隐藏磁贴',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: mc.inkSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final tile in hiddenTiles)
+                      ActionChip(
+                        key: ValueKey('tile-restore-${tile.id.id}'),
+                        avatar: Icon(Icons.add_rounded, size: 15, color: mc.accent),
+                        label: Text(tile.id.label),
+                        onPressed: () => _toggleVisible(tile.id, true),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: gap),
+        ],
+        if (visibleTiles.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+            decoration: BoxDecoration(
+              color: mc.surfaceRecessed,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: mc.border),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              editMode ? '全部磁贴已隐藏，点击上方标签即可恢复显示。' : '当前未显示任何磁贴，点击右上角「编辑磁贴」恢复。',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: mc.inkMuted),
+            ),
+          )
+        else
+          for (var r = 0; r < rows.length; r++) ...[
+            if (r > 0) SizedBox(height: gap),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var c = 0; c < rows[r].length; c++) ...[
+                  if (c > 0) SizedBox(width: gap),
+                  Expanded(
+                    flex: rows[r][c].span,
+                    child: editMode
+                        ? _EditableBentoTile(
+                            tile: rows[r][c].tile,
+                            onCycleSize: () => _cycleSize(rows[r][c].tile.id),
+                            onHide: () => _toggleVisible(rows[r][c].tile.id, false),
+                            onReorder: _reorder,
+                            child: builders[rows[r][c].tile.id]!,
+                          )
+                        : builders[rows[r][c].tile.id]!,
+                  ),
+                ],
+              ],
+            ),
+          ],
+      ],
+    );
+  }
+}
+
+class _EditableBentoTile extends StatelessWidget {
+  const _EditableBentoTile({
+    required this.tile,
+    required this.onCycleSize,
+    required this.onHide,
+    required this.onReorder,
+    required this.child,
+  });
+
+  final DashboardTileConfig tile;
+  final VoidCallback onCycleSize;
+  final VoidCallback onHide;
+  final void Function(DashboardTileId draggedId, DashboardTileId targetId)
+  onReorder;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return DragTarget<DashboardTileId>(
+      onWillAcceptWithDetails: (details) => details.data != tile.id,
+      onAcceptWithDetails: (details) => onReorder(details.data, tile.id),
+      builder: (context, candidateData, rejectedData) {
+        final hovering = candidateData.isNotEmpty;
+        return Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: hovering
+                  ? mc.accent
+                  : mc.accent.withValues(alpha: 0.28),
+              width: hovering ? 2.0 : 1.0,
+            ),
+            color: hovering
+                ? mc.accentSoft.withValues(alpha: 0.35)
+                : mc.surfaceRecessed.withValues(alpha: 0.45),
+          ),
+          padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                height: 30,
+                child: Row(
+                  children: [
+                    Draggable<DashboardTileId>(
+                      key: ValueKey('tile-drag-${tile.id.id}'),
+                      data: tile.id,
+                      feedback: Material(
+                        color: Colors.transparent,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: mc.surface,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: mc.accent),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(tile.id.icon, size: 15, color: mc.accent),
+                              const SizedBox(width: 6),
+                              Text(
+                                tile.id.label,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: mc.inkPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      childWhenDragging: Opacity(
+                        opacity: 0.4,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Icon(
+                            Icons.drag_indicator_rounded,
+                            size: 16,
+                            color: mc.inkMuted,
+                          ),
+                        ),
+                      ),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.grab,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Icon(
+                            Icons.drag_indicator_rounded,
+                            size: 16,
+                            color: mc.inkSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Icon(tile.id.icon, size: 14, color: mc.accent),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        tile.id.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: mc.inkSecondary,
+                        ),
+                      ),
+                    ),
+                    Tooltip(
+                      message: '调整尺寸（当前：${tile.size.shortLabel}）',
+                      child: InkWell(
+                        key: ValueKey('tile-size-${tile.id.id}'),
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: onCycleSize,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: mc.accentSoft,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            tile.size.shortLabel,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: mc.accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    IconButton(
+                      key: ValueKey('tile-hide-${tile.id.id}'),
+                      tooltip: '隐藏磁贴',
+                      onPressed: onHide,
+                      icon: Icon(
+                        Icons.visibility_off_outlined,
+                        size: 15,
+                        color: mc.inkSecondary,
+                      ),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 26,
+                        height: 26,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 2),
+              child,
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -1135,6 +1586,21 @@ class _TrafficHeroCard extends StatelessWidget {
         ? 'sing-box'
         : controller.engineStatus.driverName;
     final radius = glass ? 24.0 : MeridianTheme.radiusCard;
+    final info = controller.outboundIpInfo;
+    final globeLabel = info == null
+        ? null
+        : () {
+            final code = info.countryCode.trim().toUpperCase();
+            final place = info.city.trim().isNotEmpty
+                ? info.city.trim()
+                : info.country.trim();
+            if (code.isNotEmpty && place.isNotEmpty && place != code) {
+              return '$code · $place';
+            }
+            if (code.isNotEmpty) return code;
+            if (place.isNotEmpty) return place;
+            return null;
+          }();
     final card = MeridianCard(
       radius: radius,
       padding: EdgeInsets.zero,
@@ -1156,6 +1622,9 @@ class _TrafficHeroCard extends StatelessWidget {
                     mc,
                     glass: glass,
                     connected: connected,
+                    latitude: info?.resolvedLatitude,
+                    longitude: info?.resolvedLongitude,
+                    locationLabel: globeLabel,
                   ),
                 ),
               ),

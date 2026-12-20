@@ -1,4 +1,5 @@
 import 'app_settings.dart';
+import 'dashboard_layout.dart';
 import 'dns_route_options.dart';
 
 /// 纯客户端软件偏好设置，与 sing-box 配置 schema 完全解耦。
@@ -31,6 +32,8 @@ class AppPreferences {
     this.ruleSetDownloadViaProxy = false,
     this.routeRuleSets = const <RouteRuleSetEntry>[],
     this.strategyGroupIcons = const <String, String>{},
+    this.dashboardTiles = const <DashboardTileConfig>[],
+    this.gridViewModes = const <String, bool>{},
   });
 
   final bool darkMode;
@@ -63,6 +66,12 @@ class AppPreferences {
   /// 用户为任意策略组设置的自定义图标 key（groupTag -> iconKey）。
   final Map<String, String> strategyGroupIcons;
 
+  /// 用户自定义控制台磁贴布局（空列表表示使用默认 Bento 布局）。
+  final List<DashboardTileConfig> dashboardTiles;
+
+  /// 各列表页面的网格视图开关状态（pageKey -> isGridView）。
+  final Map<String, bool> gridViewModes;
+
   AppPreferences copyWith({
     bool? darkMode,
     AppVisualStyle? visualStyle,
@@ -91,6 +100,8 @@ class AppPreferences {
     bool? ruleSetDownloadViaProxy,
     List<RouteRuleSetEntry>? routeRuleSets,
     Map<String, String>? strategyGroupIcons,
+    List<DashboardTileConfig>? dashboardTiles,
+    Map<String, bool>? gridViewModes,
   }) {
     return AppPreferences(
       darkMode: darkMode ?? this.darkMode,
@@ -125,6 +136,8 @@ class AppPreferences {
           ruleSetDownloadViaProxy ?? this.ruleSetDownloadViaProxy,
       routeRuleSets: routeRuleSets ?? this.routeRuleSets,
       strategyGroupIcons: strategyGroupIcons ?? this.strategyGroupIcons,
+      dashboardTiles: dashboardTiles ?? this.dashboardTiles,
+      gridViewModes: gridViewModes ?? this.gridViewModes,
     );
   }
 
@@ -156,6 +169,9 @@ class AppPreferences {
     'ruleSetDownloadViaProxy': ruleSetDownloadViaProxy,
     'routeRuleSets': routeRuleSets.map((e) => e.toJson()).toList(),
     if (strategyGroupIcons.isNotEmpty) 'strategyGroupIcons': strategyGroupIcons,
+    if (dashboardTiles.isNotEmpty)
+      'dashboardTiles': dashboardTiles.map((e) => e.toJson()).toList(),
+    if (gridViewModes.isNotEmpty) 'gridViewModes': gridViewModes,
   };
 
   factory AppPreferences.fromJson(Map<String, dynamic> json) {
@@ -187,6 +203,22 @@ class AppPreferences {
         final k = '${entry.key}'.trim();
         final v = '${entry.value}'.trim();
         if (k.isNotEmpty && v.isNotEmpty) groupIcons[k] = v;
+      }
+    }
+    final rawTiles = json['dashboardTiles'];
+    final parsedTiles = rawTiles is List
+        ? rawTiles
+              .map(DashboardTileConfig.fromJson)
+              .whereType<DashboardTileConfig>()
+              .toList()
+        : const <DashboardTileConfig>[];
+    final rawGridModes = json['gridViewModes'];
+    final gridModes = <String, bool>{};
+    if (rawGridModes is Map) {
+      for (final entry in rawGridModes.entries) {
+        final k = '${entry.key}'.trim();
+        final v = entry.value;
+        if (k.isNotEmpty && v is bool) gridModes[k] = v;
       }
     }
     return AppPreferences(
@@ -230,6 +262,8 @@ class AppPreferences {
           (json['ruleSetDownloadViaProxy'] as bool?) ?? false,
       routeRuleSets: ruleSets,
       strategyGroupIcons: groupIcons,
+      dashboardTiles: parsedTiles,
+      gridViewModes: gridModes,
     );
   }
 

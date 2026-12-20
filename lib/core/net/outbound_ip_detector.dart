@@ -19,6 +19,8 @@ class OutboundIpInfo {
     this.org = '',
     this.latencyMs = 0,
     this.outboundTag = '',
+    this.latitude,
+    this.longitude,
   });
 
   /// 出口 IP（未脱敏，脱敏展示见 [maskedIp]）。
@@ -37,6 +39,163 @@ class OutboundIpInfo {
 
   /// 探测时正在使用的主出站 tag，用于判断节点切换后结果是否过期。
   final String outboundTag;
+
+  /// 探测源返回的精确地理坐标（可能为空）。
+  final double? latitude;
+  final double? longitude;
+
+  /// 是否自带精确经纬度。
+  bool get hasCoordinates => latitude != null && longitude != null;
+
+  /// 解析后的地球仪投影坐标：优先精确经纬度，缺失时回退到国家/地区中心点。
+  ({double lat, double lon})? get resolvedCoordinates {
+    if (latitude != null && longitude != null) {
+      return (lat: latitude!, lon: longitude!);
+    }
+    final code = countryCode.trim().toUpperCase();
+    final fallback = _countryCenters[code];
+    if (fallback == null) return null;
+    return (lat: fallback.$1, lon: fallback.$2);
+  }
+
+  double? get resolvedLatitude => resolvedCoordinates?.lat;
+  double? get resolvedLongitude => resolvedCoordinates?.lon;
+
+  /// 常见国家/地区（ISO-3166 alpha-2）近似中心坐标，用于探测源缺少经纬度时的地球仪定位回退。
+  static const Map<String, (double, double)> _countryCenters = {
+    'HK': (22.32, 114.17),
+    'TW': (25.03, 121.57),
+    'MO': (22.20, 113.54),
+    'SG': (1.35, 103.82),
+    'JP': (35.68, 139.69),
+    'KR': (37.57, 126.98),
+    'US': (39.83, -98.58),
+    'GB': (51.51, -0.13),
+    'DE': (51.17, 10.45),
+    'NL': (52.37, 4.90),
+    'FR': (48.86, 2.35),
+    'CA': (56.13, -106.35),
+    'AU': (-25.27, 133.78),
+    'RU': (55.76, 37.62),
+    'IN': (20.59, 78.96),
+    'TR': (38.96, 35.24),
+    'CN': (35.86, 104.20),
+    'MY': (4.21, 101.98),
+    'TH': (15.87, 100.99),
+    'VN': (14.06, 108.28),
+    'ID': (-0.79, 113.92),
+    'PH': (12.88, 121.77),
+    'BR': (-14.24, -51.93),
+    'CH': (46.82, 8.23),
+    'SE': (60.13, 18.64),
+    'IT': (41.87, 12.57),
+    'ES': (40.46, -3.75),
+    'PL': (51.92, 19.15),
+    'UA': (48.38, 31.17),
+    'AE': (23.42, 53.85),
+    'FI': (61.92, 25.75),
+    'NO': (60.47, 8.47),
+    'IE': (53.41, -8.24),
+    'NZ': (-40.90, 174.89),
+    'AR': (-38.42, -63.62),
+    'MX': (23.63, -102.55),
+    'CL': (-35.68, -71.54),
+    'ZA': (-30.56, 22.94),
+    'IL': (31.05, 34.85),
+    'SA': (23.89, 45.08),
+    'AT': (47.52, 14.55),
+    'BE': (50.50, 4.47),
+    'CZ': (49.82, 15.47),
+    'DK': (56.26, 9.50),
+    'PT': (39.40, -8.22),
+    'RO': (45.94, 24.97),
+    'GR': (39.07, 21.82),
+    'HU': (47.16, 19.50),
+    'BG': (42.73, 25.49),
+    'KZ': (48.02, 66.92),
+    'PK': (30.38, 69.35),
+    'BD': (23.68, 90.36),
+    'EG': (26.82, 30.80),
+    'NG': (9.08, 8.68),
+    'CO': (4.57, -74.30),
+    'PE': (-9.19, -75.02),
+    'LU': (49.82, 6.13),
+    'IS': (64.96, -19.02),
+  };
+
+  Map<String, dynamic> toJson() => {
+    'ip': ip,
+    'country': country,
+    'countryCode': countryCode,
+    'region': region,
+    'city': city,
+    'isp': isp,
+    'asn': asn,
+    'org': org,
+    'latencyMs': latencyMs,
+    'checkedAt': checkedAt.toIso8601String(),
+    'outboundTag': outboundTag,
+    if (latitude != null) 'latitude': latitude,
+    if (longitude != null) 'longitude': longitude,
+  };
+
+  factory OutboundIpInfo.fromJson(Map<String, dynamic> json) {
+    final rawCheckedAt = json['checkedAt'];
+    final parsedCheckedAt = rawCheckedAt is String
+        ? (DateTime.tryParse(rawCheckedAt) ?? DateTime.fromMillisecondsSinceEpoch(0))
+        : DateTime.fromMillisecondsSinceEpoch(0);
+    return OutboundIpInfo(
+      ip: OutboundIpDetector._str(json['ip']),
+      country: OutboundIpDetector._str(json['country']),
+      countryCode: OutboundIpDetector._str(json['countryCode']),
+      region: OutboundIpDetector._str(json['region']),
+      city: OutboundIpDetector._str(json['city']),
+      isp: OutboundIpDetector._str(json['isp']),
+      asn: OutboundIpDetector._str(json['asn']),
+      org: OutboundIpDetector._str(json['org']),
+      latencyMs: (json['latencyMs'] as num?)?.toInt() ?? 0,
+      checkedAt: parsedCheckedAt,
+      outboundTag: OutboundIpDetector._str(json['outboundTag']),
+      latitude: OutboundIpDetector._parseDouble(json['latitude']),
+      longitude: OutboundIpDetector._parseDouble(json['longitude']),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OutboundIpInfo &&
+          runtimeType == other.runtimeType &&
+          ip == other.ip &&
+          country == other.country &&
+          countryCode == other.countryCode &&
+          region == other.region &&
+          city == other.city &&
+          isp == other.isp &&
+          asn == other.asn &&
+          org == other.org &&
+          latencyMs == other.latencyMs &&
+          checkedAt == other.checkedAt &&
+          outboundTag == other.outboundTag &&
+          latitude == other.latitude &&
+          longitude == other.longitude;
+
+  @override
+  int get hashCode => Object.hash(
+    ip,
+    country,
+    countryCode,
+    region,
+    city,
+    isp,
+    asn,
+    org,
+    latencyMs,
+    checkedAt,
+    outboundTag,
+    latitude,
+    longitude,
+  );
 
   /// 「日本 · 东京」：国家 + 城市（城市缺失时退回地区）。
   String get locationLabel {
@@ -150,7 +309,7 @@ class OutboundIpDetector {
       'ip-api.com',
       Uri.parse(
         'http://ip-api.com/json/?fields=status,query,country,countryCode,'
-        'regionName,city,isp,org,as&lang=zh-CN',
+        'regionName,city,isp,org,as,lat,lon&lang=zh-CN',
       ),
       parseIpApi,
     ),
@@ -247,6 +406,8 @@ class OutboundIpDetector {
       latencyMs: latencyMs,
       checkedAt: checkedAt,
       outboundTag: outboundTag,
+      latitude: _parseDouble(map['latitude']),
+      longitude: _parseDouble(map['longitude']),
     );
   }
 
@@ -278,6 +439,8 @@ class OutboundIpDetector {
       latencyMs: latencyMs,
       checkedAt: checkedAt,
       outboundTag: outboundTag,
+      latitude: _parseDouble(map['latitude']),
+      longitude: _parseDouble(map['longitude']),
     );
   }
 
@@ -308,6 +471,8 @@ class OutboundIpDetector {
       latencyMs: latencyMs,
       checkedAt: checkedAt,
       outboundTag: outboundTag,
+      latitude: _parseDouble(map['lat']),
+      longitude: _parseDouble(map['lon']),
     );
   }
 
@@ -353,6 +518,18 @@ class OutboundIpDetector {
     if (value == null) return '';
     if (value is String) return value.trim();
     return '$value'.trim();
+  }
+
+  static double? _parseDouble(dynamic value) {
+    if (value is num) {
+      final result = value.toDouble();
+      return result.isFinite ? result : null;
+    }
+    if (value is String) {
+      final parsed = double.tryParse(value.trim());
+      if (parsed != null && parsed.isFinite) return parsed;
+    }
+    return null;
   }
 
   /// 把 `13335` / `"13335"` / `"AS13335"` 统一成 `AS13335`。

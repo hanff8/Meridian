@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:meridian/core/models/app_preferences.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/dashboard_layout.dart';
 import 'package:meridian/core/models/telemetry_snapshot.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
@@ -129,7 +131,7 @@ void main() {
     }
   });
 
-  test('MeridianGlobe.shouldRepaint 响应 colors / glass / connected 变化', () {
+  test('MeridianGlobe.shouldRepaint 响应 colors / glass / connected / 坐标与标签变化', () {
     const base = MeridianGlobe(MeridianColors.light);
     expect(
       base.shouldRepaint(const MeridianGlobe(MeridianColors.light)),
@@ -149,6 +151,227 @@ void main() {
       ),
       isTrue,
     );
+    expect(
+      base.shouldRepaint(
+        const MeridianGlobe(MeridianColors.light, latitude: 35.7),
+      ),
+      isTrue,
+    );
+    expect(
+      base.shouldRepaint(
+        const MeridianGlobe(MeridianColors.light, longitude: 139.7),
+      ),
+      isTrue,
+    );
+    expect(
+      base.shouldRepaint(
+        const MeridianGlobe(
+          MeridianColors.light,
+          locationLabel: 'JP · Tokyo',
+        ),
+      ),
+      isTrue,
+    );
+  });
+
+  group('DashboardTileConfig 与 AppPreferences 序列化', () {
+    test('normalizeDashboardLayout 去重并补齐缺失磁贴', () {
+      final normalized = normalizeDashboardLayout(const [
+        DashboardTileConfig(
+          id: DashboardTileId.ip,
+          visible: false,
+          size: DashboardTileSize.wide,
+        ),
+        DashboardTileConfig(
+          id: DashboardTileId.ip,
+          visible: true,
+          size: DashboardTileSize.compact,
+        ),
+        DashboardTileConfig(
+          id: DashboardTileId.outlet,
+          size: DashboardTileSize.compact,
+        ),
+      ]);
+      expect(normalized.length, DashboardTileId.values.length);
+      expect(normalized.first.id, DashboardTileId.ip);
+      expect(normalized.first.visible, isFalse);
+      expect(normalized.first.size, DashboardTileSize.wide);
+      expect(normalized[1].id, DashboardTileId.outlet);
+      expect(
+        normalized.map((e) => e.id).toSet(),
+        DashboardTileId.values.toSet(),
+      );
+    });
+
+    test('AppPreferences toJson 空时省略自定义字段，有值时完整往返', () {
+      const empty = AppPreferences();
+      final emptyJson = empty.toJson();
+      expect(emptyJson.containsKey('dashboardTiles'), isFalse);
+      expect(emptyJson.containsKey('gridViewModes'), isFalse);
+
+      final custom = empty.copyWith(
+        dashboardTiles: const [
+          DashboardTileConfig(
+            id: DashboardTileId.traffic,
+            visible: false,
+            size: DashboardTileSize.compact,
+          ),
+        ],
+        gridViewModes: const {'nodes': true},
+      );
+      final roundTrip = AppPreferences.fromJson(custom.toJson());
+      expect(roundTrip.dashboardTiles, custom.dashboardTiles);
+      expect(roundTrip.gridViewModes, {'nodes': true});
+    });
+
+    test('AppController 持久化自定义磁贴与网格视图，并在 updateSettings 后保留', () async {
+      expect(controller.hasCustomDashboardLayout, isFalse);
+      expect(controller.dashboardTiles, kDefaultDashboardLayout);
+      expect(controller.isGridView('nodes'), isFalse);
+
+      final nextTiles = [
+        kDefaultDashboardLayout[1],
+        kDefaultDashboardLayout[0].copyWith(size: DashboardTileSize.wide),
+        ...kDefaultDashboardLayout.skip(2),
+      ];
+      await controller.updateDashboardTiles(nextTiles);
+      await controller.setGridView('nodes', true);
+      expect(controller.hasCustomDashboardLayout, isTrue);
+      expect(controller.isGridView('nodes'), isTrue);
+
+      await controller.updateSettings(
+        controller.settings.copyWith(darkMode: true),
+      );
+      expect(controller.hasCustomDashboardLayout, isTrue);
+      expect(controller.dashboardTiles.first.id, DashboardTileId.controls);
+      expect(controller.isGridView('nodes'), isTrue);
+
+      final reloaded = AppController(
+        storage: StorageService(overrideBaseDir: temp.path),
+      );
+      addTearDown(reloaded.dispose);
+      await reloaded.initialize();
+      expect(reloaded.hasCustomDashboardLayout, isTrue);
+      expect(reloaded.dashboardTiles.first.id, DashboardTileId.controls);
+      expect(reloaded.isGridView('nodes'), isTrue);
+
+      await reloaded.resetDashboardTiles();
+      expect(reloaded.hasCustomDashboardLayout, isFalse);
+      expect(reloaded.dashboardTiles, kDefaultDashboardLayout);
+    });
+  });
+
+  group('控制台磁贴自定义编辑模式', () {
+    testWidgets('隐藏、恢复、调整尺寸与恢复默认', (tester) async {
+      await showDashboard(tester, 1280, height: 900);
+
+      await tester.tap(find.byKey(const ValueKey('dashboard-edit-tiles')));
+      await tester.pumpAndSettle();
+      expect(find.text('完成'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 隐藏「出口 IP 信息」磁贴
+      final hideIp = find.byKey(const ValueKey('tile-hide-ip'));
+      await tester.ensureVisible(hideIp);
+      await tester.pumpAndSettle();
+      await tester.tap(hideIp);
+      await tester.pumpAndSettle();
+
+      expect(find.text('已隐藏磁贴'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tile-restore-ip')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tile-hide-ip')), findsNothing);
+      expect(controller.hasCustomDashboardLayout, isTrue);
+      expect(
+        controller.dashboardTiles
+            .firstWhere((t) => t.id == DashboardTileId.ip)
+            .visible,
+        isFalse,
+      );
+
+      // 恢复隐藏磁贴
+      final restoreIp = find.byKey(const ValueKey('tile-restore-ip'));
+      await tester.ensureVisible(restoreIp);
+      await tester.pumpAndSettle();
+      await tester.tap(restoreIp);
+      await tester.pumpAndSettle();
+
+      expect(find.text('已隐藏磁贴'), findsNothing);
+      expect(find.byKey(const ValueKey('tile-hide-ip')), findsOneWidget);
+
+      // 调整「当前出口」尺寸：中 -> 宽 -> 小
+      final sizeOutlet = find.byKey(const ValueKey('tile-size-outlet'));
+      await tester.ensureVisible(sizeOutlet);
+      await tester.pumpAndSettle();
+      expect(
+        controller.dashboardTiles
+            .firstWhere((t) => t.id == DashboardTileId.outlet)
+            .size,
+        DashboardTileSize.medium,
+      );
+      await tester.tap(sizeOutlet);
+      await tester.pumpAndSettle();
+      expect(
+        controller.dashboardTiles
+            .firstWhere((t) => t.id == DashboardTileId.outlet)
+            .size,
+        DashboardTileSize.wide,
+      );
+      await tester.tap(sizeOutlet);
+      await tester.pumpAndSettle();
+      expect(
+        controller.dashboardTiles
+            .firstWhere((t) => t.id == DashboardTileId.outlet)
+            .size,
+        DashboardTileSize.compact,
+      );
+
+      // 恢复默认
+      final resetBtn = find.byKey(const ValueKey('dashboard-reset-tiles'));
+      await tester.ensureVisible(resetBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle();
+      expect(controller.hasCustomDashboardLayout, isFalse);
+      expect(controller.dashboardTiles, kDefaultDashboardLayout);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('拖拽重排磁贴顺序', (tester) async {
+      await showDashboard(tester, 1280, height: 960);
+
+      await tester.tap(find.byKey(const ValueKey('dashboard-edit-tiles')));
+      await tester.pumpAndSettle();
+
+      final initialOrder = controller.dashboardTiles.map((t) => t.id).toList();
+      expect(initialOrder.first, DashboardTileId.hero);
+      expect(initialOrder[1], DashboardTileId.controls);
+
+      final dragHandle = find.byKey(const ValueKey('tile-drag-controls'));
+      final target = find.byKey(const ValueKey('tile-drag-hero'));
+      final start = tester.getCenter(dragHandle);
+      final end = tester.getCenter(target);
+
+      final gesture = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(end);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final reordered = controller.dashboardTiles.map((t) => t.id).toList();
+      expect(reordered.first, DashboardTileId.controls);
+      expect(reordered[1], DashboardTileId.hero);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final width in [360.0, 768.0, 1280.0]) {
+      testWidgets('编辑模式在宽度 $width 下零溢出', (tester) async {
+        await showDashboard(tester, width, height: 900);
+        await tester.tap(find.byKey(const ValueKey('dashboard-edit-tiles')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   for (final glass in [false, true]) {
