@@ -1139,7 +1139,7 @@ class _RenderMeridianSpecularRim extends RenderProxyBox {
       }
     }
 
-    // 4. 1px 内缘斜切反光细线 + 顶部倒角柔光带 + 局域焦散微光。
+    // 4. 1px 内缘斜切反光细线 + 顶部倒角柔光带（仅修饰边缘，不在卡面绘制圆形光斑）。
     final innerLipRRect = rrect.deflate(_strokeWidth);
     if (innerLipRRect.width > 0 && innerLipRRect.height > 0) {
       paint
@@ -1163,47 +1163,19 @@ class _RenderMeridianSpecularRim extends RenderProxyBox {
       final sheenHeight = math.min(size.height * 0.24, 16.0);
       final scaledSheen = _scaleAlpha(_sheenColor, k);
       final hasSheen = sheenHeight > 0 && scaledSheen.a > 0;
-      final causticAlpha =
-          activePointer != null ? (_dark ? 0.075 : 0.14) * clampedLight : 0.0;
-      final hasCaustic = causticAlpha > 0.001 && activePointer != null;
-
-      if (hasSheen || hasCaustic) {
+      if (hasSheen) {
         canvas.save();
         canvas.clipRRect(innerClip);
-        if (hasSheen) {
-          final sheenRect = Rect.fromLTWH(0, 0, size.width, sheenHeight);
-          canvas.drawRect(
-            sheenRect,
-            Paint()
-              ..shader = LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [scaledSheen, scaledSheen.withValues(alpha: 0.0)],
-              ).createShader(sheenRect),
-          );
-        }
-        if (hasCaustic) {
-          final causticRadius = math.min(
-            math.max(size.longestSide * 0.55, 130.0),
-            220.0,
-          );
-          final causticRect = Rect.fromCircle(
-            center: activePointer,
-            radius: causticRadius,
-          );
-          canvas.drawRect(
-            Offset.zero & size,
-            Paint()
-              ..shader = RadialGradient(
-                stops: const [0.0, 0.42, 1.0],
-                colors: [
-                  Colors.white.withValues(alpha: causticAlpha),
-                  _prismaticCyan.withValues(alpha: causticAlpha * 0.35),
-                  Colors.white.withValues(alpha: 0.0),
-                ],
-              ).createShader(causticRect),
-          );
-        }
+        final sheenRect = Rect.fromLTWH(0, 0, size.width, sheenHeight);
+        canvas.drawRect(
+          sheenRect,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [scaledSheen, scaledSheen.withValues(alpha: 0.0)],
+            ).createShader(sheenRect),
+        );
         canvas.restore();
       }
     }
