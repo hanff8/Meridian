@@ -116,6 +116,132 @@ void main() {
       final fallback = presetRuleSetEntry(preset, hubTemplate: '');
       expect(fallback.url, preset.url);
     });
+
+    test('RuleSetSearchIndex 支持目录校验、前缀优先排序与中文关键词匹配', () {
+      // 目录完整性：官方 URL、无重复 tag、覆盖 8 大分类。
+      final seenTags = <String>{};
+      final categories = <String>{};
+      expect(kSingBoxRuleSetCatalog.length, greaterThanOrEqualTo(75));
+      for (final item in kSingBoxRuleSetCatalog) {
+        expect(seenTags.add(item.tag), isTrue, reason: '重复 tag: ${item.tag}');
+        categories.add(item.category);
+        expect(
+          item.url.startsWith(
+                'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/',
+              ) ||
+              item.url.startsWith(
+                'https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/',
+              ),
+          isTrue,
+          reason: '非法官方 URL: ${item.tag} -> ${item.url}',
+        );
+      }
+      expect(
+        categories,
+        containsAll(<String>[
+          '国内与地区',
+          'AI 服务',
+          '流媒体',
+          '科技与开发',
+          '社交与通讯',
+          '游戏平台',
+          '广告与隐私',
+          '电商与金融',
+        ]),
+      );
+
+      final index = RuleSetSearchIndex(
+        extraItems: const <RuleSetCatalogItem>[
+          // 与目录重复：应去重并保留目录中文描述，同时合并 cached/added 状态。
+          RuleSetCatalogItem(
+            tag: ' geosite-openai ',
+            label: 'geosite-openai',
+            category: '配置文件自带',
+            description: ' bare status ',
+            url: 'https://mirror.example/geosite-openai.srs',
+            isCached: true,
+          ),
+          // 自定义非目录项。
+          RuleSetCatalogItem(
+            tag: 'custom-corp-internal',
+            label: '公司内网',
+            category: '用户自定义',
+            description: '内部办公域名',
+            url: 'https://internal.example/corp.srs',
+            isCached: true,
+          ),
+        ],
+        cachedTags: const <String>{'geoip-jp'},
+        addedTags: const <String>{'geosite-cn', 'custom-corp-internal'},
+      );
+
+      // 空查询：已缓存条目置顶。
+      final emptyTop = index.search('', limit: 5);
+      expect(emptyTop.length, 5);
+      expect(
+        emptyTop.take(3).map((e) => e.tag),
+        containsAll(<String>['geoip-jp', 'geosite-openai', 'custom-corp-internal']),
+      );
+      expect(emptyTop.take(3).every((e) => e.isCached), isTrue);
+
+      // 完全匹配 > 前缀匹配 > 子串匹配。
+      final exact = index.search('geosite-category-ads');
+      expect(exact.first.tag, 'geosite-category-ads');
+      expect(exact[1].tag, 'geosite-category-ads-all');
+
+      // 前缀匹配 + 同级已缓存优先 + 短 tag 优先。
+      final geoip = index.search('geoip-', limit: 6);
+      expect(geoip.length, 6);
+      expect(geoip.first.tag, 'geoip-jp');
+      expect(geoip.first.isCached, isTrue);
+      expect(geoip.every((e) => e.tag.startsWith('geoip-')), isTrue);
+
+      // 去重与标志位合并。
+      final openai = index.search('openai');
+      final openaiMatches = openai.where((e) => e.tag == 'geosite-openai');
+      expect(openaiMatches.length, 1);
+      final openaiItem = openaiMatches.single;
+      expect(openaiItem.isCached, isTrue);
+      expect(openaiItem.category, 'AI 服务');
+      expect(openaiItem.description, contains('ChatGPT'));
+
+      final cn = index.search('geosite-cn').first;
+      expect(cn.isAdded, isTrue);
+
+      final custom = index.search('custom-corp').single;
+      expect(custom.isCached, isTrue);
+      expect(custom.isAdded, isTrue);
+
+      // 中文关键词检索。
+      expect(
+        index.search('广告').map((e) => e.tag),
+        containsAll(<String>['category-ads-all', 'geosite-category-ads-all']),
+      );
+      expect(
+        index.search('苹果').map((e) => e.tag),
+        containsAll(<String>['geosite-apple', 'geosite-icloud', 'geoip-apple']),
+      );
+      expect(
+        index.search('流媒体').map((e) => e.tag),
+        containsAll(<String>['geosite-netflix', 'geosite-youtube']),
+      );
+      expect(
+        index.search('AI').map((e) => e.tag),
+        containsAll(<String>['geosite-openai', 'geosite-anthropic']),
+      );
+      expect(
+        index.search('日本').map((e) => e.tag),
+        contains('geoip-jp'),
+      );
+
+      // limit 上限与便捷函数。
+      expect(index.search('geoip', limit: 3).length, 3);
+      expect(index.search('geoip', limit: 0), isEmpty);
+      expect(
+        searchRuleSetCatalog('anthropic', limit: 5).first.tag,
+        'geosite-anthropic',
+      );
+    });
   });
 
   group('多源回退与原子落盘', () {

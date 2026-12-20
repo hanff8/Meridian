@@ -583,4 +583,224 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('新增规则集弹窗支持实时检索目录、预览模板 URL、点击填入并禁用已添加项', (tester) async {
+    final dirPath = _tmpDir('panel_search_dialog');
+    final rulesets = Directory('$dirPath/rulesets')
+      ..createSync(recursive: true);
+    final srsBytes = <int>[...utf8.encode('SRS'), 0, 0, 0, 1];
+    // 预置一条已缓存的非目录自定义规则集，验证空查询置顶与「已缓存」标识。
+    File('${rulesets.path}/cached-custom.srs').writeAsBytesSync(srsBytes);
+
+    final storage = StorageService(overrideBaseDir: dirPath);
+    final rawConfig = KernelConfig(
+      id: 'raw-search',
+      name: 'raw-search',
+      mode: KernelConfigMode.rawPassthrough,
+      updatedAt: DateTime(2026, 1, 1),
+      raw: RawKernelSpec(rawJson: jsonEncode(_rawConfig())),
+    );
+    late AppController controller;
+    await tester.runAsync(() async {
+      await storage.saveKernelConfigs([rawConfig], activeConfigId: rawConfig.id);
+      await storage.saveAppSettingsBundle(
+        const AppSettingsBundle(
+          preferences: AppPreferences(
+            ruleSetHubTemplate: 'https://good.example/sing-{kind}/{tag}.{ext}',
+            routeRuleSets: [
+              RouteRuleSetEntry(
+                id: 'existing-cn',
+                tag: 'geosite-cn',
+                url: 'https://good.example/sing-geosite/geosite-cn.srs',
+              ),
+              RouteRuleSetEntry(
+                id: 'cached-custom',
+                tag: 'cached-custom',
+                url: 'https://good.example/sing-geosite/cached-custom.srs',
+              ),
+            ],
+          ),
+        ),
+      );
+      controller = AppController(
+        storage: storage,
+        ruleSetService: RuleSetService(
+          fetcher: (uri, {timeout = const Duration(seconds: 1)}) async {
+            if (uri.host == 'good.example') return srsBytes;
+            throw SocketException('unexpected host: ${uri.host}');
+          },
+        ),
+      );
+      await controller.initialize();
+      await controller.refreshRuleSetStatuses();
+    });
+    addTearDown(controller.dispose);
+
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(body: RuleSetPanel(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('新增规则集'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新增规则集'));
+    await tester.pumpAndSettle();
+
+    // 虚拟化建议列表存在，且已缓存条目置顶。
+    final listFinder = find.byKey(const ValueKey('rule-set-suggestions-list'));
+    expect(listFinder, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('rule-set-suggestion-cached-custom')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rule-set-suggestion-cached-custom')),
+        matching: find.text('已缓存'),
+      ),
+      findsOneWidget,
+    );
+
+    final tagField = find
+        .descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        )
+        .first;
+
+    // 搜索已添加的 geosite-cn：显示「已添加」且不可点击填入。
+    await tester.enterText(tagField, 'geosite-cn');
+    await tester.pumpAndSettle();
+    final cnTile = find.byKey(const ValueKey('rule-set-suggestion-geosite-cn'));
+    expect(cnTile, findsOneWidget);
+    expect(
+      find.descendant(of: cnTile, matching: find.text('已添加')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<InkWell>(
+            find.descendant(of: cnTile, matching: find.byType(InkWell)),
+          )
+          .onTap,
+      isNull,
+    );
+
+    // 搜索 geoip 前缀并验证过滤结果。
+    await tester.enterText(tagField, 'geoip');
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('rule-set-suggestion-geoip-cn')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('rule-set-suggestion-geosite-openai')),
+      findsNothing,
+    );
+
+    // 搜索 openai，点击建议自动填入并更新模板 URL 预览，然后保存。
+    await tester.enterText(tagField, 'openai');
+    await tester.pumpAndSettle();
+    final openaiTile =
+        find.byKey(const ValueKey('rule-set-suggestion-geosite-openai'));
+    expect(openaiTile, findsOneWidget);
+    await tester.tap(openaiTile);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<TextField>(tagField).controller?.text,
+      'geosite-openai',
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('rule-set-hub-preview')))
+          .data,
+      'https://good.example/sing-geosite/geosite-openai.srs',
+    );
+
+    await tester.tap(find.text('保存'));
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      if (controller.ruleSetStatuses.any(
+        (s) =>
+            s.tag == 'geosite-openai' && s.state == RuleSetDownloadState.cached,
+      ) &&
+          controller.downloadingRuleSetTags.isEmpty) {
+        break;
+      }
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      controller.settings.routeRuleSets.any((e) => e.tag == 'geosite-openai'),
+      isTrue,
+    );
+    expect(
+      controller.ruleSetStatuses
+          .firstWhere((s) => s.tag == 'geosite-openai')
+          .state,
+      RuleSetDownloadState.cached,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('360×800 窄屏打开新增规则集弹窗含搜索建议无溢出', (tester) async {
+    await pumpPanel(tester, size: const Size(360, 800));
+
+    await tester.scrollUntilVisible(
+      find.text('新增规则集'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新增规则集'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('rule-set-suggestions-list')),
+      findsOneWidget,
+    );
+    final tagField = find
+        .descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        )
+        .first;
+    await tester.enterText(tagField, '流媒体');
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('rule-set-suggestion-geosite-hbo')),
+      findsOneWidget,
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('rule-set-suggestion-geosite-netflix')),
+      104,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('rule-set-suggestions-list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey('rule-set-suggestion-geosite-netflix')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

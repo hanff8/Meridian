@@ -692,6 +692,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
       builder: (_) => _RuleSetDialog(
         initial: initial,
         usedTags: usedTags,
+        ruleSetStatuses: widget.controller.ruleSetStatuses,
         resolveHubUrl: _renderHubUrl,
       ),
     );
@@ -839,11 +840,13 @@ class _RuleSetDialog extends StatefulWidget {
   const _RuleSetDialog({
     required this.initial,
     required this.usedTags,
+    required this.ruleSetStatuses,
     required this.resolveHubUrl,
   });
 
   final RouteRuleSetEntry? initial;
   final List<String> usedTags;
+  final List<RuleSetCacheStatus> ruleSetStatuses;
   final String Function(String tag, RouteRuleSetFormat format) resolveHubUrl;
 
   @override
@@ -855,9 +858,13 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
   late final TextEditingController _urlCtrl;
   late final TextEditingController _pathCtrl;
   late final TextEditingController _intervalCtrl;
+  late final RuleSetSearchIndex _searchIndex;
+  late final ValueNotifier<List<RuleSetCatalogItem>> _suggestions;
   late RouteRuleSetFormat _format;
   late _RuleSetLocation _mode;
   String? _error;
+
+  bool get _isCreate => widget.initial == null;
 
   @override
   void initState() {
@@ -876,15 +883,72 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
                 ? _RuleSetLocation.hub
                 : _RuleSetLocation.url,
           };
+
+    final usedTagSet = <String>{
+      for (final tag in widget.usedTags)
+        if (tag.trim().isNotEmpty) tag.trim(),
+    };
+    final cachedTags = <String>{};
+    final extraItems = <RuleSetCatalogItem>[];
+    for (final status in widget.ruleSetStatuses) {
+      final tag = status.tag.trim();
+      if (tag.isEmpty) continue;
+      final isCached = status.state == RuleSetDownloadState.cached;
+      if (isCached) cachedTags.add(tag);
+      extraItems.add(
+        RuleSetCatalogItem(
+          tag: tag,
+          label: tag,
+          category: _originLabel(status.origin),
+          description: status.inActiveConfig
+              ? '当前生效配置已包含'
+              : (isCached ? '本地已缓存规则集' : '已配置规则集'),
+          url: status.sourceUrl,
+          format: status.format,
+          isCached: isCached,
+          isAdded: usedTagSet.contains(tag),
+        ),
+      );
+    }
+    _searchIndex = RuleSetSearchIndex(
+      extraItems: extraItems,
+      cachedTags: cachedTags,
+      addedTags: usedTagSet,
+    );
+    _suggestions = ValueNotifier<List<RuleSetCatalogItem>>(
+      _isCreate ? _searchIndex.search(_tagCtrl.text) : const <RuleSetCatalogItem>[],
+    );
+    if (_isCreate) {
+      _tagCtrl.addListener(_onTagChanged);
+    }
   }
 
   @override
   void dispose() {
+    if (_isCreate) {
+      _tagCtrl.removeListener(_onTagChanged);
+    }
+    _suggestions.dispose();
     _tagCtrl.dispose();
     _urlCtrl.dispose();
     _pathCtrl.dispose();
     _intervalCtrl.dispose();
     super.dispose();
+  }
+
+  void _onTagChanged() {
+    _suggestions.value = _searchIndex.search(_tagCtrl.text);
+  }
+
+  void _selectSuggestion(RuleSetCatalogItem item) {
+    if (item.isAdded) return;
+    _tagCtrl.value = TextEditingValue(
+      text: item.tag,
+      selection: TextSelection.collapsed(offset: item.tag.length),
+    );
+    if (_error != null) {
+      setState(() => _error = null);
+    }
   }
 
   void _submit() {
@@ -977,9 +1041,92 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
             controller: _tagCtrl,
             decoration: const InputDecoration(
               labelText: 'Tag（唯一标识）',
-              hintText: 'geosite-cn / geoip-cn',
+              hintText: '搜索或输入 geosite-cn / geoip-cn / 广告 / AI',
             ),
           ),
+          if (_mode == _RuleSetLocation.hub) ...[
+            const SizedBox(height: 6),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _tagCtrl,
+              builder: (context, value, _) {
+                final tag = value.text.trim();
+                final preview =
+                    tag.isEmpty ? '' : widget.resolveHubUrl(tag, _format);
+                final text = tag.isEmpty
+                    ? '输入或选择 tag 后预览模板下载地址'
+                    : (preview.isEmpty
+                        ? '当前模板为空或无效，保存前请先设置 URL 模板'
+                        : preview);
+                return Tooltip(
+                  message: preview.isEmpty ? text : preview,
+                  child: Text(
+                    text,
+                    key: const ValueKey('rule-set-hub-preview'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MeridianTheme.mono(
+                      size: 10.5,
+                      color: preview.isEmpty ? mc.inkMuted : mc.inkSecondary,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+          if (_isCreate) ...[
+            const SizedBox(height: 8),
+            ValueListenableBuilder<List<RuleSetCatalogItem>>(
+              valueListenable: _suggestions,
+              builder: (context, items, _) {
+                return Container(
+                  decoration: BoxDecoration(
+                    color: mc.surfaceRecessed,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: mc.border),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 5),
+                        child: Text(
+                          items.isEmpty
+                              ? '未找到匹配规则集，可继续自定义输入 tag'
+                              : '可选规则集 · 匹配 ${items.length} 项',
+                          style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+                        ),
+                      ),
+                      if (items.isNotEmpty) ...[
+                        Divider(height: 1, thickness: 1, color: mc.borderSubtle),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 196),
+                          child: ListView.builder(
+                            key: const ValueKey('rule-set-suggestions-list'),
+                            itemExtent: 52,
+                            shrinkWrap: true,
+                            padding: EdgeInsets.zero,
+                            itemCount: items.length,
+                            itemBuilder: (context, index) {
+                              final item = items[index];
+                              return _RuleSetSuggestionTile(
+                                key: ValueKey('rule-set-suggestion-${item.tag}'),
+                                item: item,
+                                onTap: item.isAdded
+                                    ? null
+                                    : () => _selectSuggestion(item),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
           const SizedBox(height: 10),
           DropdownButtonFormField<RouteRuleSetFormat>(
             isExpanded: true,
@@ -1547,6 +1694,120 @@ class _RuleSetEntryCard extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 enum _RuleSetLocation { hub, url, local }
+
+class _RuleSetSuggestionTile extends StatelessWidget {
+  const _RuleSetSuggestionTile({
+    super.key,
+    required this.item,
+    required this.onTap,
+  });
+
+  final RuleSetCatalogItem item;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final disabled = item.isAdded;
+    final badgeText = item.isCached
+        ? '已缓存'
+        : (item.category.trim().isEmpty ? '' : item.category.trim());
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: mc.borderSubtle, width: 0.6),
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      item.tag,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MeridianTheme.mono(
+                        size: 11.5,
+                        color: disabled ? mc.inkMuted : mc.inkPrimary,
+                      ).copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  if (badgeText.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    _MiniBadge(
+                      text: badgeText,
+                      fg: item.isCached ? mc.signalUp : mc.inkSecondary,
+                      bg: item.isCached ? mc.signalUpSoft : mc.surfaceHover,
+                    ),
+                  ],
+                  if (item.isAdded) ...[
+                    const SizedBox(width: 4),
+                    _MiniBadge(
+                      text: '已添加',
+                      fg: mc.inkMuted,
+                      bg: mc.surfaceHover,
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                item.description.trim().isEmpty ? item.label : item.description,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  height: 1.2,
+                  color: mc.inkMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniBadge extends StatelessWidget {
+  const _MiniBadge({
+    required this.text,
+    required this.fg,
+    required this.bg,
+  });
+
+  final String text;
+  final Color fg;
+  final Color bg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 9.5,
+          height: 1.2,
+          fontWeight: FontWeight.w600,
+          color: fg,
+        ),
+      ),
+    );
+  }
+}
 
 class _PreviewLine extends StatelessWidget {
   const _PreviewLine({required this.label, required this.url});
