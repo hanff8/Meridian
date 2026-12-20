@@ -12,6 +12,7 @@ import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/connections/connection_facet_sidebar.dart';
 import 'package:meridian/ui/screens/connections_screen.dart';
 import 'package:meridian/ui/screens/nodes_screen.dart';
+import 'package:meridian/ui/screens/settings_screen.dart';
 import 'package:meridian/ui/screens/theme_gallery_screen.dart';
 import 'package:meridian/ui/shell/app_title_bar.dart';
 import 'package:meridian/ui/shell/meridian_shell.dart';
@@ -470,5 +471,231 @@ void main() {
           BorderRadius.circular(MeridianTheme.radiusCard);
     });
     expect(roundedCards, findsAtLeastNWidgets(2));
+  });
+
+  testWidgets('桌面 Liquid Glass 侧栏连续滑动指示器平滑切换控制台/实时连接/设置', (tester) async {
+    _setViewport(tester, const Size(1280, 820));
+    final ctrl = createController();
+
+    await tester.pumpWidget(
+      _wrapApp(
+        dark: true,
+        visualStyle: AppVisualStyle.liquidGlass,
+        child: MeridianShell(controller: ctrl),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final sidebarPanel = find.byType(MeridianGlassChromePanel);
+    expect(sidebarPanel, findsOneWidget);
+    // 侧栏自身仅持有一个外层 GlassContainer，内部滚动区与指示器不得嵌套第二层玻璃（Rule 2）。
+    expect(
+      find.descendant(
+        of: sidebarPanel,
+        matching: find.byType(GlassContainer),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.descendant(
+          of: sidebarPanel,
+          matching: find.byType(SingleChildScrollView),
+        ),
+        matching: find.byType(GlassContainer),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: sidebarPanel,
+        matching: find.byType(MeridianGlassSurface),
+      ),
+      findsNothing,
+    );
+
+    // 桌面舞台使用 AnimatedContainer 平滑过渡透明背景与边框。
+    final stageAnimatedFinder = find.byWidgetPredicate((widget) {
+      if (widget is! AnimatedContainer) return false;
+      final dec = widget.decoration;
+      return dec is BoxDecoration &&
+          dec.borderRadius ==
+              BorderRadius.circular(MeridianTheme.radiusStage);
+    });
+    expect(stageAnimatedFinder, findsOneWidget);
+
+    final pillFinder = find.descendant(
+      of: sidebarPanel,
+      matching: find.byWidgetPredicate(
+        (w) => w is MeridianSpecularRim && w.highlighted && w.radius == 20,
+      ),
+    );
+    expect(pillFinder, findsOneWidget);
+    final initialPillRect = tester.getRect(pillFinder);
+
+    await tester.tap(
+      find.descendant(of: sidebarPanel, matching: find.text('实时连接')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.takeException(), isNull);
+    final midPillRect = tester.getRect(pillFinder);
+    expect(midPillRect.top, greaterThan(initialPillRect.top));
+
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final connectionsPillRect = tester.getRect(pillFinder);
+    expect(connectionsPillRect.top, greaterThan(initialPillRect.top));
+    expect(find.byType(ConnectionsScreen), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(of: sidebarPanel, matching: find.text('设置')),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final settingsPillRect = tester.getRect(pillFinder);
+    expect(settingsPillRect.top, greaterThan(connectionsPillRect.top));
+    expect(find.byType(SettingsScreen), findsOneWidget);
+  });
+
+  testWidgets('桌面 Liquid Glass 侧栏折叠与展开保持滑动胶囊对齐且零溢出', (tester) async {
+    _setViewport(tester, const Size(1280, 820));
+    final ctrl = createController();
+
+    await tester.pumpWidget(
+      _wrapApp(
+        dark: false,
+        visualStyle: AppVisualStyle.liquidGlass,
+        child: MeridianShell(controller: ctrl),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final sidebarPanel = find.byType(MeridianGlassChromePanel);
+    final pillFinder = find.descendant(
+      of: sidebarPanel,
+      matching: find.byWidgetPredicate(
+        (w) => w is MeridianSpecularRim && w.highlighted && w.radius == 20,
+      ),
+    );
+    expect(tester.getRect(sidebarPanel).width, 216.0);
+    final expandedPillWidth = tester.getRect(pillFinder).width;
+    expect(expandedPillWidth, greaterThan(150.0));
+
+    await tester.tap(find.byTooltip('收起侧边栏'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(sidebarPanel).width, 70.0);
+    final compactPillRect = tester.getRect(pillFinder);
+    expect(compactPillRect.width, closeTo(44.0, 1.0));
+    expect(compactPillRect.height, closeTo(40.0, 1.0));
+
+    await tester.tap(find.byTooltip('展开侧边栏'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(sidebarPanel).width, 216.0);
+    expect(tester.getRect(pillFinder).width, closeTo(expandedPillWidth, 1.0));
+  });
+
+  for (final viewport in const [Size(1280, 820), Size(420, 900)]) {
+    final isDesktop = viewport.width >= 820;
+    testWidgets(
+      '${isDesktop ? '桌面' : '移动'} Material 3 <-> Liquid Glass 切换稳定且 M3 卸载背景',
+      (tester) async {
+        _setViewport(tester, viewport);
+        final ctrl = createController();
+
+        await tester.pumpWidget(
+          _wrapApp(
+            dark: true,
+            visualStyle: AppVisualStyle.material3,
+            child: MeridianShell(controller: ctrl),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MeridianGlassBackground), findsNothing);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            dark: true,
+            visualStyle: AppVisualStyle.liquidGlass,
+            child: MeridianShell(controller: ctrl),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MeridianGlassBackground), findsOneWidget);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            dark: true,
+            visualStyle: AppVisualStyle.material3,
+            child: MeridianShell(controller: ctrl),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(MeridianGlassBackground), findsNothing);
+      },
+    );
+  }
+
+  testWidgets('Liquid Glass 页签切换过渡中退场页与入场页同时可见且落定后正常回收', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(1280, 820));
+    final ctrl = createController();
+
+    await tester.pumpWidget(
+      _wrapApp(
+        dark: true,
+        visualStyle: AppVisualStyle.liquidGlass,
+        child: MeridianShell(controller: ctrl),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final sidebarPanel = find.byType(MeridianGlassChromePanel);
+    await tester.tap(
+      find.descendant(of: sidebarPanel, matching: find.text('实时连接')),
+    );
+    // 推进到过渡中段（80ms / 280ms），此时退场页与入场页均应处于非 offstage。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.takeException(), isNull);
+
+    final dashboardSlot = tester.widget<Offstage>(
+      find.byKey(const ValueKey<MeridianTab>(MeridianTab.dashboard)),
+    );
+    final connectionsSlot = tester.widget<Offstage>(
+      find.byKey(const ValueKey<MeridianTab>(MeridianTab.connections)),
+    );
+    expect(dashboardSlot.offstage, isFalse);
+    expect(connectionsSlot.offstage, isFalse);
+
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester
+          .widget<Offstage>(
+            find.byKey(const ValueKey<MeridianTab>(MeridianTab.dashboard)),
+          )
+          .offstage,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<Offstage>(
+            find.byKey(const ValueKey<MeridianTab>(MeridianTab.connections)),
+          )
+          .offstage,
+      isFalse,
+    );
   });
 }

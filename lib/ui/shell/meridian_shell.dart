@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -244,7 +245,12 @@ class _MeridianShellState extends State<MeridianShell> {
                           padding: const EdgeInsets.fromLTRB(0, 4, 12, 12),
                           child: ClipRRect(
                             borderRadius: stageRadius,
-                            child: Container(
+                            child: AnimatedContainer(
+                              duration: MeridianMotion.duration(
+                                context,
+                                MeridianMotion.medium2,
+                              ),
+                              curve: MeridianMotion.standard,
                               decoration: BoxDecoration(
                                 color: stageBg,
                                 borderRadius: stageRadius,
@@ -283,19 +289,33 @@ class _MeridianShellState extends State<MeridianShell> {
           );
 
           return DragToResizeArea(
-            child: isGlass
-                ? Stack(
-                    children: [
-                      Positioned.fill(
-                        child: MeridianGlassBackground(
-                          backdrop: context.glassBackdrop,
-                          dark: isDark,
-                        ),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: windowFrameBg,
+                    child: AnimatedSwitcher(
+                      duration: MeridianMotion.duration(
+                        context,
+                        MeridianMotion.medium2,
                       ),
-                      shellColumn,
-                    ],
-                  )
-                : ColoredBox(color: windowFrameBg, child: shellColumn),
+                      layoutBuilder: (currentChild, previousChildren) => Stack(
+                        fit: StackFit.expand,
+                        children: [...previousChildren, ?currentChild],
+                      ),
+                      child: isGlass
+                          ? MeridianGlassBackground(
+                              key: const ValueKey('glass-bg'),
+                              backdrop: context.glassBackdrop,
+                              dark: isDark,
+                            )
+                          : const SizedBox.shrink(key: ValueKey('m3-bg')),
+                    ),
+                  ),
+                ),
+                shellColumn,
+              ],
+            ),
           );
         }
 
@@ -446,14 +466,33 @@ class _MeridianShellState extends State<MeridianShell> {
                 ),
         );
 
-        if (isGlass) {
-          return MeridianGlassBackground(
-            backdrop: context.glassBackdrop,
-            dark: isDark,
-            child: mobileScaffold,
-          );
-        }
-        return mobileScaffold;
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: ColoredBox(
+                color: mc.canvas,
+                child: AnimatedSwitcher(
+                  duration: MeridianMotion.duration(
+                    context,
+                    MeridianMotion.medium2,
+                  ),
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    fit: StackFit.expand,
+                    children: [...previousChildren, ?currentChild],
+                  ),
+                  child: isGlass
+                      ? MeridianGlassBackground(
+                          key: const ValueKey('glass-bg'),
+                          backdrop: context.glassBackdrop,
+                          dark: isDark,
+                        )
+                      : const SizedBox.shrink(key: ValueKey('m3-bg')),
+                ),
+              ),
+            ),
+            mobileScaffold,
+          ],
+        );
       },
     );
   }
@@ -507,27 +546,37 @@ class _MobileGlassNavBar extends StatelessWidget {
                   ),
                   duration: MeridianMotion.duration(
                     context,
-                    MeridianMotion.medium1,
+                    MeridianMotion.medium2,
                   ),
-                  curve: MeridianMotion.emphasizedDecelerate,
+                  curve: MeridianMotion.liquidGlide,
                   child: FractionallySizedBox(
                     widthFactor: 1 / count,
                     heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(
-                        shape: StadiumBorder(
-                          side: BorderSide(
-                            color: mc.onOcean.withValues(
-                              alpha: dark ? .24 : .86,
-                            ),
+                    child: MeridianSpecularRim(
+                      radius: 28,
+                      dark: dark,
+                      highlighted: true,
+                      accent: mc.accent,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          shape: const StadiumBorder(),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              mc.onOcean.withValues(alpha: dark ? .20 : .86),
+                              mc.accent.withValues(alpha: dark ? .24 : .14),
+                            ],
                           ),
-                        ),
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            mc.onOcean.withValues(alpha: dark ? .18 : .82),
-                            mc.accent.withValues(alpha: dark ? .22 : .13),
+                          shadows: [
+                            BoxShadow(
+                              blurRadius: 16,
+                              spreadRadius: -3,
+                              offset: const Offset(0, 4),
+                              color: mc.accent.withValues(
+                                alpha: dark ? .26 : .18,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -555,7 +604,7 @@ class _MobileGlassNavBar extends StatelessWidget {
   }
 }
 
-class _MobileGlassNavItem extends StatelessWidget {
+class _MobileGlassNavItem extends StatefulWidget {
   const _MobileGlassNavItem({
     required this.spec,
     required this.selected,
@@ -567,42 +616,92 @@ class _MobileGlassNavItem extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_MobileGlassNavItem> createState() => _MobileGlassNavItemState();
+}
+
+class _MobileGlassNavItemState extends State<_MobileGlassNavItem> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed != value && mounted) {
+      setState(() => _pressed = value);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final fg = selected ? mc.accent : mc.inkSecondary;
+    final fg = widget.selected ? mc.accent : mc.inkSecondary;
+    final shortDuration = MeridianMotion.duration(
+      context,
+      MeridianMotion.short1,
+    );
+    final emphasisDuration = MeridianMotion.duration(
+      context,
+      MeridianMotion.medium1,
+    );
 
     return Semantics(
       button: true,
-      selected: selected,
-      label: spec.label,
+      selected: widget.selected,
+      label: widget.spec.label,
       excludeSemantics: true,
-      onTap: onTap,
+      onTap: widget.onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 5),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                selected ? spec.selectedIcon : spec.icon,
-                size: 22,
-                color: fg,
-              ),
-              const SizedBox(height: 3),
-              Text(
-                spec.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.1,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: fg,
+        onTapDown: (_) => _setPressed(true),
+        onTapUp: (_) => _setPressed(false),
+        onTapCancel: () => _setPressed(false),
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _pressed ? 0.94 : 1.0,
+          duration: shortDuration,
+          curve: MeridianMotion.standard,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 5),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedScale(
+                  scale: widget.selected ? 1.08 : 1.0,
+                  duration: emphasisDuration,
+                  curve: MeridianMotion.liquidGlide,
+                  child: TweenAnimationBuilder<Color?>(
+                    tween: ColorTween(end: fg),
+                    duration: emphasisDuration,
+                    curve: MeridianMotion.standard,
+                    builder: (context, color, _) => Icon(
+                      widget.selected
+                          ? widget.spec.selectedIcon
+                          : widget.spec.icon,
+                      size: 22,
+                      color: color ?? fg,
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 3),
+                AnimatedDefaultTextStyle(
+                  duration: emphasisDuration,
+                  curve: MeridianMotion.standard,
+                  style:
+                      (Theme.of(context).textTheme.bodyMedium ??
+                              DefaultTextStyle.of(context).style)
+                          .copyWith(
+                            fontSize: 11.5,
+                            height: 1.1,
+                            fontWeight: widget.selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: fg,
+                          ),
+                  child: Text(
+                    widget.spec.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -635,30 +734,37 @@ class _TabStage extends StatefulWidget {
 class _TabStageState extends State<_TabStage>
     with SingleTickerProviderStateMixin {
   late final AnimationController _transitionController;
-  late final CurvedAnimation _transitionCurve;
+  MeridianTab? _previousTab;
 
   @override
   void initState() {
     super.initState();
     _transitionController = AnimationController(
       vsync: this,
-      duration: MeridianMotion.medium1,
+      duration: MeridianMotion.medium2,
       value: 1.0,
-    );
-    _transitionCurve = CurvedAnimation(
-      parent: _transitionController,
-      curve: MeridianMotion.emphasizedDecelerate,
-    );
+    )..addStatusListener(_handleTransitionStatus);
+  }
+
+  void _handleTransitionStatus(AnimationStatus status) {
+    if ((status == AnimationStatus.completed ||
+            status == AnimationStatus.dismissed) &&
+        _previousTab != null &&
+        mounted) {
+      setState(() => _previousTab = null);
+    }
   }
 
   @override
   void didUpdateWidget(covariant _TabStage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.activeTab != widget.activeTab) {
-      final duration = MeridianMotion.duration(context, MeridianMotion.medium1);
+      final duration = MeridianMotion.duration(context, MeridianMotion.medium2);
       if (duration == Duration.zero) {
+        _previousTab = null;
         _transitionController.value = 1.0;
       } else {
+        _previousTab = oldWidget.activeTab;
         _transitionController.duration = duration;
         _transitionController.forward(from: 0.0);
       }
@@ -667,25 +773,50 @@ class _TabStageState extends State<_TabStage>
 
   @override
   void dispose() {
-    _transitionCurve.dispose();
-    _transitionController.dispose();
+    _transitionController
+      ..removeStatusListener(_handleTransitionStatus)
+      ..dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final isTransitioning =
+        _previousTab != null && _transitionController.isAnimating;
+    final outgoingTab = isTransitioning ? _previousTab : null;
+    final isGlass = context.isLiquidGlass;
+
+    final orderedTabs = <MeridianTab>[
+      for (final tab in MeridianTab.values)
+        if ((widget.visitedTabs.contains(tab) || tab == widget.activeTab) &&
+            tab != outgoingTab &&
+            tab != widget.activeTab)
+          tab,
+      ?outgoingTab,
+      widget.activeTab,
+    ];
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        for (final tab in MeridianTab.values)
-          if (widget.visitedTabs.contains(tab) || tab == widget.activeTab)
-            _buildTabSlot(tab),
+        for (final tab in orderedTabs)
+          _buildTabSlot(
+            tab,
+            isActive: tab == widget.activeTab,
+            isOutgoing: tab == outgoingTab,
+            isGlass: isGlass,
+          ),
       ],
     );
   }
 
-  Widget _buildTabSlot(MeridianTab tab) {
-    final isActive = tab == widget.activeTab;
+  Widget _buildTabSlot(
+    MeridianTab tab, {
+    required bool isActive,
+    required bool isOutgoing,
+    required bool isGlass,
+  }) {
+    final isVisible = isActive || isOutgoing;
     // DashboardScreen 已自行按 TickerMode 监听 AppController，避免重复监听。
     final selfListening = tab == MeridianTab.dashboard;
 
@@ -699,33 +830,61 @@ class _TabStageState extends State<_TabStage>
 
     if (widget.alignTopCenter) {
       content = Align(alignment: Alignment.topCenter, child: content);
-    } else if (context.isLiquidGlass && tab != MeridianTab.dashboard) {
+    } else if (isGlass && tab != MeridianTab.dashboard) {
       // 控制台在滚动内容末尾留白；其余页的固定工具和操作按钮需避开悬浮栏。
       content = SafeArea(top: false, left: false, right: false, child: content);
     }
 
     return Offstage(
       key: ValueKey<MeridianTab>(tab),
-      offstage: !isActive,
+      offstage: !isVisible,
       child: TickerMode(
         enabled: isActive,
-        child: _TabTransitionShell(
-          animation: isActive
-              ? _transitionCurve
-              : const AlwaysStoppedAnimation<double>(1.0),
-          child: content,
+        child: IgnorePointer(
+          ignoring: !isActive,
+          child: _TabTransitionShell(
+            animation: isVisible
+                ? _transitionController
+                : const AlwaysStoppedAnimation<double>(1.0),
+            isOutgoing: isOutgoing,
+            isGlass: isGlass,
+            child: content,
+          ),
         ),
       ),
     );
   }
 }
 
-/// 保持活跃态与离屏态的元素树结构完全一致，防止切换 Tab 时丢失子树状态。
+/// 保持活跃态、退场态与离屏态的元素树结构完全一致，防止切换 Tab 时丢失子树状态。
 class _TabTransitionShell extends StatelessWidget {
-  const _TabTransitionShell({required this.animation, required this.child});
+  const _TabTransitionShell({
+    required this.animation,
+    required this.isOutgoing,
+    required this.isGlass,
+    required this.child,
+  });
 
   final Animation<double> animation;
+  final bool isOutgoing;
+  final bool isGlass;
   final Widget child;
+
+  static const Curve _outgoingOpacityCurve = Interval(
+    0.0,
+    0.65,
+    curve: Curves.easeOutCubic,
+  );
+  static const Curve _glassIncomingOpacityCurve = Interval(
+    0.0,
+    0.45,
+    curve: Curves.easeOut,
+  );
+  static const Curve _m3IncomingOpacityCurve = Interval(
+    0.12,
+    1.0,
+    curve: MeridianMotion.emphasizedDecelerate,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -733,20 +892,50 @@ class _TabTransitionShell extends StatelessWidget {
       animation: animation,
       child: child,
       builder: (context, child) {
-        final t = animation.value.clamp(0.0, 1.0);
-        final scale = 0.985 + 0.015 * t;
-        final dy = 6.0 * (1.0 - t);
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(
-            offset: Offset(0, dy),
-            child: Transform.scale(
-              scale: scale,
-              alignment: Alignment.center,
-              child: child,
-            ),
+        final rawT = animation.value.clamp(0.0, 1.0);
+        // 落定后直接返回 child，避免常驻 Opacity / Transform 引发 BackdropFilter
+        // 在最后一帧撤销 saveLayer 时产生闪烁。
+        if (!isOutgoing && rawT >= 0.999) {
+          return child!;
+        }
+
+        final double opacity;
+        final double scale;
+        final double dy;
+
+        if (isOutgoing) {
+          final fadeT = _outgoingOpacityCurve.transform(rawT);
+          final moveT = MeridianMotion.standardDecelerate.transform(rawT);
+          opacity = (1.0 - fadeT).clamp(0.0, 1.0);
+          scale = 1.0 - 0.008 * moveT;
+          dy = -4.0 * moveT;
+        } else if (isGlass) {
+          final fadeT = _glassIncomingOpacityCurve.transform(rawT);
+          final moveT = MeridianMotion.liquidGlide.transform(rawT);
+          opacity = fadeT.clamp(0.0, 1.0);
+          scale = 0.99 + 0.01 * moveT;
+          dy = 8.0 * (1.0 - moveT);
+        } else {
+          final fadeT = _m3IncomingOpacityCurve.transform(rawT);
+          final moveT = MeridianMotion.emphasizedDecelerate.transform(rawT);
+          opacity = fadeT.clamp(0.0, 1.0);
+          scale = 0.985 + 0.015 * moveT;
+          dy = 6.0 * (1.0 - moveT);
+        }
+
+        final transformed = Transform.translate(
+          offset: Offset(0, dy),
+          child: Transform.scale(
+            scale: scale,
+            alignment: Alignment.center,
+            child: child,
           ),
         );
+
+        if (opacity >= 0.999) {
+          return transformed;
+        }
+        return Opacity(opacity: opacity, child: transformed);
       },
     );
   }
@@ -836,7 +1025,7 @@ class _NavItemSpec {
   final Widget? compactBadgeDot;
 }
 
-class _DesktopSidebar extends StatelessWidget {
+class _DesktopSidebar extends StatefulWidget {
   const _DesktopSidebar({
     required this.controller,
     required this.selectedTab,
@@ -852,20 +1041,230 @@ class _DesktopSidebar extends StatelessWidget {
   final VoidCallback onToggleCollapse;
 
   @override
+  State<_DesktopSidebar> createState() => _DesktopSidebarState();
+}
+
+class _DesktopSidebarState extends State<_DesktopSidebar>
+    with SingleTickerProviderStateMixin {
+  final GlobalKey _navStackKey = GlobalKey();
+  final Map<MeridianTab, GlobalKey> _itemKeys = <MeridianTab, GlobalKey>{};
+
+  late final AnimationController _indicatorController;
+  late final CurvedAnimation _indicatorCurve;
+
+  Rect? _fromRect;
+  Rect? _toRect;
+  bool _measureScheduled = false;
+  bool _snapNextMeasure = true;
+  bool? _lastCompact;
+  double? _lastLayoutWidth;
+
+  GlobalKey _keyFor(MeridianTab tab) =>
+      _itemKeys.putIfAbsent(tab, GlobalKey.new);
+
+  @override
+  void initState() {
+    super.initState();
+    _indicatorController = AnimationController(
+      vsync: this,
+      duration: MeridianMotion.medium2,
+      value: 1.0,
+    );
+    _indicatorCurve = CurvedAnimation(
+      parent: _indicatorController,
+      curve: MeridianMotion.liquidGlide,
+    );
+    _scheduleMeasure(snap: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DesktopSidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.collapsed != widget.collapsed) {
+      _scheduleMeasure(snap: true);
+    } else if (oldWidget.selectedTab != widget.selectedTab) {
+      _scheduleMeasure();
+    }
+  }
+
+  @override
+  void dispose() {
+    _indicatorCurve.dispose();
+    _indicatorController.dispose();
+    super.dispose();
+  }
+
+  void _scheduleMeasure({bool snap = false}) {
+    if (snap) {
+      _snapNextMeasure = true;
+    }
+    if (_measureScheduled) return;
+    _measureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureScheduled = false;
+      if (!mounted) return;
+      _measureSelectedRect();
+    });
+  }
+
+  bool _rectDiffers(Rect? a, Rect b) {
+    if (a == null) return true;
+    return (a.left - b.left).abs() > 0.5 ||
+        (a.top - b.top).abs() > 0.5 ||
+        (a.width - b.width).abs() > 0.5 ||
+        (a.height - b.height).abs() > 0.5;
+  }
+
+  void _measureSelectedRect() {
+    final stackBox =
+        _navStackKey.currentContext?.findRenderObject() as RenderBox?;
+    final itemBox =
+        _itemKeys[widget.selectedTab]?.currentContext?.findRenderObject()
+            as RenderBox?;
+    if (stackBox == null ||
+        itemBox == null ||
+        !stackBox.hasSize ||
+        !itemBox.hasSize ||
+        stackBox.size.isEmpty ||
+        itemBox.size.isEmpty) {
+      return;
+    }
+
+    final target =
+        itemBox.localToGlobal(Offset.zero, ancestor: stackBox) & itemBox.size;
+    final snap = _snapNextMeasure;
+    _snapNextMeasure = false;
+
+    if (!_rectDiffers(_toRect, target)) {
+      return;
+    }
+
+    final duration = MeridianMotion.duration(context, MeridianMotion.medium2);
+    if (snap || _toRect == null || duration == Duration.zero) {
+      setState(() {
+        _fromRect = target;
+        _toRect = target;
+        _indicatorController.value = 1.0;
+      });
+      return;
+    }
+
+    final current = _indicatorController.isAnimating
+        ? (Rect.lerp(_fromRect ?? _toRect!, _toRect!, _indicatorCurve.value) ??
+              _toRect!)
+        : _toRect!;
+    setState(() {
+      _fromRect = current;
+      _toRect = target;
+      _indicatorController.duration = duration;
+      _indicatorController.forward(from: 0.0);
+    });
+  }
+
+  Widget _buildGlidingPill({
+    required bool isGlass,
+    required bool isDark,
+    required ColorScheme colorScheme,
+    required MeridianColors mc,
+  }) {
+    final to = _toRect!;
+    return AnimatedBuilder(
+      animation: _indicatorCurve,
+      builder: (context, _) {
+        final from = _fromRect ?? to;
+        final t = _indicatorCurve.value;
+        final Rect displayRect;
+        if (!_indicatorController.isAnimating || t <= 0.0 || t >= 1.0) {
+          displayRect = to;
+        } else {
+          final base = Rect.lerp(from, to, t) ?? to;
+          final travel = (to.center.dy - from.center.dy).abs();
+          final stretch = math.sin(math.pi * t) * math.min(travel * 0.08, 6.0);
+          displayRect = Rect.fromLTRB(
+            base.left,
+            base.top - stretch * 0.5,
+            base.right,
+            base.bottom + stretch * 0.5,
+          );
+        }
+
+        final Widget pillSurface = isGlass
+            ? MeridianSpecularRim(
+                radius: 20,
+                dark: isDark,
+                highlighted: true,
+                accent: colorScheme.primary,
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        mc.onOcean.withValues(alpha: isDark ? 0.18 : 0.78),
+                        colorScheme.primary.withValues(
+                          alpha: isDark ? 0.20 : 0.12,
+                        ),
+                      ],
+                    ),
+                    shadows: [
+                      BoxShadow(
+                        blurRadius: 14,
+                        spreadRadius: -3,
+                        offset: const Offset(0, 4),
+                        color: colorScheme.primary.withValues(
+                          alpha: isDark ? 0.24 : 0.16,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: colorScheme.secondaryContainer,
+                  shape: const StadiumBorder(),
+                ),
+              );
+
+        return Positioned(
+          left: displayRect.left,
+          top: displayRect.top,
+          width: displayRect.width,
+          height: displayRect.height,
+          child: IgnorePointer(ignoring: true, child: pillSurface),
+        );
+      },
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final isGlass = context.isLiquidGlass;
+    final mc = context.mc;
+    final controller = widget.controller;
+    final selectedTab = widget.selectedTab;
+    final collapsed = widget.collapsed;
     final expandedWidth = MediaQuery.sizeOf(context).width >= 1200
         ? 216.0
         : 198.0;
     final targetWidth = collapsed ? 70.0 : expandedWidth;
     final railRadius = BorderRadius.circular(MeridianTheme.radiusFloatingRail);
+    final hasMeasuredIndicator = _toRect != null;
 
     final panelContent = LayoutBuilder(
       builder: (context, constraints) {
         final isCompact = collapsed || constraints.maxWidth < 132;
+        if (_lastCompact != isCompact ||
+            _lastLayoutWidth == null ||
+            (constraints.maxWidth - _lastLayoutWidth!).abs() > 0.5) {
+          _lastCompact = isCompact;
+          _lastLayoutWidth = constraints.maxWidth;
+          _scheduleMeasure(snap: true);
+        }
         final dividerColor = isGlass
             ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.42)
             : colorScheme.outlineVariant.withValues(alpha: 0.55);
@@ -975,7 +1374,7 @@ class _DesktopSidebar extends StatelessWidget {
                       child: Center(
                         child: IconButton(
                           tooltip: '展开侧边栏',
-                          onPressed: onToggleCollapse,
+                          onPressed: widget.onToggleCollapse,
                           visualDensity: VisualDensity.compact,
                           constraints: const BoxConstraints.tightFor(
                             width: 36,
@@ -1012,7 +1411,7 @@ class _DesktopSidebar extends StatelessWidget {
                           ),
                           IconButton(
                             tooltip: '收起侧边栏',
-                            onPressed: onToggleCollapse,
+                            onPressed: widget.onToggleCollapse,
                             visualDensity: VisualDensity.compact,
                             constraints: const BoxConstraints.tightFor(
                               width: 32,
@@ -1030,87 +1429,109 @@ class _DesktopSidebar extends StatelessWidget {
                     ),
                   Expanded(
                     child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      child: Stack(
+                        key: _navStackKey,
                         children: [
-                          if (!isCompact) ...[
-                            const _SidebarSectionLabel(label: '运行监控'),
-                            const SizedBox(height: 6),
-                          ],
-                          for (final item in monitorItems) ...[
-                            _SidebarNavButton(
-                              icon: item.icon,
-                              selectedIcon: item.selectedIcon,
-                              label: item.label,
-                              badge: item.badge,
-                              badgeWidget: item.badgeWidget,
-                              compactBadgeDot: item.compactBadgeDot,
-                              selected: selectedTab == item.tab,
-                              compact: isCompact,
-                              onTap: () => onSelect(item.tab),
+                          if (hasMeasuredIndicator)
+                            _buildGlidingPill(
+                              isGlass: isGlass,
+                              isDark: isDark,
+                              colorScheme: colorScheme,
+                              mc: mc,
                             ),
-                            const SizedBox(height: 3),
-                          ],
-                          if (isCompact)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Center(
-                                child: Container(
-                                  width: 24,
-                                  height: 1,
-                                  color: dividerColor,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (!isCompact) ...[
+                                const _SidebarSectionLabel(label: '运行监控'),
+                                const SizedBox(height: 6),
+                              ],
+                              for (final item in monitorItems) ...[
+                                _SidebarNavButton(
+                                  indicatorKey: _keyFor(item.tab),
+                                  hasMeasuredIndicator: hasMeasuredIndicator,
+                                  icon: item.icon,
+                                  selectedIcon: item.selectedIcon,
+                                  label: item.label,
+                                  badge: item.badge,
+                                  badgeWidget: item.badgeWidget,
+                                  compactBadgeDot: item.compactBadgeDot,
+                                  selected: selectedTab == item.tab,
+                                  compact: isCompact,
+                                  onTap: () => widget.onSelect(item.tab),
                                 ),
-                              ),
-                            )
-                          else ...[
-                            const SizedBox(height: 18),
-                            const _SidebarSectionLabel(label: '配置与工具'),
-                            const SizedBox(height: 6),
-                          ],
-                          for (final item in configItems) ...[
-                            _SidebarNavButton(
-                              icon: item.icon,
-                              selectedIcon: item.selectedIcon,
-                              label: item.label,
-                              badge: item.badge,
-                              badgeWidget: item.badgeWidget,
-                              compactBadgeDot: item.compactBadgeDot,
-                              selected: selectedTab == item.tab,
-                              compact: isCompact,
-                              onTap: () => onSelect(item.tab),
-                            ),
-                            const SizedBox(height: 3),
-                          ],
-                          if (isCompact)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Center(
-                                child: Container(
-                                  width: 24,
-                                  height: 1,
-                                  color: dividerColor,
+                                const SizedBox(height: 3),
+                              ],
+                              if (isCompact)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  child: Center(
+                                    child: Container(
+                                      width: 24,
+                                      height: 1,
+                                      color: dividerColor,
+                                    ),
+                                  ),
+                                )
+                              else ...[
+                                const SizedBox(height: 18),
+                                const _SidebarSectionLabel(label: '配置与工具'),
+                                const SizedBox(height: 6),
+                              ],
+                              for (final item in configItems) ...[
+                                _SidebarNavButton(
+                                  indicatorKey: _keyFor(item.tab),
+                                  hasMeasuredIndicator: hasMeasuredIndicator,
+                                  icon: item.icon,
+                                  selectedIcon: item.selectedIcon,
+                                  label: item.label,
+                                  badge: item.badge,
+                                  badgeWidget: item.badgeWidget,
+                                  compactBadgeDot: item.compactBadgeDot,
+                                  selected: selectedTab == item.tab,
+                                  compact: isCompact,
+                                  onTap: () => widget.onSelect(item.tab),
                                 ),
-                              ),
-                            )
-                          else ...[
-                            const SizedBox(height: 18),
-                            const _SidebarSectionLabel(label: '系统'),
-                            const SizedBox(height: 6),
-                          ],
-                          for (final item in systemItems) ...[
-                            _SidebarNavButton(
-                              icon: item.icon,
-                              selectedIcon: item.selectedIcon,
-                              label: item.label,
-                              badge: item.badge,
-                              badgeWidget: item.badgeWidget,
-                              compactBadgeDot: item.compactBadgeDot,
-                              selected: selectedTab == item.tab,
-                              compact: isCompact,
-                              onTap: () => onSelect(item.tab),
-                            ),
-                            const SizedBox(height: 3),
-                          ],
+                                const SizedBox(height: 3),
+                              ],
+                              if (isCompact)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  child: Center(
+                                    child: Container(
+                                      width: 24,
+                                      height: 1,
+                                      color: dividerColor,
+                                    ),
+                                  ),
+                                )
+                              else ...[
+                                const SizedBox(height: 18),
+                                const _SidebarSectionLabel(label: '系统'),
+                                const SizedBox(height: 6),
+                              ],
+                              for (final item in systemItems) ...[
+                                _SidebarNavButton(
+                                  indicatorKey: _keyFor(item.tab),
+                                  hasMeasuredIndicator: hasMeasuredIndicator,
+                                  icon: item.icon,
+                                  selectedIcon: item.selectedIcon,
+                                  label: item.label,
+                                  badge: item.badge,
+                                  badgeWidget: item.badgeWidget,
+                                  compactBadgeDot: item.compactBadgeDot,
+                                  selected: selectedTab == item.tab,
+                                  compact: isCompact,
+                                  onTap: () => widget.onSelect(item.tab),
+                                ),
+                                const SizedBox(height: 3),
+                              ],
+                            ],
+                          ),
                         ],
                       ),
                     ),
@@ -1587,8 +2008,10 @@ class _SidebarSectionLabel extends StatelessWidget {
   }
 }
 
-class _SidebarNavButton extends StatelessWidget {
+class _SidebarNavButton extends StatefulWidget {
   const _SidebarNavButton({
+    this.indicatorKey,
+    this.hasMeasuredIndicator = false,
     required this.icon,
     required this.label,
     required this.selected,
@@ -1600,6 +2023,8 @@ class _SidebarNavButton extends StatelessWidget {
     this.compact = false,
   });
 
+  final GlobalKey? indicatorKey;
+  final bool hasMeasuredIndicator;
   final IconData icon;
   final IconData? selectedIcon;
   final String label;
@@ -1610,10 +2035,24 @@ class _SidebarNavButton extends StatelessWidget {
   final bool compact;
   final VoidCallback onTap;
 
+  @override
+  State<_SidebarNavButton> createState() => _SidebarNavButtonState();
+}
+
+class _SidebarNavButtonState extends State<_SidebarNavButton> {
+  bool _pressed = false;
+
   bool get _hasPositiveBadge {
+    final badge = widget.badge;
     if (badge == null) return false;
-    final parsed = int.tryParse(badge!);
-    return parsed != null ? parsed > 0 : badge!.isNotEmpty;
+    final parsed = int.tryParse(badge);
+    return parsed != null ? parsed > 0 : badge.isNotEmpty;
+  }
+
+  void _setPressed(bool value) {
+    if (_pressed != value && mounted) {
+      setState(() => _pressed = value);
+    }
   }
 
   @override
@@ -1623,27 +2062,45 @@ class _SidebarNavButton extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final isGlass = context.isLiquidGlass;
     final mc = context.mc;
+    final selected = widget.selected;
     final ink = selected
         ? (isGlass ? colorScheme.primary : colorScheme.onSecondaryContainer)
         : colorScheme.onSurfaceVariant;
+    final showFallbackBg = selected && !widget.hasMeasuredIndicator;
     final selectedBg = isGlass
         ? mc.onOcean.withValues(alpha: isDark ? .13 : .64)
         : colorScheme.secondaryContainer;
-    final selectedBorderSide = (selected && isGlass)
+    final selectedBorderSide = (showFallbackBg && isGlass)
         ? BorderSide(
             color: mc.onOcean.withValues(alpha: isDark ? .24 : .82),
             width: 1,
           )
         : BorderSide.none;
+    final hoverColor = isGlass
+        ? Colors.white.withValues(alpha: isDark ? 0.08 : 0.34)
+        : mc.surfaceHover;
     final duration = MeridianMotion.duration(context, MeridianMotion.short2);
+    final pressDuration = MeridianMotion.duration(
+      context,
+      MeridianMotion.short1,
+    );
 
-    if (compact) {
+    if (widget.compact) {
       final Widget iconWidget = Stack(
         clipBehavior: Clip.none,
         children: [
-          Icon(selected ? (selectedIcon ?? icon) : icon, size: 20, color: ink),
-          if (compactBadgeDot != null)
-            Positioned(top: -2, right: -3, child: compactBadgeDot!)
+          AnimatedScale(
+            scale: selected ? 1.06 : 1.0,
+            duration: duration,
+            curve: MeridianMotion.liquidGlide,
+            child: Icon(
+              selected ? (widget.selectedIcon ?? widget.icon) : widget.icon,
+              size: 20,
+              color: ink,
+            ),
+          ),
+          if (widget.compactBadgeDot != null)
+            Positioned(top: -2, right: -3, child: widget.compactBadgeDot!)
           else if (_hasPositiveBadge)
             const Positioned(top: -2, right: -3, child: _CompactBadgeDot()),
         ],
@@ -1652,28 +2109,35 @@ class _SidebarNavButton extends StatelessWidget {
       return Semantics(
         selected: selected,
         button: true,
-        label: label,
+        label: widget.label,
         child: Tooltip(
-          message: label,
+          message: widget.label,
           child: Center(
             child: AnimatedContainer(
+              key: widget.indicatorKey,
               duration: duration,
               curve: MeridianMotion.standard,
               width: 44,
               height: 40,
               decoration: ShapeDecoration(
-                color: selected ? selectedBg : Colors.transparent,
+                color: showFallbackBg ? selectedBg : Colors.transparent,
                 shape: StadiumBorder(side: selectedBorderSide),
               ),
-              child: Material(
-                color: Colors.transparent,
-                shape: const StadiumBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onTap,
-                  hoverColor: mc.surfaceHover,
-                  customBorder: const StadiumBorder(),
-                  child: Center(child: iconWidget),
+              child: AnimatedScale(
+                scale: _pressed ? 0.97 : 1.0,
+                duration: pressDuration,
+                curve: MeridianMotion.standard,
+                child: Material(
+                  color: Colors.transparent,
+                  shape: const StadiumBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: widget.onTap,
+                    onHighlightChanged: _setPressed,
+                    hoverColor: hoverColor,
+                    customBorder: const StadiumBorder(),
+                    child: Center(child: iconWidget),
+                  ),
                 ),
               ),
             ),
@@ -1686,58 +2150,75 @@ class _SidebarNavButton extends StatelessWidget {
       selected: selected,
       button: true,
       child: AnimatedContainer(
+        key: widget.indicatorKey,
         duration: duration,
         curve: MeridianMotion.standard,
         decoration: ShapeDecoration(
-          color: selected ? selectedBg : Colors.transparent,
+          color: showFallbackBg ? selectedBg : Colors.transparent,
           shape: StadiumBorder(side: selectedBorderSide),
         ),
-        child: Material(
-          color: Colors.transparent,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            hoverColor: mc.surfaceHover,
-            customBorder: const StadiumBorder(),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(
-                    selected ? (selectedIcon ?? icon) : icon,
-                    size: 19,
-                    color: ink,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: AnimatedDefaultTextStyle(
+        child: AnimatedScale(
+          scale: _pressed ? 0.97 : 1.0,
+          duration: pressDuration,
+          curve: MeridianMotion.standard,
+          child: Material(
+            color: Colors.transparent,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: widget.onTap,
+              onHighlightChanged: _setPressed,
+              hoverColor: hoverColor,
+              customBorder: const StadiumBorder(),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    AnimatedScale(
+                      scale: selected ? 1.06 : 1.0,
                       duration: duration,
-                      curve: MeridianMotion.standard,
-                      // 必须继承主题字体：裸 TextStyle 会丢掉 MeridianSans，
-                      // Windows 会回退到系统混合字体，导致汉字粗细、清晰度不一。
-                      style:
-                          (Theme.of(context).textTheme.bodyMedium ??
-                                  DefaultTextStyle.of(context).style)
-                              .copyWith(
-                                fontSize: 13.5,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w400,
-                                color: ink,
-                              ),
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      curve: MeridianMotion.liquidGlide,
+                      child: Icon(
+                        selected
+                            ? (widget.selectedIcon ?? widget.icon)
+                            : widget.icon,
+                        size: 19,
+                        color: ink,
                       ),
                     ),
-                  ),
-                  if (badgeWidget != null)
-                    badgeWidget!
-                  else if (badge != null)
-                    _NavBadgePill(text: badge!, selected: selected),
-                ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: AnimatedDefaultTextStyle(
+                        duration: duration,
+                        curve: MeridianMotion.standard,
+                        // 必须继承主题字体：裸 TextStyle 会丢掉 MeridianSans，
+                        // Windows 会回退到系统混合字体，导致汉字粗细、清晰度不一。
+                        style:
+                            (Theme.of(context).textTheme.bodyMedium ??
+                                    DefaultTextStyle.of(context).style)
+                                .copyWith(
+                                  fontSize: 13.5,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                  color: ink,
+                                ),
+                        child: Text(
+                          widget.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    if (widget.badgeWidget != null)
+                      widget.badgeWidget!
+                    else if (widget.badge != null)
+                      _NavBadgePill(text: widget.badge!, selected: selected),
+                  ],
+                ),
               ),
             ),
           ),
