@@ -1584,7 +1584,9 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                     ),
                   Expanded(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      padding: isGlass
+                          ? const EdgeInsets.symmetric(vertical: 2)
+                          : EdgeInsets.zero,
                       child: Stack(
                         key: _navStackKey,
                         children: [
