@@ -14,6 +14,12 @@ class MeridianMotion {
   static const Curve standardDecelerate = Curves.easeOutCubic;
   // 液态滑动曲线（起手干脆、末端丝滑落位，无过冲）
   static const Curve liquidGlide = Cubic(0.16, 1.0, 0.30, 1.0);
+  // 液态物理弹簧（用于底栏胶囊的惯性滑动、拉伸与落定）
+  static const SpringDescription liquidSpring = SpringDescription(
+    mass: 1.0,
+    stiffness: 320.0,
+    damping: 24.0,
+  );
 
   // M3 时长阶梯
   static const Duration short1 = Duration(milliseconds: 100);
@@ -87,6 +93,216 @@ class MeridianFadeThrough extends StatelessWidget {
             ),
           ),
         );
+      },
+    );
+  }
+}
+
+/// 保活交叉淡入堆叠容器：替代硬切 [IndexedStack]，保持全部子页面挂载存活，
+/// 非活跃页通过 [Offstage] + [TickerMode] + [IgnorePointer] 停用绘制、动画与交互，
+/// 切换时播放有限时长的淡入淡出与轻视差过渡，落定后卸除 [Opacity] 与 [Transform]。
+class MeridianCrossFadeStack extends StatefulWidget {
+  const MeridianCrossFadeStack({
+    super.key,
+    required this.index,
+    required this.children,
+    this.duration = MeridianMotion.medium1,
+  });
+
+  final int index;
+  final List<Widget> children;
+  final Duration duration;
+
+  @override
+  State<MeridianCrossFadeStack> createState() => _MeridianCrossFadeStackState();
+}
+
+class _MeridianCrossFadeStackState extends State<MeridianCrossFadeStack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  int? _previousIndex;
+  int _direction = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      value: 1.0,
+    )..addStatusListener(_handleStatus);
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if ((status == AnimationStatus.completed ||
+            status == AnimationStatus.dismissed) &&
+        _previousIndex != null &&
+        mounted) {
+      setState(() => _previousIndex = null);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MeridianCrossFadeStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index) {
+      _direction = widget.index >= oldWidget.index ? 1 : -1;
+      final effectiveDuration = MeridianMotion.duration(
+        context,
+        widget.duration,
+      );
+      if (effectiveDuration == Duration.zero ||
+          oldWidget.index < 0 ||
+          oldWidget.index >= widget.children.length) {
+        _previousIndex = null;
+        _controller.stop();
+        _controller.value = 1.0;
+      } else {
+        _previousIndex = oldWidget.index;
+        _controller.duration = effectiveDuration;
+        _controller.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller
+      ..removeStatusListener(_handleStatus)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.children.length;
+    if (count == 0) {
+      return const SizedBox.shrink();
+    }
+    final activeIndex = widget.index.clamp(0, count - 1);
+    final isTransitioning =
+        _previousIndex != null &&
+        _previousIndex! >= 0 &&
+        _previousIndex! < count &&
+        _previousIndex != activeIndex &&
+        _controller.isAnimating;
+    final outgoingIndex = isTransitioning ? _previousIndex : null;
+
+    final orderedIndices = <int>[
+      for (var i = 0; i < count; i++)
+        if (i != outgoingIndex && i != activeIndex) i,
+      ?outgoingIndex,
+      activeIndex,
+    ];
+
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          for (final i in orderedIndices)
+            Offstage(
+              key: ValueKey<int>(i),
+              offstage: i != activeIndex && i != outgoingIndex,
+              child: TickerMode(
+                enabled: i == activeIndex,
+                child: IgnorePointer(
+                  ignoring: i != activeIndex,
+                  child: _CrossFadeSlot(
+                    animation: (i == activeIndex || i == outgoingIndex)
+                        ? _controller
+                        : const AlwaysStoppedAnimation<double>(1.0),
+                    isOutgoing: i == outgoingIndex,
+                    direction: _direction,
+                    child: widget.children[i],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CrossFadeSlot extends StatefulWidget {
+  const _CrossFadeSlot({
+    required this.animation,
+    required this.isOutgoing,
+    required this.direction,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final bool isOutgoing;
+  final int direction;
+  final Widget child;
+
+  @override
+  State<_CrossFadeSlot> createState() => _CrossFadeSlotState();
+}
+
+class _CrossFadeSlotState extends State<_CrossFadeSlot> {
+  // 使用 GlobalKey 在「静止直出 child」与「过渡态 Opacity/Transform」之间安全重挂，
+  // 既保留子树全部 State（如滚动位置与内部分区），又避免静止态常驻合成层。
+  final GlobalKey _contentKey = GlobalKey();
+
+  static const Curve _outgoingOpacityCurve = Interval(
+    0.0,
+    0.65,
+    curve: Curves.easeOutCubic,
+  );
+  static const Curve _incomingOpacityCurve = Interval(
+    0.10,
+    1.0,
+    curve: MeridianMotion.emphasizedDecelerate,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final keyedChild = KeyedSubtree(key: _contentKey, child: widget.child);
+    return AnimatedBuilder(
+      animation: widget.animation,
+      child: keyedChild,
+      builder: (context, child) {
+        final rawT = widget.animation.value.clamp(0.0, 1.0);
+        if (!widget.isOutgoing && rawT >= 0.999) {
+          return child!;
+        }
+
+        final double opacity;
+        final double dx;
+        final double dy;
+        final double scale;
+
+        if (widget.isOutgoing) {
+          final fadeT = _outgoingOpacityCurve.transform(rawT);
+          final moveT = MeridianMotion.standardDecelerate.transform(rawT);
+          opacity = (1.0 - fadeT).clamp(0.0, 1.0);
+          dx = -widget.direction * 8.0 * moveT;
+          dy = -2.0 * moveT;
+          scale = 1.0 - 0.008 * moveT;
+        } else {
+          final fadeT = _incomingOpacityCurve.transform(rawT);
+          final moveT = MeridianMotion.emphasizedDecelerate.transform(rawT);
+          opacity = fadeT.clamp(0.0, 1.0);
+          dx = widget.direction * 10.0 * (1.0 - moveT);
+          dy = 6.0 * (1.0 - moveT);
+          scale = 0.992 + 0.008 * moveT;
+        }
+
+        final transformed = Transform.translate(
+          offset: Offset(dx, dy),
+          child: Transform.scale(
+            scale: scale,
+            alignment: Alignment.center,
+            child: child,
+          ),
+        );
+
+        if (opacity >= 0.999) {
+          return transformed;
+        }
+        return Opacity(opacity: opacity, child: transformed);
       },
     );
   }

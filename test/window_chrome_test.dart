@@ -400,20 +400,30 @@ void main() {
         tester.getBottomLeft(lastCard).dy,
         lessThan(tester.getTopLeft(navPanel).dy),
       );
-      final indicator = find.descendant(
-        of: navPanel,
-        matching: find.byType(AnimatedAlign),
+      final indicator = find.byKey(
+        const ValueKey<String>('mobile-glass-nav-indicator'),
       );
-      final initial = tester.widget<AnimatedAlign>(indicator).alignment;
+      expect(indicator, findsOneWidget);
+      final initial = tester.widget<Align>(indicator).alignment;
 
       await tester.tap(
         find.descendant(of: navPanel, matching: find.text('策略组')),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<Align>(indicator).alignment, isNot(initial));
+      expect(find.byType(MeridianGlassChromePanel), findsOneWidget);
+      expect(find.byType(MeridianGlassBackground), findsOneWidget);
+
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
       expect(find.byType(NodesScreen), findsOneWidget);
-      expect(tester.widget<AnimatedAlign>(indicator).alignment, isNot(initial));
+      expect(tester.widget<Align>(indicator).alignment, isNot(initial));
+      expect(find.byType(MeridianGlassChromePanel), findsOneWidget);
+      expect(find.byType(MeridianGlassBackground), findsOneWidget);
     });
   }
 
@@ -665,10 +675,13 @@ void main() {
     await tester.tap(
       find.descendant(of: sidebarPanel, matching: find.text('实时连接')),
     );
-    // 推进到过渡中段（80ms / 280ms），此时退场页与入场页均应处于非 offstage。
+    // 推进到过渡中段（60ms / 280ms），此时退场页与入场页均应处于非 offstage，
+    // 且玻璃背景与侧栏铬面板保持稳定挂载。
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pump(const Duration(milliseconds: 60));
     expect(tester.takeException(), isNull);
+    expect(find.byType(MeridianGlassChromePanel), findsOneWidget);
+    expect(find.byType(MeridianGlassBackground), findsOneWidget);
 
     final dashboardSlot = tester.widget<Offstage>(
       find.byKey(const ValueKey<MeridianTab>(MeridianTab.dashboard)),
@@ -681,6 +694,8 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    expect(find.byType(MeridianGlassChromePanel), findsOneWidget);
+    expect(find.byType(MeridianGlassBackground), findsOneWidget);
     expect(
       tester
           .widget<Offstage>(

@@ -702,7 +702,7 @@ class _CompactWorkspaceState extends State<_CompactWorkspace> {
         ),
         const SizedBox(height: 10),
         Expanded(
-          child: IndexedStack(
+          child: MeridianCrossFadeStack(
             index: _preview ? 1 : 0,
             children: [widget.controls, widget.preview],
           ),
