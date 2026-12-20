@@ -35,7 +35,7 @@ class KernelConfigsScreen extends StatefulWidget {
 }
 
 class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
-  bool _gridMode = LayoutGridModeMemory.isGrid('kernel_configs');
+  bool get _gridMode => widget.controller.isGridView('kernel_configs');
 
   @override
   void initState() {
@@ -547,8 +547,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
   }
 
   void _setGridMode(bool value) {
-    setState(() => _gridMode = value);
-    LayoutGridModeMemory.setGrid('kernel_configs', value);
+    widget.controller.setGridView('kernel_configs', value);
   }
 
   Widget _buildConfigCard(

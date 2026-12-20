@@ -32,7 +32,7 @@ class SubscriptionsScreen extends StatefulWidget {
 class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   final Set<String> _refreshingIds = <String>{};
   bool _refreshingAll = false;
-  bool _gridMode = LayoutGridModeMemory.isGrid('subscriptions');
+  bool get _gridMode => widget.controller.isGridView('subscriptions');
 
   @override
   void initState() {
@@ -534,8 +534,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   }
 
   void _setGridMode(bool value) {
-    setState(() => _gridMode = value);
-    LayoutGridModeMemory.setGrid('subscriptions', value);
+    widget.controller.setGridView('subscriptions', value);
   }
 
   Widget _buildSubscriptionCard(Subscription sub) {

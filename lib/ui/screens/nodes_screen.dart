@@ -52,7 +52,7 @@ class _NodesScreenState extends State<NodesScreen> {
   _NodeSortMode _sortMode = _NodeSortMode.original;
   bool _sortHovered = false;
   bool _tickerEnabled = true;
-  bool _gridMode = LayoutGridModeMemory.isGrid('nodes');
+  bool get _gridMode => widget.controller.isGridView('nodes');
 
   /// 展开的组名。默认优先展开 `connect`（分组模板主出站组），
   /// 其次 `proxy`，都没有时展开第一组。
@@ -215,8 +215,7 @@ class _NodesScreenState extends State<NodesScreen> {
   }
 
   void _setGridMode(bool value) {
-    setState(() => _gridMode = value);
-    LayoutGridModeMemory.setGrid('nodes', value);
+    widget.controller.setGridView('nodes', value);
   }
 
   Widget _buildGroupCard({

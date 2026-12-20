@@ -10,14 +10,12 @@ import 'package:meridian/ui/screens/mobile_config_hub_screen.dart';
 import 'package:meridian/ui/screens/settings_screen.dart';
 import 'package:meridian/ui/screens/subscriptions_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
-import 'package:meridian/ui/widgets/view_mode_toggle.dart';
 
 void main() {
   late Directory tempDir;
   late AppController controller;
 
   setUp(() async {
-    LayoutGridModeMemory.clear();
     tempDir = await Directory.systemTemp.createTemp('meridian-stage3-ui-');
     controller = AppController(
       storage: StorageService(overrideBaseDir: tempDir.path),
@@ -27,8 +25,15 @@ void main() {
 
   tearDown(() async {
     controller.dispose();
-    if (tempDir.existsSync()) {
-      await tempDir.delete(recursive: true);
+    for (var attempt = 0; attempt < 5; attempt++) {
+      if (!tempDir.existsSync()) break;
+      try {
+        await tempDir.delete(recursive: true);
+        break;
+      } on FileSystemException {
+        if (attempt == 4) break;
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      }
     }
   });
 
@@ -178,14 +183,14 @@ void main() {
 
     await tester.tap(find.descendant(of: kernelToggle, matching: find.byTooltip('网格视图')));
     await tester.pumpAndSettle();
-    expect(LayoutGridModeMemory.isGrid('kernel_configs'), isTrue);
+    expect(controller.isGridView('kernel_configs'), isTrue);
     expect(find.text('本机 TUN 分流'), findsWidgets);
     expect(find.text('轻量规则模式'), findsWidgets);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.descendant(of: kernelToggle, matching: find.byTooltip('列表视图')));
     await tester.pumpAndSettle();
-    expect(LayoutGridModeMemory.isGrid('kernel_configs'), isFalse);
+    expect(controller.isGridView('kernel_configs'), isFalse);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(wrap(SubscriptionsScreen(controller: controller)));
@@ -196,13 +201,14 @@ void main() {
 
     await tester.tap(find.descendant(of: subToggle, matching: find.byTooltip('网格视图')));
     await tester.pumpAndSettle();
-    expect(LayoutGridModeMemory.isGrid('subscriptions'), isTrue);
+    expect(controller.isGridView('subscriptions'), isTrue);
     expect(find.text('示例多协议节点组'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.descendant(of: subToggle, matching: find.byTooltip('列表视图')));
     await tester.pumpAndSettle();
-    expect(LayoutGridModeMemory.isGrid('subscriptions'), isFalse);
+    expect(controller.isGridView('subscriptions'), isFalse);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     expect(tester.takeException(), isNull);
   });
 }

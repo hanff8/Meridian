@@ -16,7 +16,6 @@ import 'package:meridian/ui/screens/dashboard_screen.dart';
 import 'package:meridian/ui/screens/nodes_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 import 'package:meridian/ui/widgets/region_flag_badge.dart';
-import 'package:meridian/ui/widgets/view_mode_toggle.dart';
 
 /// Phase 2.1（控制台）与 2.2（策略组 / 节点）的能力测试：
 ///   1. [NodeBadgeExtractor] 的协议 / 安全 / 传输角标提取（纯 Dart）；
@@ -524,8 +523,7 @@ void main() {
     });
 
     testWidgets('策略组支持列表与网格视图切换，地区组与成员显示矢量国旗徽章', (tester) async {
-      LayoutGridModeMemory.clear();
-      addTearDown(LayoutGridModeMemory.clear);
+      await regionCtrl.setGridView('nodes', false);
 
       await pumpNodes(tester, regionCtrl, const Size(1440, 900));
 
@@ -540,7 +538,7 @@ void main() {
       expect(toggle, findsOneWidget);
       await tester.tap(find.descendant(of: toggle, matching: find.byTooltip('网格视图')));
       await tester.pumpAndSettle();
-      expect(LayoutGridModeMemory.isGrid('nodes'), isTrue);
+      expect(regionCtrl.isGridView('nodes'), isTrue);
       expect(find.byKey(const ValueKey('group-card-connect')), findsOneWidget);
       expect(find.byKey(const ValueKey('group-card-🇭🇰 香港')), findsOneWidget);
       expect(find.byKey(const ValueKey('group-card-region-jp')), findsOneWidget);
@@ -548,7 +546,7 @@ void main() {
 
       await tester.tap(find.descendant(of: toggle, matching: find.byTooltip('列表视图')));
       await tester.pumpAndSettle();
-      expect(LayoutGridModeMemory.isGrid('nodes'), isFalse);
+      expect(regionCtrl.isGridView('nodes'), isFalse);
       expect(tester.takeException(), isNull);
     });
   });
