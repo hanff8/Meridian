@@ -1,40 +1,95 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/meridian_glass.dart';
 import '../../theme/meridian_motion.dart';
 import '../../theme/meridian_theme.dart';
 import '../../widgets/meridian_components.dart';
 
-class TemplateDeploySegmentBar extends StatelessWidget {
+class TemplateDeploySegmentBar extends StatefulWidget {
   const TemplateDeploySegmentBar({
     super.key,
     required this.selectedIndex,
     required this.onSelect,
   });
+
   final int selectedIndex;
   final ValueChanged<int> onSelect;
 
   @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return DefaultTabController(
+  State<TemplateDeploySegmentBar> createState() =>
+      _TemplateDeploySegmentBarState();
+}
+
+class _TemplateDeploySegmentBarState extends State<TemplateDeploySegmentBar>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(
       length: 3,
-      initialIndex: selectedIndex,
-      child: Material(
-        color: colorScheme.surfaceContainerLow,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: colorScheme.outlineVariant),
+      initialIndex: widget.selectedIndex.clamp(0, 2),
+      vsync: this,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant TemplateDeploySegmentBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextIndex = widget.selectedIndex.clamp(0, 2);
+    if (oldWidget.selectedIndex != widget.selectedIndex &&
+        _tabController.index != nextIndex) {
+      _tabController.animateTo(nextIndex);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isGlass = context.isLiquidGlass;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colorScheme = Theme.of(context).colorScheme;
+    final tabRadius = BorderRadius.circular(MeridianTheme.radiusControl);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: isGlass
+            ? (isDark
+                  ? const Color(0x660D1628)
+                  : Colors.white.withValues(alpha: 0.56))
+            : colorScheme.surfaceContainerLow,
+        borderRadius: tabRadius,
+        border: Border.all(
+          color: isGlass
+              ? (isDark
+                    ? Colors.white.withValues(alpha: 0.14)
+                    : Colors.white.withValues(alpha: 0.72))
+              : colorScheme.outlineVariant,
+          width: 1,
         ),
-        clipBehavior: Clip.antiAlias,
-        child: TabBar(
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          onTap: onSelect,
-          tabs: const [
-            Tab(text: '配置生成器'),
-            Tab(text: '路由草稿编辑'),
-            Tab(text: 'OpenWrt 部署'),
-          ],
+      ),
+      child: ClipRRect(
+        borderRadius: tabRadius,
+        child: Material(
+          type: MaterialType.transparency,
+          child: TabBar(
+            controller: _tabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            dividerColor: Colors.transparent,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 16),
+            onTap: widget.onSelect,
+            tabs: const [
+              Tab(text: '配置生成器'),
+              Tab(text: '路由草稿编辑'),
+              Tab(text: 'OpenWrt 部署'),
+            ],
+          ),
         ),
       ),
     );

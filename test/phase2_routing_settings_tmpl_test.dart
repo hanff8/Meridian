@@ -16,6 +16,7 @@ import 'package:meridian/core/platform/windows_autostart.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/settings_screen.dart';
+import 'package:meridian/ui/screens/template_deploy/template_deploy_chrome.dart';
 import 'package:meridian/ui/screens/template_deploy_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 import 'package:meridian/ui/widgets/per_app_proxy_dialog.dart';
@@ -579,6 +580,49 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       }
       expect(find.text('核心版本管理'), findsOneWidget);
       expect(find.text('管理内核版本'), findsOneWidget);
+      expect(find.text('控制面与日志'), findsOneWidget);
+      expect(find.text('即时生效'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('桌面端自定义核心路径默认折叠，点击展开，已有值时初始展开', (tester) async {
+      final emptyController = AppController(
+        storage: StorageService(overrideBaseDir: _tmpDir('settings_paths_off')),
+      );
+      addTearDown(emptyController.dispose);
+      await pumpSettings(tester, emptyController);
+
+      const libLabel = '自定义 libboxcore 动态库路径 (可选，重启后生效)';
+      const binLabel = '自定义外部 sing-box 可执行路径 (可选)';
+
+      expect(find.text('高级：自定义核心路径'), findsOneWidget);
+      expect(find.text(libLabel), findsNothing);
+      expect(find.text(binLabel), findsNothing);
+
+      final toggle = find.text('高级：自定义核心路径');
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+
+      expect(find.text(libLabel), findsOneWidget);
+      expect(find.text(binLabel), findsOneWidget);
+
+      final filledDir = _tmpDir('settings_paths_on');
+      final filledStorage = StorageService(overrideBaseDir: filledDir);
+      final filledController = AppController(storage: filledStorage);
+      addTearDown(filledController.dispose);
+      await tester.runAsync(() async {
+        final s = await filledStorage.loadSettings();
+        await filledStorage.saveSettings(
+          s.copyWith(externalBinaryPath: '/custom/sing-box'),
+        );
+        await filledController.initialize();
+      });
+      await pumpSettings(tester, filledController);
+
+      expect(find.text(libLabel), findsOneWidget);
+      expect(find.text(binLabel), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -627,6 +671,13 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       expect(find.text('配置生成器'), findsOneWidget);
       expect(find.text('路由草稿编辑'), findsOneWidget);
       expect(find.text('OpenWrt 部署'), findsOneWidget);
+      expect(
+        find.text('离线组装与编辑独立 config.json 草稿，不影响当前运行中的配置，确认后再导入本机或部署至 OpenWrt'),
+        findsOneWidget,
+      );
+      expect(find.text('1. 组装配置草稿'), findsOneWidget);
+      expect(find.text('2. 微调路由与策略组'), findsOneWidget);
+      expect(find.text('3. 导入本机或部署路由器'), findsOneWidget);
 
       await tester.tap(find.text('OpenWrt 部署'));
       await _settle(tester);
@@ -636,6 +687,77 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  $asset
       expect(find.text('推送前自动备份路由器原配置'), findsOneWidget);
 
       expect(find.text('连通性测试'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('TemplateDeploySegmentBar 随 selectedIndex 同步激活页签', (
+      tester,
+    ) async {
+      var selected = 0;
+      late StateSetter outerSetState;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MeridianTheme.build(dark: false),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                outerSetState = setState;
+                return TemplateDeploySegmentBar(
+                  selectedIndex: selected,
+                  onSelect: (index) => setState(() => selected = index),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      TabBar tabBar() => tester.widget<TabBar>(find.byType(TabBar));
+      expect(tabBar().controller?.index, 0);
+
+      outerSetState(() => selected = 2);
+      await tester.pumpAndSettle();
+      expect(tabBar().controller?.index, 2);
+
+      outerSetState(() => selected = 1);
+      await tester.pumpAndSettle();
+      expect(tabBar().controller?.index, 1);
+
+      expect(find.text('配置生成器'), findsOneWidget);
+      expect(find.text('路由草稿编辑'), findsOneWidget);
+      expect(find.text('OpenWrt 部署'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('模板与部署在 360px 窄屏下显示说明与流程提示且无溢出', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final controller = AppController(
+        storage: StorageService(overrideBaseDir: _tmpDir('tmpl_mobile')),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MeridianTheme.build(dark: false),
+          home: Scaffold(body: TemplateDeployScreen(controller: controller)),
+        ),
+      );
+      await _settle(tester);
+
+      expect(
+        find.text('离线组装与编辑独立 config.json 草稿，不影响当前运行中的配置，确认后再导入本机或部署至 OpenWrt'),
+        findsOneWidget,
+      );
+      expect(find.text('1. 组装配置草稿'), findsOneWidget);
+      expect(find.text('2. 微调路由与策略组'), findsOneWidget);
+      expect(find.text('3. 导入本机或部署路由器'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
