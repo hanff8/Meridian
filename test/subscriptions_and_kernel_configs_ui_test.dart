@@ -10,12 +10,14 @@ import 'package:meridian/ui/screens/mobile_config_hub_screen.dart';
 import 'package:meridian/ui/screens/settings_screen.dart';
 import 'package:meridian/ui/screens/subscriptions_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
+import 'package:meridian/ui/widgets/view_mode_toggle.dart';
 
 void main() {
   late Directory tempDir;
   late AppController controller;
 
   setUp(() async {
+    LayoutGridModeMemory.clear();
     tempDir = await Directory.systemTemp.createTemp('meridian-stage3-ui-');
     controller = AppController(
       storage: StorageService(overrideBaseDir: tempDir.path),
@@ -155,6 +157,52 @@ void main() {
 
     expect(find.byKey(ValueKey('sub-dialog-test-all-${sub.id}')), findsOneWidget);
     expect(find.byKey(ValueKey('sub-node-test-${sub.id}-0')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('SubscriptionsScreen and KernelConfigsScreen toggle cleanly between list and grid mode', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(wrap(KernelConfigsScreen(controller: controller)));
+    await tester.pumpAndSettle();
+
+    final kernelToggle = find.byKey(const ValueKey('kernel-configs-layout-toggle'));
+    expect(kernelToggle, findsOneWidget);
+
+    await tester.tap(find.descendant(of: kernelToggle, matching: find.byTooltip('网格视图')));
+    await tester.pumpAndSettle();
+    expect(LayoutGridModeMemory.isGrid('kernel_configs'), isTrue);
+    expect(find.text('本机 TUN 分流'), findsWidgets);
+    expect(find.text('轻量规则模式'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.descendant(of: kernelToggle, matching: find.byTooltip('列表视图')));
+    await tester.pumpAndSettle();
+    expect(LayoutGridModeMemory.isGrid('kernel_configs'), isFalse);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(wrap(SubscriptionsScreen(controller: controller)));
+    await tester.pumpAndSettle();
+
+    final subToggle = find.byKey(const ValueKey('subscriptions-layout-toggle'));
+    expect(subToggle, findsOneWidget);
+
+    await tester.tap(find.descendant(of: subToggle, matching: find.byTooltip('网格视图')));
+    await tester.pumpAndSettle();
+    expect(LayoutGridModeMemory.isGrid('subscriptions'), isTrue);
+    expect(find.text('示例多协议节点组'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.descendant(of: subToggle, matching: find.byTooltip('列表视图')));
+    await tester.pumpAndSettle();
+    expect(LayoutGridModeMemory.isGrid('subscriptions'), isFalse);
     expect(tester.takeException(), isNull);
   });
 }

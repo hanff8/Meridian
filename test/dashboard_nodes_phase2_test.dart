@@ -15,6 +15,8 @@ import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/dashboard_screen.dart';
 import 'package:meridian/ui/screens/nodes_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
+import 'package:meridian/ui/widgets/region_flag_badge.dart';
+import 'package:meridian/ui/widgets/view_mode_toggle.dart';
 
 /// Phase 2.1（控制台）与 2.2（策略组 / 节点）的能力测试：
 ///   1. [NodeBadgeExtractor] 的协议 / 安全 / 传输角标提取（纯 Dart）；
@@ -389,12 +391,60 @@ void main() {
 
   group('策略组精细化测速与角标', () {
     late AppController controller;
+    late AppController regionCtrl;
 
     setUpAll(() async {
       controller = await initProfileController();
+      final dir = Directory('${Directory.systemTemp.path}/merdian_phase2_region_flags');
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      dir.createSync(recursive: true);
+      final storage = StorageService(overrideBaseDir: dir.path);
+      await storage.saveSettings(
+        const AppSettings(
+          enginePreference: EngineDriverPreference.externalProcess,
+        ),
+      );
+      final regionProfile = ProfileEntry(
+        id: 'region-groups',
+        name: 'region-groups',
+        kind: ProfileKind.localConfig,
+        updatedAt: DateTime(2026, 12, 7),
+        rawSingBoxJson: jsonEncode({
+          'outbounds': [
+            {
+              'type': 'selector',
+              'tag': 'connect',
+              'outbounds': ['🇭🇰 香港', 'region-jp', 'direct'],
+              'default': '🇭🇰 香港',
+            },
+            {
+              'type': 'urltest',
+              'tag': '🇭🇰 香港',
+              'outbounds': ['a'],
+            },
+            {
+              'type': 'urltest',
+              'tag': 'region-jp',
+              'outbounds': ['b'],
+            },
+            {'type': 'direct', 'tag': 'direct'},
+            {'type': 'vless', 'tag': 'a', 'server': 'a.example.net'},
+            {'type': 'trojan', 'tag': 'b', 'server': 'b.example.net'},
+          ],
+        }),
+      );
+      await storage.saveProfiles([regionProfile]);
+      await storage.saveActiveProfileId(regionProfile.id);
+      regionCtrl = AppController(
+        storage: StorageService(overrideBaseDir: dir.path),
+      );
+      await regionCtrl.initialize();
     });
 
-    tearDownAll(() => controller.dispose());
+    tearDownAll(() {
+      controller.dispose();
+      regionCtrl.dispose();
+    });
 
     setUp(() {
       controller.debugSetLifecycleState(TunnelLifecycleState.disconnected);
@@ -470,6 +520,35 @@ void main() {
       expect(find.text('TLS'), findsOneWidget);
       expect(find.text('Trojan'), findsOneWidget);
       expect(find.text('Reality'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('策略组支持列表与网格视图切换，地区组与成员显示矢量国旗徽章', (tester) async {
+      LayoutGridModeMemory.clear();
+      addTearDown(LayoutGridModeMemory.clear);
+
+      await pumpNodes(tester, regionCtrl, const Size(1440, 900));
+
+      // 头部 2 个地区组国旗（38x38）+ connect 展开成员里的 2 个国旗（18x18）
+      final flags = tester.widgetList<RegionFlagBadge>(
+        find.byType(RegionFlagBadge),
+      );
+      expect(flags.where((f) => f.regionCode == 'hk').length, 2);
+      expect(flags.where((f) => f.regionCode == 'jp').length, 2);
+
+      final toggle = find.byKey(const ValueKey('nodes-layout-toggle'));
+      expect(toggle, findsOneWidget);
+      await tester.tap(find.descendant(of: toggle, matching: find.byTooltip('网格视图')));
+      await tester.pumpAndSettle();
+      expect(LayoutGridModeMemory.isGrid('nodes'), isTrue);
+      expect(find.byKey(const ValueKey('group-card-connect')), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-card-🇭🇰 香港')), findsOneWidget);
+      expect(find.byKey(const ValueKey('group-card-region-jp')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.descendant(of: toggle, matching: find.byTooltip('列表视图')));
+      await tester.pumpAndSettle();
+      expect(LayoutGridModeMemory.isGrid('nodes'), isFalse);
       expect(tester.takeException(), isNull);
     });
   });
