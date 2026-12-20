@@ -2090,7 +2090,7 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
         clipBehavior: Clip.none,
         children: [
           AnimatedScale(
-            scale: selected ? 1.06 : 1.0,
+            scale: (isGlass && selected) ? 1.06 : 1.0,
             duration: duration,
             curve: MeridianMotion.liquidGlide,
             child: Icon(
@@ -2178,7 +2178,7 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
                 child: Row(
                   children: [
                     AnimatedScale(
-                      scale: selected ? 1.06 : 1.0,
+                      scale: (isGlass && selected) ? 1.06 : 1.0,
                       duration: duration,
                       curve: MeridianMotion.liquidGlide,
                       child: Icon(
