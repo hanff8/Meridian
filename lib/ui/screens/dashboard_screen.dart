@@ -1151,7 +1151,13 @@ class _TrafficHeroCard extends StatelessWidget {
           children: [
             Positioned.fill(
               child: RepaintBoundary(
-                child: CustomPaint(painter: MeridianGlobe(mc, glass: glass)),
+                child: CustomPaint(
+                  painter: MeridianGlobe(
+                    mc,
+                    glass: glass,
+                    connected: connected,
+                  ),
+                ),
               ),
             ),
             if (!glass)
