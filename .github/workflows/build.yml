@@ -98,6 +98,8 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle.kts') }}
           restore-keys: gradle-${{ runner.os }}-
+          # 构建失败时也保存缓存，下次不必重新从 Maven Central 拉全套依赖。
+          save-always: true
 
       - name: Patch gomobile environment handling
         run: |
@@ -111,7 +113,21 @@ jobs:
         run: bash scripts/fetch_android_substore_runtime.sh --all
 
       - name: Build split-per-ABI APKs
-        run: flutter build apk --release --split-per-abi
+        run: |
+          # Maven Central 对 GitHub runner 的共享出口 IP 偶发 429 Too Many Requests；
+          # flutter 内置的 Gradle 重试间隔只有几秒，扛不过限流窗口，这里退避重试。
+          for attempt in 1 2 3 4; do
+            if flutter build apk --release --split-per-abi; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              delay=$((attempt * 30))
+              echo "flutter build apk failed (attempt ${attempt}/4), retrying in ${delay}s..."
+              sleep "${delay}"
+            fi
+          done
+          echo "flutter build apk failed after 4 attempts" >&2
+          exit 1
 
       - name: Rename artifacts
         run: |
@@ -263,13 +279,17 @@ jobs:
           }
           & $iscc "windows\packaging\Meridian.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC.exe failed" }
+          # 放到仓库根目录再上传：upload-artifact 多路径时按公共根目录保留相对路径，
+          # 否则下载回来是 dist/build/windows/installer/...，checksums 与 release
+          # 里的 *.exe 匹配不到，安装包会悄悄漏发。
+          Copy-Item "build\windows\installer\Meridian-setup.exe" "Meridian-windows-x64-setup.exe" -Force
 
       - uses: actions/upload-artifact@v4
         with:
           name: Meridian-windows
           path: |
             Meridian-windows-x64.msi
-            build/windows/installer/Meridian-setup.exe
+            Meridian-windows-x64-setup.exe
           if-no-files-found: error
 
   linux:

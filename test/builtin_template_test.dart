@@ -426,12 +426,16 @@ void main() {
     });
   });
 
+  // 没有本机内核库时整组跳过（CI 的 dart-test job 不构建 Go 内核，
+  // 真实内核用例由 real-core job 在 build_core.sh 之后运行）。
+  final kernelLibraryPath = FfiSingBoxEngine.resolveLibraryPath();
+
   group('真实内核校验', () {
     // 内核 start 会让 Go 侧 chdir(workDir) 且 stop 后不切回，之后新建的
     // engine 用相对路径就找不到动态库。这里在测试声明阶段（仓库根目录）
     // 先解析出绝对路径，整个组复用同一个 engine。
     final engine = FfiSingBoxEngine(
-      customLibraryPath: FfiSingBoxEngine.resolveLibraryPath() ?? '',
+      customLibraryPath: kernelLibraryPath ?? '',
     );
 
     test(
@@ -801,5 +805,5 @@ void main() {
       },
       timeout: const Timeout(Duration(seconds: 180)),
     );
-  });
+  }, skip: kernelLibraryPath == null ? '缺少本机内核库，先执行 bash scripts/build_core.sh host' : null);
 }
