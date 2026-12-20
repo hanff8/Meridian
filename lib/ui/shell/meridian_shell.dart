@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/models/telemetry_snapshot.dart';
@@ -265,12 +266,14 @@ class _MeridianShellState extends State<MeridianShell> {
                                   if (!kIsWeb && Platform.isMacOS)
                                     const SizedBox(height: 10),
                                   Expanded(
-                                    child: _TabStage(
-                                      controller: ctrl,
-                                      activeTab: _selectedTab,
-                                      visitedTabs: _visitedTabs,
-                                      alignTopCenter: true,
-                                      pageBuilder: (tab) => _pageFor(tab),
+                                    child: RepaintBoundary(
+                                      child: _TabStage(
+                                        controller: ctrl,
+                                        activeTab: _selectedTab,
+                                        visitedTabs: _visitedTabs,
+                                        alignTopCenter: true,
+                                        pageBuilder: (tab) => _pageFor(tab),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -290,24 +293,27 @@ class _MeridianShellState extends State<MeridianShell> {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: ColoredBox(
-                    color: windowFrameBg,
-                    child: AnimatedSwitcher(
-                      duration: MeridianMotion.duration(
-                        context,
-                        MeridianMotion.medium2,
+                  child: RepaintBoundary(
+                    child: ColoredBox(
+                      color: windowFrameBg,
+                      child: AnimatedSwitcher(
+                        duration: MeridianMotion.duration(
+                          context,
+                          MeridianMotion.medium2,
+                        ),
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                              fit: StackFit.expand,
+                              children: [...previousChildren, ?currentChild],
+                            ),
+                        child: isGlass
+                            ? MeridianGlassBackground(
+                                key: const ValueKey('glass-bg'),
+                                backdrop: context.glassBackdrop,
+                                dark: isDark,
+                              )
+                            : const SizedBox.shrink(key: ValueKey('m3-bg')),
                       ),
-                      layoutBuilder: (currentChild, previousChildren) => Stack(
-                        fit: StackFit.expand,
-                        children: [...previousChildren, ?currentChild],
-                      ),
-                      child: isGlass
-                          ? MeridianGlassBackground(
-                              key: const ValueKey('glass-bg'),
-                              backdrop: context.glassBackdrop,
-                              dark: isDark,
-                            )
-                          : const SizedBox.shrink(key: ValueKey('m3-bg')),
                     ),
                   ),
                 ),
@@ -407,16 +413,20 @@ class _MeridianShellState extends State<MeridianShell> {
               const SizedBox(width: 4),
             ],
           ),
-          body: _TabStage(
-            controller: ctrl,
-            activeTab: _selectedTab,
-            visitedTabs: _visitedTabs,
-            pageBuilder: (tab) => _pageFor(tab),
+          body: RepaintBoundary(
+            child: _TabStage(
+              controller: ctrl,
+              activeTab: _selectedTab,
+              visitedTabs: _visitedTabs,
+              pageBuilder: (tab) => _pageFor(tab),
+            ),
           ),
           bottomNavigationBar: isGlass
-              ? _MobileGlassNavBar(
-                  selectedIndex: selectedIndex,
-                  onSelected: (idx) => _openTab(_mobilePrimaryTabs[idx]),
+              ? RepaintBoundary(
+                  child: _MobileGlassNavBar(
+                    selectedIndex: selectedIndex,
+                    onSelected: (idx) => _openTab(_mobilePrimaryTabs[idx]),
+                  ),
                 )
               : DecoratedBox(
                   decoration: BoxDecoration(
@@ -467,24 +477,26 @@ class _MeridianShellState extends State<MeridianShell> {
         return Stack(
           children: [
             Positioned.fill(
-              child: ColoredBox(
-                color: mc.canvas,
-                child: AnimatedSwitcher(
-                  duration: MeridianMotion.duration(
-                    context,
-                    MeridianMotion.medium2,
+              child: RepaintBoundary(
+                child: ColoredBox(
+                  color: mc.canvas,
+                  child: AnimatedSwitcher(
+                    duration: MeridianMotion.duration(
+                      context,
+                      MeridianMotion.medium2,
+                    ),
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      fit: StackFit.expand,
+                      children: [...previousChildren, ?currentChild],
+                    ),
+                    child: isGlass
+                        ? MeridianGlassBackground(
+                            key: const ValueKey('glass-bg'),
+                            backdrop: context.glassBackdrop,
+                            dark: isDark,
+                          )
+                        : const SizedBox.shrink(key: ValueKey('m3-bg')),
                   ),
-                  layoutBuilder: (currentChild, previousChildren) => Stack(
-                    fit: StackFit.expand,
-                    children: [...previousChildren, ?currentChild],
-                  ),
-                  child: isGlass
-                      ? MeridianGlassBackground(
-                          key: const ValueKey('glass-bg'),
-                          backdrop: context.glassBackdrop,
-                          dark: isDark,
-                        )
-                      : const SizedBox.shrink(key: ValueKey('m3-bg')),
                 ),
               ),
             ),
@@ -512,8 +524,9 @@ const List<_MobileNavSpec> _mobileNavSpecs = <_MobileNavSpec>[
 ];
 
 /// Liquid Glass 移动端悬浮圆角玻璃底栏：单个 [MeridianGlassChromePanel]
-/// 内承载 4 个主页签，选中项使用半透明发光胶囊指示器（有限时长动画，无无限动画）。
-class _MobileGlassNavBar extends StatelessWidget {
+/// 内承载 4 个主页签，选中项使用物理弹簧驱动的半透明发光胶囊指示器
+/// （随速度横向拉伸与高光位移，落定后静止，无无限动画）。
+class _MobileGlassNavBar extends StatefulWidget {
   const _MobileGlassNavBar({
     required this.selectedIndex,
     required this.onSelected,
@@ -521,6 +534,51 @@ class _MobileGlassNavBar extends StatelessWidget {
 
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+
+  @override
+  State<_MobileGlassNavBar> createState() => _MobileGlassNavBarState();
+}
+
+class _MobileGlassNavBarState extends State<_MobileGlassNavBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _springController;
+
+  @override
+  void initState() {
+    super.initState();
+    _springController = AnimationController.unbounded(
+      vsync: this,
+      value: widget.selectedIndex.toDouble(),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _MobileGlassNavBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex) {
+      final target = widget.selectedIndex.toDouble();
+      if (MeridianMotion.duration(context, MeridianMotion.medium2) ==
+          Duration.zero) {
+        _springController.stop();
+        _springController.value = target;
+      } else {
+        final simulation = SpringSimulation(
+          MeridianMotion.liquidSpring,
+          _springController.value,
+          target,
+          _springController.velocity.clamp(-8.0, 8.0),
+          tolerance: const Tolerance(distance: 0.002, velocity: 0.002),
+        );
+        _springController.animateWith(simulation);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _springController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -537,49 +595,69 @@ class _MobileGlassNavBar extends StatelessWidget {
           child: Stack(
             children: [
               Positioned.fill(
-                child: AnimatedAlign(
-                  alignment: AlignmentDirectional(
-                    2 * selectedIndex / (count - 1) - 1,
-                    0,
-                  ),
-                  duration: MeridianMotion.duration(
-                    context,
-                    MeridianMotion.medium2,
-                  ),
-                  curve: MeridianMotion.liquidGlide,
-                  child: FractionallySizedBox(
-                    widthFactor: 1 / count,
-                    heightFactor: 1,
-                    child: MeridianSpecularRim(
-                      radius: 28,
-                      dark: dark,
-                      highlighted: true,
-                      accent: mc.accent,
-                      child: DecoratedBox(
-                        decoration: ShapeDecoration(
-                          shape: const StadiumBorder(),
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              mc.onOcean.withValues(alpha: dark ? .20 : .86),
-                              mc.accent.withValues(alpha: dark ? .24 : .14),
-                            ],
-                          ),
-                          shadows: [
-                            BoxShadow(
-                              blurRadius: 16,
-                              spreadRadius: -3,
-                              offset: const Offset(0, 4),
-                              color: mc.accent.withValues(
-                                alpha: dark ? .26 : .18,
+                child: AnimatedBuilder(
+                  animation: _springController,
+                  builder: (context, _) {
+                    final pos = _springController.value.clamp(
+                      -0.12,
+                      count - 1 + 0.12,
+                    );
+                    final alignmentX = 2 * pos / (count - 1) - 1;
+                    final velocity = _springController.isAnimating
+                        ? _springController.velocity
+                        : 0.0;
+                    final speed = velocity.abs();
+                    final stretchX = 1.0 + (speed * 0.022).clamp(0.0, 0.20);
+                    final squashY = 1.0 - (speed * 0.004).clamp(0.0, 0.06);
+                    final shift = (velocity * 0.06).clamp(-0.55, 0.55);
+
+                    return Align(
+                      key: const ValueKey<String>('mobile-glass-nav-indicator'),
+                      alignment: AlignmentDirectional(alignmentX, 0),
+                      child: FractionallySizedBox(
+                        widthFactor: 1 / count,
+                        heightFactor: 1,
+                        child: Transform.scale(
+                          scaleX: stretchX,
+                          scaleY: squashY,
+                          alignment: Alignment.center,
+                          child: MeridianSpecularRim(
+                            radius: 28,
+                            dark: dark,
+                            highlighted: true,
+                            accent: mc.accent,
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(
+                                shape: const StadiumBorder(),
+                                gradient: LinearGradient(
+                                  begin: Alignment(-1.0 + shift, -1.0),
+                                  end: Alignment(1.0 + shift, 1.0),
+                                  colors: [
+                                    mc.onOcean.withValues(
+                                      alpha: dark ? .20 : .86,
+                                    ),
+                                    mc.accent.withValues(
+                                      alpha: dark ? .24 : .14,
+                                    ),
+                                  ],
+                                ),
+                                shadows: [
+                                  BoxShadow(
+                                    blurRadius: 16,
+                                    spreadRadius: -3,
+                                    offset: const Offset(0, 4),
+                                    color: mc.accent.withValues(
+                                      alpha: dark ? .26 : .18,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
               Row(
@@ -588,8 +666,8 @@ class _MobileGlassNavBar extends StatelessWidget {
                     Expanded(
                       child: _MobileGlassNavItem(
                         spec: _mobileNavSpecs[i],
-                        selected: i == selectedIndex,
-                        onTap: () => onSelected(i),
+                        selected: i == widget.selectedIndex,
+                        onTap: () => widget.onSelected(i),
                       ),
                     ),
                 ],
@@ -733,6 +811,7 @@ class _TabStageState extends State<_TabStage>
     with SingleTickerProviderStateMixin {
   late final AnimationController _transitionController;
   MeridianTab? _previousTab;
+  int _direction = 1;
 
   @override
   void initState() {
@@ -757,6 +836,7 @@ class _TabStageState extends State<_TabStage>
   void didUpdateWidget(covariant _TabStage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.activeTab != widget.activeTab) {
+      _direction = widget.activeTab.index >= oldWidget.activeTab.index ? 1 : -1;
       final duration = MeridianMotion.duration(context, MeridianMotion.medium2);
       if (duration == Duration.zero) {
         _previousTab = null;
@@ -794,17 +874,19 @@ class _TabStageState extends State<_TabStage>
       widget.activeTab,
     ];
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        for (final tab in orderedTabs)
-          _buildTabSlot(
-            tab,
-            isActive: tab == widget.activeTab,
-            isOutgoing: tab == outgoingTab,
-            isGlass: isGlass,
-          ),
-      ],
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          for (final tab in orderedTabs)
+            _buildTabSlot(
+              tab,
+              isActive: tab == widget.activeTab,
+              isOutgoing: tab == outgoingTab,
+              isGlass: isGlass,
+            ),
+        ],
+      ),
     );
   }
 
@@ -846,6 +928,7 @@ class _TabStageState extends State<_TabStage>
                 : const AlwaysStoppedAnimation<double>(1.0),
             isOutgoing: isOutgoing,
             isGlass: isGlass,
+            direction: _direction,
             child: content,
           ),
         ),
@@ -854,75 +937,90 @@ class _TabStageState extends State<_TabStage>
   }
 }
 
-/// 保持活跃态、退场态与离屏态的元素树结构完全一致，防止切换 Tab 时丢失子树状态。
-class _TabTransitionShell extends StatelessWidget {
+/// 在「静止直出 child」与「过渡态 Opacity/Transform」之间通过 [GlobalKey] 安全重挂，
+/// 既保留子树全部 State，又避免落定后常驻 Opacity / Transform 引发 BackdropFilter 闪烁。
+class _TabTransitionShell extends StatefulWidget {
   const _TabTransitionShell({
     required this.animation,
     required this.isOutgoing,
     required this.isGlass,
+    required this.direction,
     required this.child,
   });
 
   final Animation<double> animation;
   final bool isOutgoing;
   final bool isGlass;
+  final int direction;
   final Widget child;
 
+  @override
+  State<_TabTransitionShell> createState() => _TabTransitionShellState();
+}
+
+class _TabTransitionShellState extends State<_TabTransitionShell> {
+  final GlobalKey _contentKey = GlobalKey();
+
   static const Curve _outgoingOpacityCurve = Interval(
-    0.0,
-    0.65,
-    curve: Curves.easeOutCubic,
+    0.12,
+    0.72,
+    curve: Curves.easeInOutCubic,
   );
   static const Curve _glassIncomingOpacityCurve = Interval(
     0.0,
-    0.45,
-    curve: Curves.easeOut,
+    0.55,
+    curve: Curves.easeOutCubic,
   );
   static const Curve _m3IncomingOpacityCurve = Interval(
-    0.12,
+    0.10,
     1.0,
     curve: MeridianMotion.emphasizedDecelerate,
   );
 
   @override
   Widget build(BuildContext context) {
+    final keyedChild = KeyedSubtree(key: _contentKey, child: widget.child);
     return AnimatedBuilder(
-      animation: animation,
-      child: child,
+      animation: widget.animation,
+      child: keyedChild,
       builder: (context, child) {
-        final rawT = animation.value.clamp(0.0, 1.0);
+        final rawT = widget.animation.value.clamp(0.0, 1.0);
         // 落定后直接返回 child，避免常驻 Opacity / Transform 引发 BackdropFilter
         // 在最后一帧撤销 saveLayer 时产生闪烁。
-        if (!isOutgoing && rawT >= 0.999) {
+        if (!widget.isOutgoing && rawT >= 0.999) {
           return child!;
         }
 
         final double opacity;
         final double scale;
+        final double dx;
         final double dy;
 
-        if (isOutgoing) {
+        if (widget.isOutgoing) {
           final fadeT = _outgoingOpacityCurve.transform(rawT);
           final moveT = MeridianMotion.standardDecelerate.transform(rawT);
           opacity = (1.0 - fadeT).clamp(0.0, 1.0);
-          scale = 1.0 - 0.008 * moveT;
-          dy = -4.0 * moveT;
-        } else if (isGlass) {
+          scale = 1.0 - 0.01 * moveT;
+          dx = -widget.direction * 12.0 * moveT;
+          dy = 0.0;
+        } else if (widget.isGlass) {
           final fadeT = _glassIncomingOpacityCurve.transform(rawT);
           final moveT = MeridianMotion.liquidGlide.transform(rawT);
           opacity = fadeT.clamp(0.0, 1.0);
-          scale = 0.99 + 0.01 * moveT;
-          dy = 8.0 * (1.0 - moveT);
+          scale = 0.988 + 0.012 * moveT;
+          dx = widget.direction * 16.0 * (1.0 - moveT);
+          dy = 4.0 * (1.0 - moveT);
         } else {
           final fadeT = _m3IncomingOpacityCurve.transform(rawT);
           final moveT = MeridianMotion.emphasizedDecelerate.transform(rawT);
           opacity = fadeT.clamp(0.0, 1.0);
           scale = 0.985 + 0.015 * moveT;
+          dx = 0.0;
           dy = 6.0 * (1.0 - moveT);
         }
 
         final transformed = Transform.translate(
-          offset: Offset(0, dy),
+          offset: Offset(dx, dy),
           child: Transform.scale(
             scale: scale,
             alignment: Alignment.center,

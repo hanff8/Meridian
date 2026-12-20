@@ -12,6 +12,7 @@ import '../../core/models/config_generator_recipe.dart';
 import '../../core/models/deploy_settings.dart';
 import '../../core/storage/storage_service.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
@@ -870,7 +871,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
         ),
         const SizedBox(height: 12),
         Expanded(
-          child: IndexedStack(
+          child: MeridianCrossFadeStack(
             index: _selectedTab,
             children: [
               ConfigGeneratorTab(
