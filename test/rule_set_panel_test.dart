@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:meridian/core/config/rule_set_catalog.dart';
+import 'package:meridian/core/config/rule_set_service.dart';
+import 'package:meridian/core/models/app_preferences.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/app_settings_bundle.dart';
 import 'package:meridian/core/models/dns_route_options.dart';
 import 'package:meridian/core/models/kernel_config.dart';
 import 'package:meridian/core/models/profile_entry.dart';
@@ -483,6 +486,101 @@ void main() {
     );
     expect(cnMobile.dx, closeTo(customMobile.dx, 1.0));
     expect((cnMobile.dy - customMobile.dy).abs(), greaterThan(40));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rawPassthrough 模式下通过面板新增规则集不会报错「未找到规则集」', (tester) async {
+    final dirPath = _tmpDir('panel_raw_add');
+    final storage = StorageService(overrideBaseDir: dirPath);
+    final rawConfig = KernelConfig(
+      id: 'raw-panel',
+      name: 'raw-panel',
+      mode: KernelConfigMode.rawPassthrough,
+      updatedAt: DateTime(2026, 1, 1),
+      raw: RawKernelSpec(rawJson: jsonEncode(_rawConfig())),
+    );
+    final srsBytes = <int>[...utf8.encode('SRS'), 0, 0, 0, 1];
+    late AppController controller;
+    await tester.runAsync(() async {
+      await storage.saveKernelConfigs([rawConfig], activeConfigId: rawConfig.id);
+      await storage.saveAppSettingsBundle(
+        const AppSettingsBundle(
+          preferences: AppPreferences(
+            ruleSetHubTemplate: 'https://good.example/{tag}.{ext}',
+          ),
+        ),
+      );
+      controller = AppController(
+        storage: storage,
+        ruleSetService: RuleSetService(
+          fetcher: (uri, {timeout = const Duration(seconds: 1)}) async {
+            if (uri.host == 'good.example') return srsBytes;
+            throw SocketException('unexpected host: ${uri.host}');
+          },
+        ),
+      );
+      await controller.initialize();
+    });
+    addTearDown(controller.dispose);
+    expect(controller.activeKernelConfig?.isRawPassthrough, isTrue);
+
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(body: RuleSetPanel(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('新增规则集'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新增规则集'));
+    await tester.pumpAndSettle();
+
+    final tagField = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(tagField.first, '  panel-raw-rs  ');
+    await tester.tap(find.text('保存'));
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      if (controller.ruleSetStatuses.any(
+        (s) => s.tag == 'panel-raw-rs' && s.state == RuleSetDownloadState.cached,
+      ) &&
+          controller.downloadingRuleSetTags.isEmpty) {
+        break;
+      }
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.textContaining('未找到规则集'), findsNothing);
+    expect(
+      controller.settings.routeRuleSets.any((e) => e.tag == 'panel-raw-rs'),
+      isTrue,
+    );
+    expect(controller.availableRuleSetTags, contains('panel-raw-rs'));
+    expect(
+      controller.ruleSetStatuses
+          .firstWhere((s) => s.tag == 'panel-raw-rs')
+          .state,
+      RuleSetDownloadState.cached,
+    );
     expect(tester.takeException(), isNull);
   });
 }
