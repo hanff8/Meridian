@@ -760,6 +760,285 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    test(
+      'MeridianBackdropPalette.lerp 在 0/0.5/1 正确插值且 == 与 hashCode 一致',
+      () {
+        final a = MeridianBackdropPalette.of(
+          LiquidGlassBackdrop.aurora,
+          dark: false,
+        );
+        final aCopy = MeridianBackdropPalette.of(
+          LiquidGlassBackdrop.aurora,
+          dark: false,
+        );
+        final b = MeridianBackdropPalette.of(
+          LiquidGlassBackdrop.amethyst,
+          dark: true,
+        );
+
+        expect(a, equals(aCopy));
+        expect(a.hashCode, equals(aCopy.hashCode));
+        expect(a, isNot(equals(b)));
+
+        expect(MeridianBackdropPalette.lerp(a, b, 0.0), equals(a));
+        expect(MeridianBackdropPalette.lerp(a, b, 1.0), equals(b));
+
+        final mid = MeridianBackdropPalette.lerp(a, b, 0.5);
+        expect(mid.baseColors, hasLength(a.baseColors.length));
+        for (var i = 0; i < mid.baseColors.length; i++) {
+          expect(
+            mid.baseColors[i],
+            equals(Color.lerp(a.baseColors[i], b.baseColors[i], 0.5)),
+          );
+        }
+        expect(
+          mid.primaryGlow,
+          equals(Color.lerp(a.primaryGlow, b.primaryGlow, 0.5)),
+        );
+        expect(
+          mid.secondaryGlow,
+          equals(Color.lerp(a.secondaryGlow, b.secondaryGlow, 0.5)),
+        );
+        expect(
+          mid.tertiaryGlow,
+          equals(Color.lerp(a.tertiaryGlow, b.tertiaryGlow, 0.5)),
+        );
+      },
+    );
+
+    testWidgets(
+      'MeridianGlassSolidSurface 渲染 MeridianSpecularRim 且保持零着色器（Rule 1）',
+      (tester) async {
+        for (final dark in const [false, true]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: MeridianTheme.build(dark: false, liquidGlass: true),
+              darkTheme: MeridianTheme.build(dark: true, liquidGlass: true),
+              themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+              home: const Scaffold(
+                body: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      MeridianGlassSolidSurface(child: Text('默认磨砂卡片')),
+                      MeridianGlassSolidSurface(
+                        highlighted: true,
+                        radius: 999,
+                        child: Text('胶囊高亮'),
+                      ),
+                      MeridianGlassSolidSurface(
+                        backgroundColor: Color(0xFF223344),
+                        child: Text('显式纯色'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final solidFinder = find.byType(MeridianGlassSolidSurface);
+          expect(solidFinder, findsNWidgets(3));
+          expect(
+            find.descendant(
+              of: solidFinder,
+              matching: find.byType(MeridianSpecularRim),
+            ),
+            findsNWidgets(3),
+          );
+          expect(
+            find.descendant(
+              of: solidFinder,
+              matching: find.byType(GlassContainer),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: solidFinder,
+              matching: find.byType(BackdropFilter),
+            ),
+            findsNothing,
+          );
+          // 显式指定 backgroundColor 时保留纯色，不使用默认渐变。
+          final explicitDecorated = tester.widget<DecoratedBox>(
+            find.descendant(
+              of: find.ancestor(
+                of: find.text('显式纯色'),
+                matching: solidFinder,
+              ),
+              matching: find.byType(DecoratedBox),
+            ),
+          );
+          final explicitBox = explicitDecorated.decoration as BoxDecoration;
+          expect(explicitBox.color, const Color(0xFF223344));
+          expect(explicitBox.gradient, isNull);
+          expect(explicitBox.border, isNull);
+          expect(explicitBox.boxShadow, isNotEmpty);
+
+          // 默认卡片使用 3 段磨砂渐变且无平直 Border.all。
+          final defaultDecorated = tester.widget<DecoratedBox>(
+            find.descendant(
+              of: find.ancestor(
+                of: find.text('默认磨砂卡片'),
+                matching: solidFinder,
+              ),
+              matching: find.byType(DecoratedBox),
+            ),
+          );
+          final defaultBox = defaultDecorated.decoration as BoxDecoration;
+          expect(defaultBox.color, isNull);
+          expect(defaultBox.gradient, isA<LinearGradient>());
+          expect((defaultBox.gradient as LinearGradient).colors, hasLength(3));
+          expect(defaultBox.border, isNull);
+          expect(defaultBox.boxShadow, isNotEmpty);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'MeridianGlassBackground 在氛围与明暗切换时平滑插值并正常 settle',
+      (tester) async {
+        Widget buildBackdrop(LiquidGlassBackdrop backdrop, bool dark) {
+          return MaterialApp(
+            theme: MeridianTheme.build(dark: dark, liquidGlass: true),
+            home: Scaffold(
+              body: MeridianGlassBackground(
+                backdrop: backdrop,
+                dark: dark,
+                child: const Center(child: Text('背景测试')),
+              ),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildBackdrop(LiquidGlassBackdrop.aurora, false));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // 切换氛围并推进到过渡中段。
+        await tester.pumpWidget(buildBackdrop(LiquidGlassBackdrop.ocean, false));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.byType(TweenAnimationBuilder<MeridianBackdropPalette>),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // 同时切换氛围与明暗模式并推进到过渡中段，随后确认 settle 完成。
+        await tester.pumpWidget(
+          buildBackdrop(LiquidGlassBackdrop.amethyst, true),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(find.text('背景测试'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    for (final dark in const [false, true]) {
+      for (final radius in const [MeridianTheme.radiusCard, 999.0]) {
+        testWidgets(
+          'MeridianGlassSurface 与 MeridianGlassChromePanel 在 ${dark ? '深色' : '浅色'} radius=${radius.toInt()} 下正常渲染',
+          (tester) async {
+            final cardSettings = MeridianGlassSurface.settingsFor(
+              dark: dark,
+              accent: Colors.blueAccent,
+            );
+            expect(cardSettings.thickness, 22);
+            expect(cardSettings.refractiveIndex, 1.26);
+            expect(cardSettings.lightIntensity, dark ? 0.72 : 0.86);
+            expect(cardSettings.ambientStrength, dark ? 0.22 : 0.30);
+            expect(cardSettings.chromaticAberration, 0.035);
+            expect(
+              cardSettings.specularSharpness,
+              GlassSpecularSharpness.sharp,
+            );
+            expect(
+              MeridianGlassSurface.settingsFor(
+                dark: dark,
+                accent: Colors.blueAccent,
+                highlighted: true,
+              ).thickness,
+              26,
+            );
+            final chromeSettings = MeridianGlassSurface.chromeSettingsFor(
+              dark: dark,
+              accent: Colors.blueAccent,
+            );
+            expect(chromeSettings.thickness, 30);
+            expect(chromeSettings.lightIntensity, dark ? 0.78 : 0.90);
+            expect(chromeSettings.chromaticAberration, 0.03);
+
+            await tester.pumpWidget(
+              LiquidGlassWidgets.wrap(
+                adaptiveQuality: false,
+                theme: MeridianGlassTheme.themeData(dark: dark),
+                child: MeridianThemeStyleScope(
+                  visualStyle: AppVisualStyle.liquidGlass,
+                  glassBackdrop: LiquidGlassBackdrop.aurora,
+                  child: MaterialApp(
+                    theme: MeridianTheme.build(dark: false, liquidGlass: true),
+                    darkTheme: MeridianTheme.build(
+                      dark: true,
+                      liquidGlass: true,
+                    ),
+                    themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+                    home: Scaffold(
+                      body: MeridianGlassBackground(
+                        backdrop: LiquidGlassBackdrop.aurora,
+                        dark: dark,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              MeridianGlassSurface(
+                                radius: radius,
+                                highlighted: true,
+                                child: const SizedBox(
+                                  width: 180,
+                                  height: 44,
+                                  child: Center(child: Text('折射玻璃')),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              MeridianGlassChromePanel(
+                                radius: radius,
+                                child: const SizedBox(
+                                  width: 180,
+                                  height: 44,
+                                  child: Center(child: Text('控制层玻璃')),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            expect(find.byType(MeridianGlassSurface), findsOneWidget);
+            expect(find.byType(MeridianGlassChromePanel), findsOneWidget);
+            expect(find.byType(MeridianSpecularRim), findsNWidgets(2));
+            expect(find.text('折射玻璃'), findsOneWidget);
+            expect(find.text('控制层玻璃'), findsOneWidget);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
   });
 }
 

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/models/app_settings.dart';
+import 'meridian_motion.dart';
 import 'meridian_theme.dart';
 
 /// 传递当前应用的视觉风格（Material 3 / Liquid Glass）与玻璃背景氛围。
@@ -175,11 +176,67 @@ class MeridianBackdropPalette {
       ),
     };
   }
+
+  /// 在两个背景色盘之间线性插值，供切换氛围或明暗模式时平滑过渡。
+  static MeridianBackdropPalette lerp(
+    MeridianBackdropPalette a,
+    MeridianBackdropPalette b,
+    double t,
+  ) {
+    if (t <= 0.0) return a;
+    if (t >= 1.0) return b;
+    final len = math.max(a.baseColors.length, b.baseColors.length);
+    final colors = List<Color>.generate(len, (i) {
+      final ca = a.baseColors.isEmpty
+          ? Colors.transparent
+          : (i < a.baseColors.length ? a.baseColors[i] : a.baseColors.last);
+      final cb = b.baseColors.isEmpty
+          ? Colors.transparent
+          : (i < b.baseColors.length ? b.baseColors[i] : b.baseColors.last);
+      return Color.lerp(ca, cb, t)!;
+    });
+    return MeridianBackdropPalette(
+      baseColors: colors,
+      primaryGlow: Color.lerp(a.primaryGlow, b.primaryGlow, t)!,
+      secondaryGlow: Color.lerp(a.secondaryGlow, b.secondaryGlow, t)!,
+      tertiaryGlow: Color.lerp(a.tertiaryGlow, b.tertiaryGlow, t)!,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! MeridianBackdropPalette) return false;
+    if (baseColors.length != other.baseColors.length) return false;
+    for (var i = 0; i < baseColors.length; i++) {
+      if (baseColors[i] != other.baseColors[i]) return false;
+    }
+    return primaryGlow == other.primaryGlow &&
+        secondaryGlow == other.secondaryGlow &&
+        tertiaryGlow == other.tertiaryGlow;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAll(baseColors),
+    primaryGlow,
+    secondaryGlow,
+    tertiaryGlow,
+  );
 }
 
-/// Liquid Glass 主题使用的静态多层环境渐变背景。
+class _MeridianBackdropPaletteTween extends Tween<MeridianBackdropPalette> {
+  _MeridianBackdropPaletteTween({super.begin, super.end});
+
+  @override
+  MeridianBackdropPalette lerp(double t) =>
+      MeridianBackdropPalette.lerp(begin!, end!, t);
+}
+
+/// Liquid Glass 主题使用的多层环境渐变背景。
 ///
-/// 不包含任何 `AnimationController.repeat()` 或 Ticker，避免无意义功耗与测试阻塞。
+/// 切换背景氛围或明暗模式时使用有限时长的 [TweenAnimationBuilder] 平滑插值色盘；
+/// 不包含任何 `AnimationController.repeat()` 或常驻 Ticker，避免无意义功耗与测试阻塞。
 class MeridianGlassBackground extends StatelessWidget {
   const MeridianGlassBackground({
     super.key,
@@ -194,16 +251,23 @@ class MeridianGlassBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final targetPalette = MeridianBackdropPalette.of(backdrop, dark: dark);
+    final duration = MeridianMotion.duration(context, MeridianMotion.medium2);
     return Stack(
       fit: child == null ? StackFit.expand : StackFit.passthrough,
       children: [
         Positioned.fill(
           child: IgnorePointer(
             child: RepaintBoundary(
-              child: CustomPaint(
-                painter: _MeridianBackdropPainter(
-                  MeridianBackdropPalette.of(backdrop, dark: dark),
-                  dark,
+              child: TweenAnimationBuilder<MeridianBackdropPalette>(
+                tween: _MeridianBackdropPaletteTween(
+                  begin: targetPalette,
+                  end: targetPalette,
+                ),
+                duration: duration,
+                curve: MeridianMotion.standard,
+                builder: (context, palette, _) => CustomPaint(
+                  painter: _MeridianBackdropPainter(palette, dark),
                 ),
               ),
             ),
@@ -300,10 +364,11 @@ class _MeridianBackdropPainter extends CustomPainter {
       palette != oldDelegate.palette || dark != oldDelegate.dark;
 }
 
-/// 玻璃上下沿的方向性高光。
+/// 玻璃边缘的多层斜切镜面高光。
 ///
-/// 通过 `CustomPaint.foregroundPainter` 零额外布局开销绘制在玻璃外缘，
-/// 增强折光玻璃的厚度与立体边界感。
+/// 通过 `CustomPaint.foregroundPainter` 零额外布局开销绘制 4 层轻量矢量光学边缘
+/// （外框分离细线、双瓣主高光描边、内缘折射斜切光带、顶部焦散高光），
+/// 增强折射玻璃与实色磨砂卡片的厚度与立体边界感。
 class MeridianSpecularRim extends StatelessWidget {
   const MeridianSpecularRim({
     super.key,
@@ -326,33 +391,42 @@ class MeridianSpecularRim extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveStroke = strokeWidth ?? (highlighted ? 1.25 : 1.0);
+    final effectiveStroke = strokeWidth ?? (highlighted ? 1.35 : 1.15);
+    final outerHairlineColor = dark
+        ? const Color(0x47020612)
+        : const Color(0x1A0F294D);
+    final sheenColor = Colors.white.withValues(alpha: dark ? 0.09 : 0.32);
+
     final Color topLeftColor;
     final Color midColor;
-    final Color bottomRightColor;
+    final Color secondaryColor;
 
     if (borderColor != null) {
       topLeftColor = borderColor!;
-      midColor = borderColor!.withValues(alpha: borderColor!.a * 0.55);
-      bottomRightColor = borderColor!.withValues(alpha: borderColor!.a * 0.28);
+      midColor = borderColor!.withValues(alpha: borderColor!.a * 0.30);
+      secondaryColor = Color.lerp(
+        borderColor!,
+        dark ? const Color(0xFFC8E4FF) : Colors.white,
+        dark ? 0.25 : 0.35,
+      )!.withValues(alpha: borderColor!.a * (dark ? 0.58 : 0.72));
     } else if (highlighted && accent != null) {
-      topLeftColor = accent!.withValues(alpha: dark ? 0.72 : 0.62);
-      midColor = Color.lerp(
+      topLeftColor = Color.lerp(
         accent!,
         Colors.white,
-        dark ? 0.18 : 0.45,
-      )!.withValues(alpha: dark ? 0.34 : 0.42);
-      bottomRightColor = accent!.withValues(alpha: dark ? 0.18 : 0.16);
+        dark ? 0.28 : 0.45,
+      )!.withValues(alpha: dark ? 0.80 : 0.92);
+      midColor = accent!.withValues(alpha: dark ? 0.16 : 0.24);
+      secondaryColor = Color.lerp(
+        accent!,
+        dark ? const Color(0xFFC8E4FF) : Colors.white,
+        dark ? 0.35 : 0.55,
+      )!.withValues(alpha: dark ? 0.42 : 0.68);
     } else {
-      topLeftColor = dark
-          ? Colors.white.withValues(alpha: 0.34)
-          : Colors.white.withValues(alpha: 0.92);
-      midColor = dark
-          ? Colors.white.withValues(alpha: 0.10)
-          : Colors.white.withValues(alpha: 0.46);
-      bottomRightColor = dark
-          ? Colors.white.withValues(alpha: 0.04)
-          : Colors.white.withValues(alpha: 0.24);
+      topLeftColor = Colors.white.withValues(alpha: dark ? 0.62 : 0.98);
+      midColor = Colors.white.withValues(alpha: dark ? 0.08 : 0.24);
+      secondaryColor = dark
+          ? const Color(0xFFC8E4FF).withValues(alpha: 0.30)
+          : Colors.white.withValues(alpha: 0.72);
     }
 
     return CustomPaint(
@@ -361,7 +435,9 @@ class MeridianSpecularRim extends StatelessWidget {
         strokeWidth: effectiveStroke,
         topLeftColor: topLeftColor,
         midColor: midColor,
-        bottomRightColor: bottomRightColor,
+        secondaryColor: secondaryColor,
+        sheenColor: sheenColor,
+        outerHairlineColor: outerHairlineColor,
       ),
       child: child,
     );
@@ -374,18 +450,46 @@ class _MeridianSpecularRimPainter extends CustomPainter {
     required this.strokeWidth,
     required this.topLeftColor,
     required this.midColor,
-    required this.bottomRightColor,
+    required this.secondaryColor,
+    required this.sheenColor,
+    required this.outerHairlineColor,
   });
 
   final double radius;
   final double strokeWidth;
   final Color topLeftColor;
   final Color midColor;
-  final Color bottomRightColor;
+  final Color secondaryColor;
+  final Color sheenColor;
+  final Color outerHairlineColor;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
+
+    // 1. 外框锐利分离细线（0.75px），避免玻璃边缘融入同色背景。
+    const outerHairlineWidth = 0.75;
+    final outerHalf = outerHairlineWidth / 2;
+    final outerRect = Rect.fromLTWH(
+      outerHalf,
+      outerHalf,
+      math.max(0.0, size.width - outerHairlineWidth),
+      math.max(0.0, size.height - outerHairlineWidth),
+    );
+    final outerMaxRadius = math.min(outerRect.width, outerRect.height) / 2;
+    final outerRRect = RRect.fromRectAndRadius(
+      outerRect,
+      Radius.circular(math.min(math.max(0.0, radius - outerHalf), outerMaxRadius)),
+    );
+    canvas.drawRRect(
+      outerRRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = outerHairlineWidth
+        ..color = outerHairlineColor,
+    );
+
+    // 2. 主双瓣斜向高光描边（左上主高光 → 中段衰减 → 右下冷色/次级反光）。
     final half = strokeWidth / 2;
     final rect = Rect.fromLTWH(
       half,
@@ -393,9 +497,11 @@ class _MeridianSpecularRimPainter extends CustomPainter {
       math.max(0.0, size.width - strokeWidth),
       math.max(0.0, size.height - strokeWidth),
     );
+    final maxRadius = math.min(rect.width, rect.height) / 2;
+    final effectiveRadius = math.min(math.max(0.0, radius - half), maxRadius);
     final rrect = RRect.fromRectAndRadius(
       rect,
-      Radius.circular(math.max(0.0, radius - half)),
+      Radius.circular(effectiveRadius),
     );
     final paint = Paint()
       ..style = PaintingStyle.stroke
@@ -403,31 +509,56 @@ class _MeridianSpecularRimPainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        stops: const [0, .18, .41, .69, .89, 1],
+        stops: const [0.0, 0.20, 0.48, 0.76, 1.0],
         colors: [
           topLeftColor,
+          Color.lerp(topLeftColor, midColor, 0.68)!,
           midColor,
-          bottomRightColor,
-          midColor,
-          Color.lerp(midColor, topLeftColor, .65)!,
-          bottomRightColor,
+          Color.lerp(midColor, secondaryColor, 0.65)!,
+          secondaryColor,
         ],
       ).createShader(rect);
     canvas.drawRRect(rrect, paint);
-    // 内缘的反光比外轮廓宽而淡，低画质回退时也能保留玻璃厚度。
-    paint
-      ..strokeWidth = 3 * strokeWidth
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          topLeftColor.withValues(alpha: topLeftColor.a * .24),
-          midColor.withValues(alpha: 0),
-          bottomRightColor.withValues(alpha: 0),
-          topLeftColor.withValues(alpha: topLeftColor.a * .16),
-        ],
-      ).createShader(rect);
-    canvas.drawRRect(rrect.deflate(2 * strokeWidth), paint);
+
+    // 3. 内缘光学斜切光带，模拟玻璃厚度内部散射反光。
+    final innerBevelRRect = rrect.deflate(strokeWidth * 1.15);
+    if (innerBevelRRect.width > 0 && innerBevelRRect.height > 0) {
+      paint
+        ..strokeWidth = 2.2 * strokeWidth
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: const [0.0, 0.38, 0.66, 1.0],
+          colors: [
+            topLeftColor.withValues(alpha: topLeftColor.a * 0.28),
+            topLeftColor.withValues(alpha: 0.0),
+            secondaryColor.withValues(alpha: 0.0),
+            secondaryColor.withValues(alpha: secondaryColor.a * 0.16),
+          ],
+        ).createShader(rect);
+      canvas.drawRRect(innerBevelRRect, paint);
+    }
+
+    // 4. 顶部焦散高光带，表现卡片上沿的倒角受光面。
+    final sheenHeight = math.min(size.height * 0.28, 18.0);
+    if (sheenHeight > 0 && sheenColor.a > 0) {
+      final innerClip = rrect.deflate(strokeWidth * 0.5);
+      if (innerClip.width > 0 && innerClip.height > 0) {
+        final sheenRect = Rect.fromLTWH(0, 0, size.width, sheenHeight);
+        canvas.save();
+        canvas.clipRRect(innerClip);
+        canvas.drawRect(
+          sheenRect,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [sheenColor, sheenColor.withValues(alpha: 0.0)],
+            ).createShader(sheenRect),
+        );
+        canvas.restore();
+      }
+    }
   }
 
   @override
@@ -436,7 +567,9 @@ class _MeridianSpecularRimPainter extends CustomPainter {
         strokeWidth != oldDelegate.strokeWidth ||
         topLeftColor != oldDelegate.topLeftColor ||
         midColor != oldDelegate.midColor ||
-        bottomRightColor != oldDelegate.bottomRightColor;
+        secondaryColor != oldDelegate.secondaryColor ||
+        sheenColor != oldDelegate.sheenColor ||
+        outerHairlineColor != oldDelegate.outerHairlineColor;
   }
 }
 
@@ -489,15 +622,15 @@ class MeridianGlassSurface extends StatelessWidget {
               ));
     return LiquidGlassSettings(
       blur: dark ? 14 : 16,
-      thickness: highlighted ? 24 : 18,
-      refractiveIndex: 1.22,
+      thickness: highlighted ? 26 : 22,
+      refractiveIndex: 1.26,
       saturation: dark ? 1.42 : 1.32,
-      lightIntensity: dark ? 0.58 : 0.72,
-      ambientStrength: dark ? 0.16 : 0.24,
+      lightIntensity: dark ? 0.72 : 0.86,
+      ambientStrength: dark ? 0.22 : 0.30,
       glowIntensity: highlighted ? 0.90 : 0.62,
       shadowElevation: dark ? 0.0 : (highlighted ? 0.9 : 0.5),
-      chromaticAberration: 0.02,
-      specularSharpness: GlassSpecularSharpness.medium,
+      chromaticAberration: 0.035,
+      specularSharpness: GlassSpecularSharpness.sharp,
       whitenStrength: dark ? 0.02 : 0.06,
       whitenGated: !dark,
       glassColor: baseTint,
@@ -524,14 +657,14 @@ class MeridianGlassSurface extends StatelessWidget {
               ));
     return LiquidGlassSettings(
       blur: dark ? 12 : 14,
-      thickness: 28,
+      thickness: 30,
       refractiveIndex: 1.28,
       saturation: dark ? 1.52 : 1.40,
-      lightIntensity: dark ? 0.68 : 0.82,
+      lightIntensity: dark ? 0.78 : 0.90,
       ambientStrength: dark ? 0.20 : 0.28,
       glowIntensity: 0.75,
       shadowElevation: 0.0,
-      chromaticAberration: 0.02,
+      chromaticAberration: 0.03,
       specularSharpness: GlassSpecularSharpness.sharp,
       whitenStrength: dark ? 0.01 : 0.04,
       whitenGated: !dark,
@@ -547,32 +680,45 @@ class MeridianGlassSurface extends StatelessWidget {
     final accent = highlightColor ?? mc.accent;
     final tint = backgroundColor?.withValues(alpha: dark ? 0.58 : 0.68);
 
-    return MeridianSpecularRim(
-      radius: radius,
-      dark: dark,
-      highlighted: highlighted,
-      accent: accent,
-      borderColor: borderColor,
-      child: GlassContainer(
-        padding: EdgeInsets.zero,
-        useOwnLayer: true,
-        quality: quality,
-        clipBehavior: Clip.antiAlias,
-        shape: LiquidRoundedSuperellipse(borderRadius: radius),
-        settings: settingsFor(
-          dark: dark,
-          accent: accent,
-          highlighted: highlighted,
-          tintColor: tint,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: [
+          BoxShadow(
+            color: mc.cardShadow.withValues(alpha: dark ? 0.28 : 0.12),
+            blurRadius: dark ? 20 : 16,
+            spreadRadius: -6,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: MeridianSpecularRim(
+        radius: radius,
+        dark: dark,
+        highlighted: highlighted,
+        accent: accent,
+        borderColor: borderColor,
+        child: GlassContainer(
+          padding: EdgeInsets.zero,
+          useOwnLayer: true,
+          quality: quality,
+          clipBehavior: Clip.antiAlias,
+          shape: LiquidRoundedSuperellipse(borderRadius: radius),
+          settings: settingsFor(
+            dark: dark,
+            accent: accent,
+            highlighted: highlighted,
+            tintColor: tint,
+          ),
+          child: Padding(padding: padding, child: child),
         ),
-        child: Padding(padding: padding, child: child),
       ),
     );
   }
 }
 
-/// 数据、列表与表单使用的低反光底板。通过渐变透出少量背景色，
-/// 避免为每个列表项或实时读数创建 [GlassContainer]。显式指定底色时保留原色。
+/// 数据、列表与表单使用的低反光底板。通过三段式磨砂渐变与多层矢量斜切高光呈现玻璃层次，
+/// 避免为每个列表项或实时读数创建 [GlassContainer] 或着色器。显式指定底色时保留原色。
 class MeridianGlassSolidSurface extends StatelessWidget {
   const MeridianGlassSolidSurface({
     super.key,
@@ -605,31 +751,50 @@ class MeridianGlassSolidSurface extends StatelessWidget {
             baseColor,
           )
         : baseColor;
-    final rimColor =
-        borderColor ??
-        (highlighted
-            ? accent.withValues(alpha: dark ? 0.50 : 0.42)
-            : (dark
-                  ? Colors.white.withValues(alpha: 0.12)
-                  : Colors.white.withValues(alpha: 0.85)));
+    final topFrost = Color.lerp(
+      resolvedColor,
+      Colors.white,
+      dark ? 0.08 : 0.34,
+    )!;
+    final bottomTint = Color.lerp(
+      resolvedColor,
+      dark ? const Color(0xFF040914) : const Color(0xFFD8E6F7),
+      dark ? 0.14 : 0.12,
+    )!;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: backgroundColor == null ? null : resolvedColor,
-        gradient: backgroundColor != null
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  resolvedColor.withValues(alpha: dark ? .88 : .87),
-                  resolvedColor.withValues(alpha: dark ? .70 : .65),
-                ],
-              ),
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: rimColor, width: 1.0),
+    return MeridianSpecularRim(
+      radius: radius,
+      dark: dark,
+      highlighted: highlighted,
+      accent: accent,
+      borderColor: borderColor,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: backgroundColor == null ? null : resolvedColor,
+          gradient: backgroundColor != null
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  stops: const [0.0, 0.48, 1.0],
+                  colors: [
+                    topFrost.withValues(alpha: dark ? 0.90 : 0.91),
+                    resolvedColor.withValues(alpha: dark ? 0.78 : 0.77),
+                    bottomTint.withValues(alpha: dark ? 0.68 : 0.64),
+                  ],
+                ),
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: [
+            BoxShadow(
+              color: mc.cardShadow.withValues(alpha: dark ? 0.26 : 0.11),
+              blurRadius: 16,
+              spreadRadius: -6,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Padding(padding: padding, child: child),
       ),
-      child: Padding(padding: padding, child: child),
     );
   }
 }
