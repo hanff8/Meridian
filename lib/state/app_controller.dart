@@ -226,7 +226,9 @@ class AppController extends ChangeNotifier {
       customDnsServers: isManaged
           ? dns.customServers
           : const <CustomDnsServer>[],
-      routeRuleSets: isManaged ? route.ruleSets : const <RouteRuleSetEntry>[],
+      routeRuleSets: (active != null && active.isManaged)
+          ? route.ruleSets
+          : _preferences.routeRuleSets,
       ruleSetHubTemplate: _preferences.ruleSetHubTemplate,
       ruleSetSources: _preferences.ruleSetSources,
       ruleSetDownloadViaProxy: _preferences.ruleSetDownloadViaProxy,
@@ -746,10 +748,14 @@ class AppController extends ChangeNotifier {
         if (tag.trim().isNotEmpty) tag.trim(),
     };
 
-    final entries = List<RouteRuleSetEntry>.from(updated.routeRuleSets);
+    final entries = <RouteRuleSetEntry>[];
+    for (final entry in updated.routeRuleSets) {
+      final trimmed = entry.tag.trim();
+      entries.add(entry.tag == trimmed ? entry : entry.copyWith(tag: trimmed));
+    }
     final existingTags = <String>{
       for (final entry in entries)
-        if (entry.tag.trim().isNotEmpty) entry.tag.trim(),
+        if (entry.tag.isNotEmpty) entry.tag,
     };
     for (final tag in references) {
       if (existingTags.contains(tag)) continue;
@@ -828,6 +834,9 @@ class AppController extends ChangeNotifier {
     }
 
     for (final entry in _settings.routeRuleSets) {
+      add(entry);
+    }
+    for (final entry in _preferences.routeRuleSets) {
       add(entry);
     }
 
@@ -4025,6 +4034,14 @@ class AppController extends ChangeNotifier {
 
   @visibleForTesting
   int get debugTelemetryGeneration => _telemetryGeneration;
+
+  /// 测试钩子：清空内存中的内核配置列表，模拟 `activeKernelConfig == null` 场景。
+  @visibleForTesting
+  void debugClearKernelConfigs() {
+    _kernelConfigs = const <KernelConfig>[];
+    _activeKernelConfigId = '';
+    _syncProjectedSettings();
+  }
 
   /// 测试钩子：走统一日志入口追加一行，验证日志不触发 AppController 通知。
   @visibleForTesting

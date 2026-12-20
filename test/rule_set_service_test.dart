@@ -8,8 +8,11 @@ import 'package:meridian/core/config/config_synthesizer.dart';
 import 'package:meridian/core/config/dns_route_builder.dart';
 import 'package:meridian/core/config/rule_set_catalog.dart';
 import 'package:meridian/core/config/rule_set_service.dart';
+import 'package:meridian/core/models/app_preferences.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/app_settings_bundle.dart';
 import 'package:meridian/core/models/dns_route_options.dart';
+import 'package:meridian/core/models/kernel_config.dart';
 import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
@@ -677,6 +680,295 @@ void main() {
       final config = second.buildActiveConfigJson();
       expect(config, contains('"type": "local"'));
       expect(config, contains(status.localPath.replaceAll('\\', '\\\\')));
+    });
+
+    test('rawPassthrough 配置下新增自定义规则集与预设规则集可下载并持久化', () async {
+      final base = _tempDir('raw_passthrough_add');
+      addTearDown(() => base.deleteSync(recursive: true));
+      final storage = StorageService(overrideBaseDir: base.path);
+      final rawConfig = KernelConfig(
+        id: 'raw-only',
+        name: 'raw-only',
+        mode: KernelConfigMode.rawPassthrough,
+        updatedAt: DateTime(2026, 1, 1),
+        raw: RawKernelSpec(
+          rawJson: jsonEncode({
+            'outbounds': [
+              {'type': 'direct', 'tag': 'direct'},
+            ],
+            'dns': {
+              'servers': [
+                {'type': 'local', 'tag': 'dns-local'},
+              ],
+              'final': 'dns-local',
+            },
+            'route': {'rules': <dynamic>[], 'final': 'direct'},
+          }),
+        ),
+      );
+      await storage.saveKernelConfigs([rawConfig], activeConfigId: rawConfig.id);
+      await storage.saveAppSettingsBundle(
+        const AppSettingsBundle(
+          preferences: AppPreferences(
+            ruleSetHubTemplate: 'https://good.example/{tag}.{ext}',
+          ),
+        ),
+      );
+
+      final first = AppController(
+        storage: storage,
+        ruleSetService: RuleSetService(
+          fetcher: _fakeFetcher([], bodies: {'good.example': _srsBytes()}),
+        ),
+      );
+      await first.initialize();
+      expect(first.activeKernelConfig?.isRawPassthrough, isTrue);
+
+      const customEntry = RouteRuleSetEntry(
+        id: 'custom-1',
+        tag: 'custom-raw-rs',
+        url: 'https://good.example/custom-raw-rs.srs',
+      );
+      final customResult = await first.saveRuleWithRuleSets(
+        updated: first.settings.copyWith(
+          routeRuleSets: [...first.settings.routeRuleSets, customEntry],
+        ),
+        referencedRuleSetTags: const ['custom-raw-rs'],
+      );
+      expect(customResult.ok, isTrue, reason: customResult.error);
+      expect(customResult.error, isNull);
+      expect(
+        first.settings.routeRuleSets.any((e) => e.tag == 'custom-raw-rs'),
+        isTrue,
+      );
+      expect(first.availableRuleSetTags, contains('custom-raw-rs'));
+
+      final presetResult = await first.saveRuleWithRuleSets(
+        updated: first.settings,
+        referencedRuleSetTags: const ['geosite-cn'],
+      );
+      expect(presetResult.ok, isTrue, reason: presetResult.error);
+      expect(
+        first.settings.routeRuleSets.any((e) => e.tag == 'geosite-cn'),
+        isTrue,
+      );
+      expect(first.availableRuleSetTags, contains('geosite-cn'));
+      expect(
+        first.ruleSetStatuses
+            .firstWhere((s) => s.tag == 'custom-raw-rs')
+            .state,
+        RuleSetDownloadState.cached,
+      );
+      expect(
+        first.ruleSetStatuses
+            .firstWhere((s) => s.tag == 'geosite-cn')
+            .state,
+        RuleSetDownloadState.cached,
+      );
+      first.dispose();
+
+      final second = AppController(
+        storage: StorageService(overrideBaseDir: base.path),
+        ruleSetService: RuleSetService(fetcher: _fakeFetcher([])),
+      );
+      addTearDown(second.dispose);
+      await second.initialize();
+      expect(second.activeKernelConfig?.isRawPassthrough, isTrue);
+      expect(
+        second.settings.routeRuleSets.map((e) => e.tag),
+        containsAll(['custom-raw-rs', 'geosite-cn']),
+      );
+      expect(
+        second.availableRuleSetTags,
+        containsAll(['custom-raw-rs', 'geosite-cn']),
+      );
+      expect(
+        second.ruleSetStatuses
+            .firstWhere((s) => s.tag == 'custom-raw-rs')
+            .state,
+        RuleSetDownloadState.cached,
+      );
+      expect(
+        second.ruleSetStatuses
+            .firstWhere((s) => s.tag == 'geosite-cn')
+            .state,
+        RuleSetDownloadState.cached,
+      );
+    });
+
+    test('无激活配置时新增自定义规则集与预设规则集可下载并持久化', () async {
+      final base = _tempDir('no_active_config_add');
+      addTearDown(() => base.deleteSync(recursive: true));
+      final storage = StorageService(overrideBaseDir: base.path);
+      final rawConfig = KernelConfig(
+        id: 'raw-after-restart',
+        name: 'raw-after-restart',
+        mode: KernelConfigMode.rawPassthrough,
+        updatedAt: DateTime(2026, 1, 1),
+        raw: RawKernelSpec(
+          rawJson: jsonEncode({
+            'outbounds': [
+              {'type': 'direct', 'tag': 'direct'},
+            ],
+            'route': {'rules': <dynamic>[], 'final': 'direct'},
+          }),
+        ),
+      );
+      await storage.saveKernelConfigs([rawConfig], activeConfigId: rawConfig.id);
+      await storage.saveAppSettingsBundle(
+        const AppSettingsBundle(
+          preferences: AppPreferences(
+            ruleSetHubTemplate: 'https://good.example/{tag}.{ext}',
+          ),
+        ),
+      );
+
+      // 清空内存中的内核配置列表，验证 activeKernelConfig == null 场景。
+      final first = AppController(
+        storage: storage,
+        ruleSetService: RuleSetService(
+          fetcher: _fakeFetcher([], bodies: {'good.example': _srsBytes()}),
+        ),
+      );
+      first.debugClearKernelConfigs();
+      expect(first.activeKernelConfig, isNull);
+
+      // 先同步 hub 模板到内存偏好，模拟无激活配置时的设置状态。
+      await first.updateSettings(
+        first.settings.copyWith(
+          ruleSetHubTemplate: 'https://good.example/{tag}.{ext}',
+        ),
+      );
+      expect(first.activeKernelConfig, isNull);
+
+      const customEntry = RouteRuleSetEntry(
+        id: 'custom-empty',
+        tag: 'empty-cfg-rs',
+        url: 'https://good.example/empty-cfg-rs.srs',
+      );
+      final customResult = await first.saveRuleWithRuleSets(
+        updated: first.settings.copyWith(
+          routeRuleSets: [...first.settings.routeRuleSets, customEntry],
+        ),
+        referencedRuleSetTags: const ['empty-cfg-rs'],
+      );
+      expect(customResult.ok, isTrue, reason: customResult.error);
+      expect(
+        first.settings.routeRuleSets.any((e) => e.tag == 'empty-cfg-rs'),
+        isTrue,
+      );
+      expect(first.availableRuleSetTags, contains('empty-cfg-rs'));
+
+      final presetResult = await first.saveRuleWithRuleSets(
+        updated: first.settings,
+        referencedRuleSetTags: const ['geoip-cn'],
+      );
+      expect(presetResult.ok, isTrue, reason: presetResult.error);
+      expect(
+        first.settings.routeRuleSets.any((e) => e.tag == 'geoip-cn'),
+        isTrue,
+      );
+      expect(first.availableRuleSetTags, contains('geoip-cn'));
+      first.dispose();
+
+      // 验证持久化到了 app_settings.json 并在重启后的控制器中恢复。
+      final bundle = await StorageService(
+        overrideBaseDir: base.path,
+      ).loadAppSettingsBundle();
+      expect(
+        bundle.preferences.routeRuleSets.map((e) => e.tag),
+        containsAll(['empty-cfg-rs', 'geoip-cn']),
+      );
+
+      final second = AppController(
+        storage: StorageService(overrideBaseDir: base.path),
+        ruleSetService: RuleSetService(fetcher: _fakeFetcher([])),
+      );
+      addTearDown(second.dispose);
+      await second.initialize();
+      expect(
+        second.settings.routeRuleSets.map((e) => e.tag),
+        containsAll(['empty-cfg-rs', 'geoip-cn']),
+      );
+      expect(
+        second.availableRuleSetTags,
+        containsAll(['empty-cfg-rs', 'geoip-cn']),
+      );
+    });
+
+    test('规则集 tag 首尾空白会被归一化并正常下载保存', () async {
+      final base = _tempDir('trim_tag');
+      addTearDown(() => base.deleteSync(recursive: true));
+      final storage = StorageService(overrideBaseDir: base.path);
+      final rawConfig = KernelConfig(
+        id: 'raw-trim',
+        name: 'raw-trim',
+        mode: KernelConfigMode.rawPassthrough,
+        updatedAt: DateTime(2026, 1, 1),
+        raw: RawKernelSpec(
+          rawJson: jsonEncode({
+            'outbounds': [
+              {'type': 'direct', 'tag': 'direct'},
+            ],
+            'route': {'rules': <dynamic>[], 'final': 'direct'},
+          }),
+        ),
+      );
+      await storage.saveKernelConfigs([rawConfig], activeConfigId: rawConfig.id);
+      await storage.saveAppSettingsBundle(
+        const AppSettingsBundle(
+          preferences: AppPreferences(
+            ruleSetHubTemplate: 'https://good.example/{tag}.{ext}',
+          ),
+        ),
+      );
+
+      final controller = AppController(
+        storage: storage,
+        ruleSetService: RuleSetService(
+          fetcher: _fakeFetcher([], bodies: {'good.example': _srsBytes()}),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+
+      const spacedEntry = RouteRuleSetEntry(
+        id: 'spaced-1',
+        tag: '  my-custom-rs  ',
+        url: 'https://good.example/my-custom-rs.srs',
+      );
+      final result = await controller.saveRuleWithRuleSets(
+        updated: controller.settings.copyWith(routeRuleSets: [spacedEntry]),
+        referencedRuleSetTags: const ['  my-custom-rs  '],
+      );
+      expect(result.ok, isTrue, reason: result.error);
+      expect(controller.settings.routeRuleSets.single.tag, 'my-custom-rs');
+      expect(controller.availableRuleSetTags, contains('my-custom-rs'));
+      expect(
+        controller.ruleSetStatuses
+            .firstWhere((s) => s.tag == 'my-custom-rs')
+            .state,
+        RuleSetDownloadState.cached,
+      );
+    });
+
+    test('AppPreferences 序列化与反序列化保留 routeRuleSets，缺失时默认空列表', () {
+      const entry = RouteRuleSetEntry(
+        id: 'pref-rs',
+        tag: 'pref-custom-rs',
+        url: 'https://good.example/pref-custom-rs.srs',
+      );
+      final prefs = const AppPreferences(routeRuleSets: [entry]);
+      final restored = AppPreferences.fromJson(prefs.toJson());
+      expect(restored.routeRuleSets.length, 1);
+      expect(restored.routeRuleSets.single.tag, 'pref-custom-rs');
+      expect(
+        restored.routeRuleSets.single.url,
+        'https://good.example/pref-custom-rs.srs',
+      );
+
+      final empty = AppPreferences.fromJson(const <String, dynamic>{});
+      expect(empty.routeRuleSets, isEmpty);
     });
   });
 }

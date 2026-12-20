@@ -29,6 +29,7 @@ class AppPreferences {
     this.ruleSetHubTemplate = AppSettings.defaultRuleSetHubTemplate,
     this.ruleSetSources = const <RuleSetSource>[],
     this.ruleSetDownloadViaProxy = false,
+    this.routeRuleSets = const <RouteRuleSetEntry>[],
     this.strategyGroupIcons = const <String, String>{},
   });
 
@@ -57,6 +58,7 @@ class AppPreferences {
   final String ruleSetHubTemplate;
   final List<RuleSetSource> ruleSetSources;
   final bool ruleSetDownloadViaProxy;
+  final List<RouteRuleSetEntry> routeRuleSets;
 
   /// 用户为任意策略组设置的自定义图标 key（groupTag -> iconKey）。
   final Map<String, String> strategyGroupIcons;
@@ -87,6 +89,7 @@ class AppPreferences {
     String? ruleSetHubTemplate,
     List<RuleSetSource>? ruleSetSources,
     bool? ruleSetDownloadViaProxy,
+    List<RouteRuleSetEntry>? routeRuleSets,
     Map<String, String>? strategyGroupIcons,
   }) {
     return AppPreferences(
@@ -120,6 +123,7 @@ class AppPreferences {
       ruleSetSources: ruleSetSources ?? this.ruleSetSources,
       ruleSetDownloadViaProxy:
           ruleSetDownloadViaProxy ?? this.ruleSetDownloadViaProxy,
+      routeRuleSets: routeRuleSets ?? this.routeRuleSets,
       strategyGroupIcons: strategyGroupIcons ?? this.strategyGroupIcons,
     );
   }
@@ -150,6 +154,7 @@ class AppPreferences {
     'ruleSetHubTemplate': ruleSetHubTemplate,
     'ruleSetSources': ruleSetSources.map((e) => e.toJson()).toList(),
     'ruleSetDownloadViaProxy': ruleSetDownloadViaProxy,
+    'routeRuleSets': routeRuleSets.map((e) => e.toJson()).toList(),
     if (strategyGroupIcons.isNotEmpty) 'strategyGroupIcons': strategyGroupIcons,
   };
 
@@ -164,6 +169,17 @@ class AppPreferences {
               )
               .toList()
         : const <RuleSetSource>[];
+    final rawRuleSets = json['routeRuleSets'];
+    final ruleSets = rawRuleSets is List
+        ? rawRuleSets
+              .whereType<Map>()
+              .map(
+                (item) => RouteRuleSetEntry.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList()
+        : const <RouteRuleSetEntry>[];
     final rawIcons = json['strategyGroupIcons'];
     final groupIcons = <String, String>{};
     if (rawIcons is Map) {
@@ -212,6 +228,7 @@ class AppPreferences {
       ruleSetSources: sources,
       ruleSetDownloadViaProxy:
           (json['ruleSetDownloadViaProxy'] as bool?) ?? false,
+      routeRuleSets: ruleSets,
       strategyGroupIcons: groupIcons,
     );
   }
@@ -243,6 +260,7 @@ class AppPreferences {
       ruleSetHubTemplate: legacy.ruleSetHubTemplate,
       ruleSetSources: legacy.ruleSetSources,
       ruleSetDownloadViaProxy: legacy.ruleSetDownloadViaProxy,
+      routeRuleSets: legacy.routeRuleSets,
     );
   }
 }
