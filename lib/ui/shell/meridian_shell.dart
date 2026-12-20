@@ -232,12 +232,14 @@ class _MeridianShellState extends State<MeridianShell> {
                   backgroundColor: Colors.transparent,
                   body: Row(
                     children: [
-                      _DesktopSidebar(
-                        controller: ctrl,
-                        selectedTab: _selectedTab,
-                        collapsed: _sidebarCollapsed,
-                        onSelect: _openTab,
-                        onToggleCollapse: _toggleSidebarCollapsed,
+                      RepaintBoundary(
+                        child: _DesktopSidebar(
+                          controller: ctrl,
+                          selectedTab: _selectedTab,
+                          collapsed: _sidebarCollapsed,
+                          onSelect: _openTab,
+                          onToggleCollapse: _toggleSidebarCollapsed,
+                        ),
                       ),
                       Expanded(
                         child: Padding(
@@ -824,8 +826,9 @@ class _TabStageState extends State<_TabStage>
   }
 
   void _handleTransitionStatus(AnimationStatus status) {
-    if ((status == AnimationStatus.completed ||
-            status == AnimationStatus.dismissed) &&
+    // 仅在 forward 到达 completed 时回收退场页；forward(from: 0.0) 重置时
+    // Flutter 会先同步派发 dismissed，绝不能在此清空刚记录的 _previousTab。
+    if (status == AnimationStatus.completed &&
         _previousTab != null &&
         mounted) {
       setState(() => _previousTab = null);
@@ -875,6 +878,7 @@ class _TabStageState extends State<_TabStage>
     ];
 
     return ClipRect(
+      clipBehavior: isTransitioning ? Clip.hardEdge : Clip.none,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -928,6 +932,7 @@ class _TabStageState extends State<_TabStage>
                 : const AlwaysStoppedAnimation<double>(1.0),
             isOutgoing: isOutgoing,
             isGlass: isGlass,
+            isDesktop: widget.alignTopCenter,
             direction: _direction,
             child: content,
           ),
@@ -944,6 +949,7 @@ class _TabTransitionShell extends StatefulWidget {
     required this.animation,
     required this.isOutgoing,
     required this.isGlass,
+    required this.isDesktop,
     required this.direction,
     required this.child,
   });
@@ -951,6 +957,7 @@ class _TabTransitionShell extends StatefulWidget {
   final Animation<double> animation;
   final bool isOutgoing;
   final bool isGlass;
+  final bool isDesktop;
   final int direction;
   final Widget child;
 
@@ -961,6 +968,11 @@ class _TabTransitionShell extends StatefulWidget {
 class _TabTransitionShellState extends State<_TabTransitionShell> {
   final GlobalKey _contentKey = GlobalKey();
 
+  static const Curve _desktopOutgoingOpacityCurve = Interval(
+    0.15,
+    0.70,
+    curve: Curves.easeInOutCubic,
+  );
   static const Curve _outgoingOpacityCurve = Interval(
     0.12,
     0.72,
@@ -996,7 +1008,24 @@ class _TabTransitionShellState extends State<_TabTransitionShell> {
         final double dx;
         final double dy;
 
-        if (widget.isOutgoing) {
+        if (widget.isDesktop) {
+          // 桌面舞台有圆角裁剪与 1px 描边：横向滑入或缩放会在边缘露出闪烁缝隙，
+          // 改用纯叠化过渡并仅在入场时施加极轻纵向落位。
+          if (widget.isOutgoing) {
+            final fadeT = _desktopOutgoingOpacityCurve.transform(rawT);
+            opacity = (1.0 - fadeT).clamp(0.0, 1.0);
+            scale = 1.0;
+            dx = 0.0;
+            dy = 0.0;
+          } else {
+            final fadeT = _glassIncomingOpacityCurve.transform(rawT);
+            final moveT = MeridianMotion.liquidGlide.transform(rawT);
+            opacity = fadeT.clamp(0.0, 1.0);
+            scale = 1.0;
+            dx = 0.0;
+            dy = 4.0 * (1.0 - moveT);
+          }
+        } else if (widget.isOutgoing) {
           final fadeT = _outgoingOpacityCurve.transform(rawT);
           final moveT = MeridianMotion.standardDecelerate.transform(rawT);
           opacity = (1.0 - fadeT).clamp(0.0, 1.0);
@@ -1019,14 +1048,20 @@ class _TabTransitionShellState extends State<_TabTransitionShell> {
           dy = 6.0 * (1.0 - moveT);
         }
 
-        final transformed = Transform.translate(
-          offset: Offset(dx, dy),
-          child: Transform.scale(
+        Widget transformed = child!;
+        if (scale != 1.0) {
+          transformed = Transform.scale(
             scale: scale,
             alignment: Alignment.center,
-            child: child,
-          ),
-        );
+            child: transformed,
+          );
+        }
+        if (dx != 0.0 || dy != 0.0) {
+          transformed = Transform.translate(
+            offset: Offset(dx, dy),
+            child: transformed,
+          );
+        }
 
         if (opacity >= 0.999) {
           return transformed;
@@ -1150,6 +1185,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
 
   Rect? _fromRect;
   Rect? _toRect;
+  double? _stackHeight;
   bool _measureScheduled = false;
   bool _snapNextMeasure = true;
   bool? _lastCompact;
@@ -1179,7 +1215,9 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
     if (oldWidget.collapsed != widget.collapsed) {
       _scheduleMeasure(snap: true);
     } else if (oldWidget.selectedTab != widget.selectedTab) {
-      _scheduleMeasure();
+      if (!_measureSelectedRect(fromBuild: true)) {
+        _scheduleMeasure();
+      }
     }
   }
 
@@ -1211,7 +1249,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
         (a.height - b.height).abs() > 0.5;
   }
 
-  void _measureSelectedRect() {
+  bool _measureSelectedRect({bool fromBuild = false}) {
     final stackBox =
         _navStackKey.currentContext?.findRenderObject() as RenderBox?;
     final itemBox =
@@ -1219,42 +1257,59 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
             as RenderBox?;
     if (stackBox == null ||
         itemBox == null ||
+        !stackBox.attached ||
+        !itemBox.attached ||
         !stackBox.hasSize ||
         !itemBox.hasSize ||
         stackBox.size.isEmpty ||
         itemBox.size.isEmpty) {
-      return;
+      return false;
     }
 
+    final stackHeight = stackBox.size.height;
     final target =
         itemBox.localToGlobal(Offset.zero, ancestor: stackBox) & itemBox.size;
     final snap = _snapNextMeasure;
     _snapNextMeasure = false;
+    _stackHeight = stackHeight;
 
     if (!_rectDiffers(_toRect, target)) {
-      return;
+      return true;
     }
 
     final duration = MeridianMotion.duration(context, MeridianMotion.medium2);
     if (snap || _toRect == null || duration == Duration.zero) {
-      setState(() {
+      void applySnap() {
         _fromRect = target;
         _toRect = target;
         _indicatorController.value = 1.0;
-      });
-      return;
+      }
+
+      if (fromBuild) {
+        applySnap();
+      } else {
+        setState(applySnap);
+      }
+      return true;
     }
 
     final current = _indicatorController.isAnimating
         ? (Rect.lerp(_fromRect ?? _toRect!, _toRect!, _indicatorCurve.value) ??
               _toRect!)
         : _toRect!;
-    setState(() {
+    void applyAnimate() {
       _fromRect = current;
       _toRect = target;
       _indicatorController.duration = duration;
       _indicatorController.forward(from: 0.0);
-    });
+    }
+
+    if (fromBuild) {
+      applyAnimate();
+    } else {
+      setState(applyAnimate);
+    }
+    return true;
   }
 
   Widget _buildGlidingPill({
@@ -1276,12 +1331,16 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
           final base = Rect.lerp(from, to, t) ?? to;
           final travel = (to.center.dy - from.center.dy).abs();
           final stretch = math.sin(math.pi * t) * math.min(travel * 0.08, 6.0);
-          displayRect = Rect.fromLTRB(
-            base.left,
-            base.top - stretch * 0.5,
-            base.right,
-            base.bottom + stretch * 0.5,
+          final maxBottom =
+              _stackHeight != null && _stackHeight! >= to.bottom
+                  ? _stackHeight!
+                  : math.max(from.bottom, to.bottom);
+          final top = math.max(0.0, base.top - stretch * 0.5);
+          final bottom = math.min(
+            maxBottom,
+            math.max(top, base.bottom + stretch * 0.5),
           );
+          displayRect = Rect.fromLTRB(base.left, top, base.right, bottom);
         }
 
         final Widget pillSurface = isGlass
@@ -1525,6 +1584,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                     ),
                   Expanded(
                     child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Stack(
                         key: _navStackKey,
                         children: [

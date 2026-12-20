@@ -713,4 +713,140 @@ void main() {
       isFalse,
     );
   });
+
+  testWidgets('桌面 Liquid Glass 侧栏独立 RepaintBoundary 且页签切换无横向回缩或边缘缩放闪烁', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(1280, 820));
+    final ctrl = createController();
+
+    await tester.pumpWidget(
+      _wrapApp(
+        dark: true,
+        visualStyle: AppVisualStyle.liquidGlass,
+        child: MeridianShell(controller: ctrl),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 侧栏在桌面 Row 中必须有直接的 RepaintBoundary 包裹，隔离右侧舞台重绘。
+    final sidebarPanel = find.byType(MeridianGlassChromePanel);
+    expect(sidebarPanel, findsOneWidget);
+    final desktopRow = find.byWidgetPredicate(
+      (w) =>
+          w is Row &&
+          w.children.length == 2 &&
+          w.children.first is RepaintBoundary &&
+          w.children.last is Expanded,
+    );
+    expect(desktopRow, findsOneWidget);
+    final sidebarBoundary = find.descendant(
+      of: desktopRow,
+      matching: find.byWidgetPredicate(
+        (w) => identical(w, tester.widget<Row>(desktopRow).children.first),
+      ),
+    );
+    expect(
+      find.descendant(of: sidebarBoundary, matching: sidebarPanel),
+      findsOneWidget,
+    );
+
+    final pillFinder = find.descendant(
+      of: sidebarPanel,
+      matching: find.byWidgetPredicate(
+        (w) => w is MeridianSpecularRim && w.highlighted && w.radius == 20,
+      ),
+    );
+
+    final transitions = <(String, MeridianTab, MeridianTab)>[
+      ('策略组', MeridianTab.dashboard, MeridianTab.nodes),
+      ('实时连接', MeridianTab.nodes, MeridianTab.connections),
+      ('控制台', MeridianTab.connections, MeridianTab.dashboard),
+    ];
+
+    final stageClipRectFinder = find.byWidgetPredicate(
+      (w) => w is ClipRect && w.child is Stack,
+    );
+
+    for (final (label, outgoingTab, incomingTab) in transitions) {
+      final beforePillTop = tester.getRect(pillFinder).top;
+
+      await tester.tap(
+        find.descendant(of: sidebarPanel, matching: find.text(label)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(tester.takeException(), isNull);
+
+      // 滑块在首帧即开始随目标页签移动，而非延迟一帧。
+      final midPillTop = tester.getRect(pillFinder).top;
+      expect(midPillTop, isNot(closeTo(beforePillTop, 0.5)));
+
+      final outgoingSlot = find.byKey(ValueKey<MeridianTab>(outgoingTab));
+      final incomingSlot = find.byKey(ValueKey<MeridianTab>(incomingTab));
+      expect(
+        tester.widget<Offstage>(outgoingSlot).offstage,
+        isFalse,
+        reason: '$outgoingTab -> $incomingTab: outgoing should stay visible at 60ms',
+      );
+      expect(
+        tester.widget<Offstage>(incomingSlot).offstage,
+        isFalse,
+        reason: '$outgoingTab -> $incomingTab: incoming should be visible at 60ms',
+      );
+
+      // 过渡中桌面舞台启用硬裁剪，防止极轻纵向落位越界。
+      final clipDuring = tester.widget<ClipRect>(
+        find.ancestor(of: incomingSlot, matching: stageClipRectFinder).first,
+      );
+      expect(clipDuring.clipBehavior, Clip.hardEdge);
+
+      // 退场页与入场页水平边界与舞台齐平，且过渡壳无横向平移/缩放。
+      for (final slot in [outgoingSlot, incomingSlot]) {
+        final contentAlign = find.descendant(
+          of: slot,
+          matching: find.byWidgetPredicate(
+            (w) => w is Align && w.alignment == Alignment.topCenter,
+          ),
+        );
+        expect(contentAlign, findsWidgets);
+        final shellTransforms = find
+            .ancestor(
+              of: contentAlign.first,
+              matching: find.byType(Transform),
+            )
+            .evaluate()
+            .where((el) {
+              return el.findAncestorWidgetOfExactType<Offstage>() ==
+                  tester.widget<Offstage>(slot);
+            });
+        for (final element in shellTransforms) {
+          final t = element.widget as Transform;
+          expect(t.transform.getTranslation().x, 0.0);
+          expect(t.transform.getMaxScaleOnAxis(), closeTo(1.0, 1e-6));
+        }
+      }
+
+      // 页面左右边缘严格贴合舞台容器，零横向缩边或平移。
+      final stageRect = tester.getRect(
+        find.ancestor(of: incomingSlot, matching: stageClipRectFinder).first,
+      );
+      expect(tester.getRect(outgoingSlot).left, closeTo(stageRect.left, 0.01));
+      expect(tester.getRect(outgoingSlot).right, closeTo(stageRect.right, 0.01));
+      expect(tester.getRect(incomingSlot).left, closeTo(stageRect.left, 0.01));
+      expect(tester.getRect(incomingSlot).right, closeTo(stageRect.right, 0.01));
+
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<Offstage>(outgoingSlot).offstage, isTrue);
+      expect(tester.widget<Offstage>(incomingSlot).offstage, isFalse);
+
+      // 落定后关闭裁剪，避免静止页面承受多余 Clip pass。
+      final clipSettled = tester.widget<ClipRect>(
+        find.ancestor(of: incomingSlot, matching: stageClipRectFinder).first,
+      );
+      expect(clipSettled.clipBehavior, Clip.none);
+    }
+  });
 }
