@@ -11,6 +11,7 @@ import '../theme/meridian_theme.dart';
 import '../widgets/json_code_viewer.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
+import '../widgets/view_mode_toggle.dart';
 
 /// 内核配置管理页（多套可切换的 Meridian 抽象内核配置 + 原生直通配置）。
 ///
@@ -34,6 +35,8 @@ class KernelConfigsScreen extends StatefulWidget {
 }
 
 class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
+  bool _gridMode = LayoutGridModeMemory.isGrid('kernel_configs');
+
   @override
   void initState() {
     super.initState();
@@ -543,6 +546,91 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
     jsonCtrl.dispose();
   }
 
+  void _setGridMode(bool value) {
+    setState(() => _gridMode = value);
+    LayoutGridModeMemory.setGrid('kernel_configs', value);
+  }
+
+  Widget _buildConfigCard(
+    KernelConfig config,
+    String activeId,
+    List<KernelConfig> configs,
+  ) {
+    return _KernelConfigCard(
+      config: config,
+      isActive: config.id == activeId,
+      enabledSubscriptionCount: widget.controller.enabledSubscriptions.length,
+      onActivate: () => widget.controller.selectKernelConfig(config.id),
+      onEdit: () => config.isManaged
+          ? _openManagedEditor(editing: config)
+          : _openRawEditor(editing: config),
+      onPreview: () => _openCompiledPreview(config),
+      onOpenRouting: config.isManaged && config.id == activeId
+          ? widget.onOpenRouting
+          : null,
+      onOpenDeploy: widget.onOpenDeploy,
+      onRefreshRaw: config.isRawPassthrough && config.raw.hasSourceUrl
+          ? () async {
+              try {
+                await widget.controller.refreshRawKernelConfig(config.id);
+              } catch (e) {
+                _showSnack('刷新失败: $e');
+              }
+            }
+          : null,
+      onDelete: (!config.isBuiltIn && configs.length > 1)
+          ? () => widget.controller.deleteKernelConfig(config.id)
+          : null,
+    );
+  }
+
+  Widget _buildConfigCollection(List<KernelConfig> configs, String activeId) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = !_gridMode
+            ? 1
+            : (constraints.maxWidth >= 1180
+                  ? 3
+                  : (constraints.maxWidth >= 720 ? 2 : 1));
+        if (cols <= 1) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < configs.length; i++) ...[
+                if (i > 0) const SizedBox(height: 12),
+                _buildConfigCard(configs[i], activeId, configs),
+              ],
+            ],
+          );
+        }
+
+        final rows = <Widget>[];
+        for (var i = 0; i < configs.length; i += cols) {
+          if (rows.isNotEmpty) rows.add(const SizedBox(height: 12));
+          rows.add(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var c = 0; c < cols; c++) ...[
+                  if (c > 0) const SizedBox(width: 12),
+                  Expanded(
+                    child: i + c < configs.length
+                        ? _buildConfigCard(configs[i + c], activeId, configs)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
@@ -554,6 +642,11 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
     );
 
     final actionButtons = <Widget>[
+      MeridianViewModeToggle(
+        key: const ValueKey('kernel-configs-layout-toggle'),
+        isGrid: _gridMode,
+        onChanged: _setGridMode,
+      ),
       if (active != null)
         OutlinedButton.icon(
           onPressed: () => _openCompiledPreview(active),
@@ -576,7 +669,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
       padding: MeridianTheme.pagePadding(context),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1080),
+          constraints: BoxConstraints(maxWidth: _gridMode ? 1440 : 1080),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -604,40 +697,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-              for (final config in configs) ...[
-                _KernelConfigCard(
-                  config: config,
-                  isActive: config.id == activeId,
-                  enabledSubscriptionCount:
-                      widget.controller.enabledSubscriptions.length,
-                  onActivate: () =>
-                      widget.controller.selectKernelConfig(config.id),
-                  onEdit: () => config.isManaged
-                      ? _openManagedEditor(editing: config)
-                      : _openRawEditor(editing: config),
-                  onPreview: () => _openCompiledPreview(config),
-                  onOpenRouting: config.isManaged && config.id == activeId
-                      ? widget.onOpenRouting
-                      : null,
-                  onOpenDeploy: widget.onOpenDeploy,
-                  onRefreshRaw:
-                      config.isRawPassthrough && config.raw.hasSourceUrl
-                      ? () async {
-                          try {
-                            await widget.controller.refreshRawKernelConfig(
-                              config.id,
-                            );
-                          } catch (e) {
-                            _showSnack('刷新失败: $e');
-                          }
-                        }
-                      : null,
-                  onDelete: (!config.isBuiltIn && configs.length > 1)
-                      ? () => widget.controller.deleteKernelConfig(config.id)
-                      : null,
-                ),
-                const SizedBox(height: 12),
-              ],
+              _buildConfigCollection(configs, activeId),
             ],
           ),
         ),

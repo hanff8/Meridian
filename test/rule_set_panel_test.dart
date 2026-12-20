@@ -803,4 +803,180 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('新增规则集弹窗展示全量目录、分类筛选并支持同步官方完整库', (tester) async {
+    final dirPath = _tmpDir('panel_full_catalog_sync');
+    final cacheDir = Directory('$dirPath/rulesets')..createSync(recursive: true);
+    final storage = StorageService(overrideBaseDir: dirPath);
+    final syncService = RuleSetService(
+      cacheDir: cacheDir,
+      fetcher: (Uri uri, {Duration timeout = const Duration(seconds: 1)}) async {
+        if (uri.host == 'data.jsdelivr.com' &&
+            uri.path.contains('sing-geosite')) {
+          return utf8.encode(
+            jsonEncode({
+              'files': [
+                {'name': '/geosite-openai.srs'},
+                {'name': '/geosite-synced-demo.srs'},
+              ],
+            }),
+          );
+        }
+        if (uri.host == 'data.jsdelivr.com' && uri.path.contains('sing-geoip')) {
+          return utf8.encode(
+            jsonEncode({
+              'files': [
+                {'name': '/geoip-cn.srs'},
+                {'name': '/geoip-synced-demo.srs'},
+              ],
+            }),
+          );
+        }
+        throw SocketException('unexpected uri: $uri');
+      },
+    );
+
+    late AppController controller;
+    await tester.runAsync(() async {
+      controller = AppController(
+        storage: storage,
+        ruleSetService: syncService,
+      );
+      await controller.initialize();
+    });
+    addTearDown(controller.dispose);
+
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(
+          body: RuleSetPanel(
+            controller: controller,
+            ruleSetService: syncService,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('新增规则集'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新增规则集'));
+    await tester.pumpAndSettle();
+
+    // 空查询展示全部内置目录（>= 80，而非截断 24 项）。
+    final countText = tester
+        .widget<Text>(find.byKey(const ValueKey('rule-set-suggestions-count')))
+        .data!;
+    final initialMatch = RegExp(r'共 (\d+) / (\d+) 项').firstMatch(countText);
+    expect(initialMatch, isNotNull, reason: 'unexpected count text: $countText');
+    final initialTotal = int.parse(initialMatch!.group(2)!);
+    expect(initialTotal, greaterThanOrEqualTo(80));
+    expect(int.parse(initialMatch.group(1)!), initialTotal);
+
+    // 分类筛选 chip：「AI 服务」仅展示 AI 分类规则集。
+    await tester.tap(find.byKey(const ValueKey('rule-set-category-AI 服务')));
+    await tester.pumpAndSettle();
+    final aiCountText = tester
+        .widget<Text>(find.byKey(const ValueKey('rule-set-suggestions-count')))
+        .data!;
+    expect(aiCountText, contains('匹配 '));
+    expect(
+      find.byKey(const ValueKey('rule-set-suggestion-geosite-openai')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('rule-set-suggestion-geosite-netflix')),
+      findsNothing,
+    );
+
+    // 切回「全部」。
+    await tester.tap(find.byKey(const ValueKey('rule-set-category-all')));
+    await tester.pumpAndSettle();
+
+    // 同步官方完整库。
+    await tester.tap(find.byKey(const ValueKey('rule-set-sync-catalog')));
+    for (var attempt = 0; attempt < 20; attempt++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      if (find
+          .byKey(const ValueKey('rule-set-sync-feedback'))
+          .evaluate()
+          .isNotEmpty) {
+        break;
+      }
+    }
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('rule-set-sync-feedback')))
+          .data,
+      '已同步 4 项官方规则集',
+    );
+    final updatedCountText = tester
+        .widget<Text>(find.byKey(const ValueKey('rule-set-suggestions-count')))
+        .data!;
+    expect(
+      updatedCountText,
+      contains('共 ${initialTotal + 2} / ${initialTotal + 2} 项'),
+    );
+
+    final tagField = find
+        .descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        )
+        .first;
+    await tester.enterText(tagField, 'synced-demo');
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('rule-set-suggestion-geosite-synced-demo')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('rule-set-suggestion-geoip-synced-demo')),
+      findsOneWidget,
+    );
+
+    // 关闭并重新打开弹窗：应自动从本地缓存加载已同步条目。
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新增规则集'));
+    for (var attempt = 0; attempt < 20; attempt++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final reopened = tester
+              .widget<Text>(
+                find.byKey(const ValueKey('rule-set-suggestions-count')),
+              )
+              .data ??
+          '';
+      if (reopened.contains('${initialTotal + 2}')) break;
+    }
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey('rule-set-suggestions-count')),
+          )
+          .data,
+      contains('共 ${initialTotal + 2} / ${initialTotal + 2} 项'),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

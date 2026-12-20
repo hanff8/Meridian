@@ -95,7 +95,7 @@ class SingBoxV114Compiler extends SingBoxCompiler {
     final regions = groupSpec.enableRegionGroups && hasNodes
         ? groupByRegion(nodeTags)
         : const <RegionGroup, List<String>>{};
-    final regionTags = <String>[for (final r in regions.keys) 'region-${r.id}'];
+    final regionTags = <String>[for (final r in regions.keys) r.groupTag];
 
     final enabledAppIds = groupSpec.enabledAppGroupIds.toSet();
     final apps = <AppGroup>[
@@ -143,7 +143,7 @@ class SingBoxV114Compiler extends SingBoxCompiler {
 
     // (b) 地区组
     for (final entry in regions.entries) {
-      final tag = 'region-${entry.key.id}';
+      final tag = entry.key.groupTag;
       if (groupSpec.regionGroupType == StrategyGroupType.selector) {
         outbounds.add({
           'type': 'selector',
@@ -198,7 +198,7 @@ class SingBoxV114Compiler extends SingBoxCompiler {
       if (cleanTag.isEmpty) continue;
       if (_reservedTags.contains(cleanTag) ||
           cleanTag.startsWith('app-') ||
-          cleanTag.startsWith('region-') ||
+          isRegionGroupTag(cleanTag) ||
           usedOutboundTags.contains(cleanTag)) {
         warnings.add('自定义策略组「$cleanTag」与内置或已有出站重名，已跳过。');
         continue;

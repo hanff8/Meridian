@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
 import '../../core/config/rule_set_catalog.dart';
+import '../../core/config/rule_set_service.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/models/dns_route_options.dart';
 import '../../state/app_controller.dart';
@@ -20,9 +22,14 @@ import 'meridian_dialog.dart';
 /// 全部持久化都经 [AppController.updateSettings] / [AppController.saveRuleWithRuleSets]
 /// 完成；下载动作由 [AppController] 的规则集服务负责，页面只消费状态。
 class RuleSetPanel extends StatefulWidget {
-  const RuleSetPanel({super.key, required this.controller});
+  const RuleSetPanel({
+    super.key,
+    required this.controller,
+    this.ruleSetService,
+  });
 
   final AppController controller;
+  final RuleSetService? ruleSetService;
 
   @override
   State<RuleSetPanel> createState() => _RuleSetPanelState();
@@ -694,6 +701,11 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
         usedTags: usedTags,
         ruleSetStatuses: widget.controller.ruleSetStatuses,
         resolveHubUrl: _renderHubUrl,
+        ruleSetService: widget.ruleSetService,
+        resolveRulesetsDir: () => widget.controller.storage.getRuleSetsDir(),
+        viaProxy:
+            _settings.ruleSetDownloadViaProxy && widget.controller.isConnected,
+        mixedPort: widget.controller.effectiveMixedPort,
       ),
     );
   }
@@ -842,12 +854,20 @@ class _RuleSetDialog extends StatefulWidget {
     required this.usedTags,
     required this.ruleSetStatuses,
     required this.resolveHubUrl,
+    this.ruleSetService,
+    required this.resolveRulesetsDir,
+    this.viaProxy = false,
+    this.mixedPort = 7890,
   });
 
   final RouteRuleSetEntry? initial;
   final List<String> usedTags;
   final List<RuleSetCacheStatus> ruleSetStatuses;
   final String Function(String tag, RouteRuleSetFormat format) resolveHubUrl;
+  final RuleSetService? ruleSetService;
+  final Future<String> Function() resolveRulesetsDir;
+  final bool viaProxy;
+  final int mixedPort;
 
   @override
   State<_RuleSetDialog> createState() => _RuleSetDialogState();
@@ -858,8 +878,17 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
   late final TextEditingController _urlCtrl;
   late final TextEditingController _pathCtrl;
   late final TextEditingController _intervalCtrl;
-  late final RuleSetSearchIndex _searchIndex;
+  late final ScrollController _suggestionsScrollCtrl;
+  late final Set<String> _usedTagSet;
+  late final Set<String> _cachedTags;
+  late final List<RuleSetCatalogItem> _statusExtraItems;
+  List<RuleSetCatalogItem> _remoteCatalogItems = const <RuleSetCatalogItem>[];
+  late RuleSetSearchIndex _searchIndex;
+  late final ValueNotifier<String?> _selectedCategory;
+  late final ValueNotifier<List<String>> _categories;
   late final ValueNotifier<List<RuleSetCatalogItem>> _suggestions;
+  late final ValueNotifier<bool> _syncingCatalog;
+  late final ValueNotifier<({String message, bool isError})?> _syncFeedback;
   late RouteRuleSetFormat _format;
   late _RuleSetLocation _mode;
   String? _error;
@@ -874,6 +903,7 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
     _urlCtrl = TextEditingController(text: initial?.url ?? '');
     _pathCtrl = TextEditingController(text: initial?.path ?? '');
     _intervalCtrl = TextEditingController(text: initial?.updateInterval ?? '');
+    _suggestionsScrollCtrl = ScrollController();
     _format = initial?.format ?? RouteRuleSetFormat.binary;
     _mode = initial == null
         ? _RuleSetLocation.hub
@@ -884,18 +914,18 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
                 : _RuleSetLocation.url,
           };
 
-    final usedTagSet = <String>{
+    _usedTagSet = <String>{
       for (final tag in widget.usedTags)
         if (tag.trim().isNotEmpty) tag.trim(),
     };
-    final cachedTags = <String>{};
-    final extraItems = <RuleSetCatalogItem>[];
+    _cachedTags = <String>{};
+    _statusExtraItems = <RuleSetCatalogItem>[];
     for (final status in widget.ruleSetStatuses) {
       final tag = status.tag.trim();
       if (tag.isEmpty) continue;
       final isCached = status.state == RuleSetDownloadState.cached;
-      if (isCached) cachedTags.add(tag);
-      extraItems.add(
+      if (isCached) _cachedTags.add(tag);
+      _statusExtraItems.add(
         RuleSetCatalogItem(
           tag: tag,
           label: tag,
@@ -906,29 +936,139 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
           url: status.sourceUrl,
           format: status.format,
           isCached: isCached,
-          isAdded: usedTagSet.contains(tag),
+          isAdded: _usedTagSet.contains(tag),
         ),
       );
     }
-    _searchIndex = RuleSetSearchIndex(
-      extraItems: extraItems,
-      cachedTags: cachedTags,
-      addedTags: usedTagSet,
-    );
+    _selectedCategory = ValueNotifier<String?>(null);
+    _syncingCatalog = ValueNotifier<bool>(false);
+    _syncFeedback = ValueNotifier<({String message, bool isError})?>(null);
+    _searchIndex = _buildSearchIndex();
+    _categories = ValueNotifier<List<String>>(_searchIndex.categories);
     _suggestions = ValueNotifier<List<RuleSetCatalogItem>>(
-      _isCreate ? _searchIndex.search(_tagCtrl.text) : const <RuleSetCatalogItem>[],
+      _isCreate
+          ? _searchIndex.search(
+              _tagCtrl.text,
+              category: _selectedCategory.value,
+            )
+          : const <RuleSetCatalogItem>[],
     );
     if (_isCreate) {
-      _tagCtrl.addListener(_onTagChanged);
+      _tagCtrl.addListener(_refreshSuggestions);
+      _selectedCategory.addListener(_refreshSuggestions);
+      unawaited(_loadCachedRemoteCatalog());
     }
+  }
+
+  RuleSetSearchIndex _buildSearchIndex() {
+    return RuleSetSearchIndex(
+      extraItems: <RuleSetCatalogItem>[
+        ..._statusExtraItems,
+        ..._remoteCatalogItems,
+      ],
+      cachedTags: _cachedTags,
+      addedTags: _usedTagSet,
+    );
+  }
+
+  void _rebuildIndex(List<RuleSetCatalogItem> remoteItems) {
+    _remoteCatalogItems = remoteItems;
+    _searchIndex = _buildSearchIndex();
+    final nextCategories = _searchIndex.categories;
+    _categories.value = nextCategories;
+    final selected = _selectedCategory.value;
+    if (selected != null && !nextCategories.contains(selected)) {
+      _selectedCategory.value = null;
+    } else {
+      _refreshSuggestions();
+    }
+  }
+
+  Future<RuleSetService?> _resolveRuleSetService() async {
+    final injected = widget.ruleSetService;
+    if (injected != null) return injected;
+    try {
+      final dir = await widget.resolveRulesetsDir();
+      if (dir.trim().isEmpty) return null;
+      return RuleSetService(cacheDir: Directory(dir));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _loadCachedRemoteCatalog() async {
+    final service = await _resolveRuleSetService();
+    if (service == null || !mounted) return;
+    final cached = await service.loadCachedRemoteCatalog();
+    if (!mounted || cached.isEmpty) return;
+    _rebuildIndex(cached);
+  }
+
+  Future<void> _syncRemoteCatalog() async {
+    if (_syncingCatalog.value) return;
+    _syncingCatalog.value = true;
+    _syncFeedback.value = null;
+    try {
+      final service = await _resolveRuleSetService();
+      if (service == null) {
+        if (!mounted) return;
+        _syncFeedback.value = (
+          message: '无法访问规则集缓存目录',
+          isError: true,
+        );
+        return;
+      }
+      final items = await service.syncRemoteCatalog(
+        viaProxy: widget.viaProxy,
+        mixedPort: widget.mixedPort,
+      );
+      if (!mounted) return;
+      _rebuildIndex(items);
+      _syncFeedback.value = (
+        message: '已同步 ${_formatCount(items.length)} 项官方规则集',
+        isError: false,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final detail = error.toString().replaceFirst(
+            RegExp(r'^(Bad state|Exception):\s*'),
+            '',
+          );
+      _syncFeedback.value = (
+        message: '同步失败：$detail',
+        isError: true,
+      );
+    } finally {
+      if (mounted) {
+        _syncingCatalog.value = false;
+      }
+    }
+  }
+
+  static String _formatCount(int value) {
+    final raw = value.toString();
+    if (raw.length <= 3) return raw;
+    final buf = StringBuffer();
+    for (var i = 0; i < raw.length; i++) {
+      final remain = raw.length - i;
+      if (i > 0 && remain % 3 == 0) buf.write(',');
+      buf.write(raw[i]);
+    }
+    return buf.toString();
   }
 
   @override
   void dispose() {
     if (_isCreate) {
-      _tagCtrl.removeListener(_onTagChanged);
+      _tagCtrl.removeListener(_refreshSuggestions);
+      _selectedCategory.removeListener(_refreshSuggestions);
     }
+    _syncFeedback.dispose();
+    _syncingCatalog.dispose();
     _suggestions.dispose();
+    _categories.dispose();
+    _selectedCategory.dispose();
+    _suggestionsScrollCtrl.dispose();
     _tagCtrl.dispose();
     _urlCtrl.dispose();
     _pathCtrl.dispose();
@@ -936,8 +1076,11 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
     super.dispose();
   }
 
-  void _onTagChanged() {
-    _suggestions.value = _searchIndex.search(_tagCtrl.text);
+  void _refreshSuggestions() {
+    _suggestions.value = _searchIndex.search(
+      _tagCtrl.text,
+      category: _selectedCategory.value,
+    );
   }
 
   void _selectSuggestion(RuleSetCatalogItem item) {
@@ -1009,7 +1152,7 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
     return MeridianDialog(
       title: widget.initial == null ? '新增规则集' : '编辑规则集',
       icon: Icons.rule_folder_outlined,
-      maxWidth: 480,
+      maxWidth: 540,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1075,56 +1218,197 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
           ],
           if (_isCreate) ...[
             const SizedBox(height: 8),
-            ValueListenableBuilder<List<RuleSetCatalogItem>>(
-              valueListenable: _suggestions,
-              builder: (context, items, _) {
-                return Container(
-                  decoration: BoxDecoration(
-                    color: mc.surfaceRecessed,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: mc.border),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 5),
-                        child: Text(
-                          items.isEmpty
-                              ? '未找到匹配规则集，可继续自定义输入 tag'
-                              : '可选规则集 · 匹配 ${items.length} 项',
-                          style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
-                        ),
-                      ),
-                      if (items.isNotEmpty) ...[
-                        Divider(height: 1, thickness: 1, color: mc.borderSubtle),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 196),
-                          child: ListView.builder(
-                            key: const ValueKey('rule-set-suggestions-list'),
-                            itemExtent: 52,
-                            shrinkWrap: true,
-                            padding: EdgeInsets.zero,
-                            itemCount: items.length,
-                            itemBuilder: (context, index) {
-                              final item = items[index];
-                              return _RuleSetSuggestionTile(
-                                key: ValueKey('rule-set-suggestion-${item.tag}'),
-                                item: item,
-                                onTap: item.isAdded
-                                    ? null
-                                    : () => _selectSuggestion(item),
+            Container(
+              decoration: BoxDecoration(
+                color: mc.surfaceRecessed,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: mc.border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 6, 8, 5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: ValueListenableBuilder<List<RuleSetCatalogItem>>(
+                            valueListenable: _suggestions,
+                            builder: (context, items, _) {
+                              final filtered = _tagCtrl.text.trim().isNotEmpty ||
+                                  _selectedCategory.value != null;
+                              final total = _searchIndex.totalCount;
+                              final text = items.isEmpty
+                                  ? '未找到匹配规则集，可继续自定义输入 tag'
+                                  : (filtered
+                                      ? '可选规则集 · 匹配 ${items.length} / $total 项'
+                                      : '可选规则集 · 共 ${items.length} / $total 项');
+                              return Text(
+                                text,
+                                key: const ValueKey('rule-set-suggestions-count'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: mc.inkMuted,
+                                ),
                               );
                             },
                           ),
                         ),
+                        const SizedBox(width: 6),
+                        ValueListenableBuilder<bool>(
+                          valueListenable: _syncingCatalog,
+                          builder: (context, syncing, _) {
+                            return InkWell(
+                              key: const ValueKey('rule-set-sync-catalog'),
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: syncing ? null : _syncRemoteCatalog,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 3,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (syncing)
+                                      const SizedBox(
+                                        width: 11,
+                                        height: 11,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.6,
+                                        ),
+                                      )
+                                    else
+                                      Icon(
+                                        Icons.cloud_sync_outlined,
+                                        size: 13,
+                                        color: mc.accent,
+                                      ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      syncing ? '同步中' : '同步官方完整库',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: syncing
+                                            ? mc.inkMuted
+                                            : mc.accent,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                       ],
-                    ],
+                    ),
                   ),
-                );
-              },
+                  ValueListenableBuilder<({String message, bool isError})?>(
+                    valueListenable: _syncFeedback,
+                    builder: (context, feedback, _) {
+                      if (feedback == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 5),
+                        child: Text(
+                          feedback.message,
+                          key: const ValueKey('rule-set-sync-feedback'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: feedback.isError ? mc.danger : mc.signalUp,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  ValueListenableBuilder<List<String>>(
+                    valueListenable: _categories,
+                    builder: (context, cats, _) {
+                      if (cats.isEmpty) return const SizedBox.shrink();
+                      return ValueListenableBuilder<String?>(
+                        valueListenable: _selectedCategory,
+                        builder: (context, selected, _) {
+                          return SingleChildScrollView(
+                            key: const ValueKey('rule-set-category-bar'),
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                            child: Row(
+                              children: [
+                                _CategoryFilterChip(
+                                  key: const ValueKey('rule-set-category-all'),
+                                  label: '全部',
+                                  selected: selected == null,
+                                  onTap: () => _selectedCategory.value = null,
+                                ),
+                                for (final cat in cats) ...[
+                                  const SizedBox(width: 6),
+                                  _CategoryFilterChip(
+                                    key: ValueKey('rule-set-category-$cat'),
+                                    label: cat,
+                                    selected: selected == cat,
+                                    onTap: () => _selectedCategory.value =
+                                        selected == cat ? null : cat,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                  ValueListenableBuilder<List<RuleSetCatalogItem>>(
+                    valueListenable: _suggestions,
+                    builder: (context, items, _) {
+                      if (items.isEmpty) return const SizedBox.shrink();
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: mc.borderSubtle,
+                          ),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 248),
+                            child: Scrollbar(
+                              controller: _suggestionsScrollCtrl,
+                              thumbVisibility: true,
+                              child: ListView.builder(
+                                key: const ValueKey('rule-set-suggestions-list'),
+                                controller: _suggestionsScrollCtrl,
+                                itemExtent: 52,
+                                shrinkWrap: true,
+                                padding: EdgeInsets.zero,
+                                itemCount: items.length,
+                                itemBuilder: (context, index) {
+                                  final item = items[index];
+                                  return _RuleSetSuggestionTile(
+                                    key: ValueKey(
+                                      'rule-set-suggestion-${item.tag}',
+                                    ),
+                                    item: item,
+                                    onTap: item.isAdded
+                                        ? null
+                                        : () => _selectSuggestion(item),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
           ],
           const SizedBox(height: 10),
@@ -1694,6 +1978,50 @@ class _RuleSetEntryCard extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 enum _RuleSetLocation { hub, url, local }
+
+class _CategoryFilterChip extends StatelessWidget {
+  const _CategoryFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: selected ? mc.accentSoft : mc.surfaceHover,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? mc.accent : mc.borderSubtle,
+              width: 0.8,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? mc.accent : mc.inkSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _RuleSetSuggestionTile extends StatelessWidget {
   const _RuleSetSuggestionTile({

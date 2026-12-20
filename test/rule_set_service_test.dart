@@ -175,6 +175,48 @@ void main() {
         addedTags: const <String>{'geosite-cn', 'custom-corp-internal'},
       );
 
+      // limit 默认为 null：返回全部目录条目（不再截断在 24 条）。
+      expect(kSingBoxRuleSetCatalog.length, greaterThanOrEqualTo(80));
+      final emptyAll = index.search('');
+      expect(emptyAll.length, index.totalCount);
+      expect(emptyAll.length, greaterThanOrEqualTo(80));
+      expect(
+        index.categories,
+        containsAll(<String>[
+          '国内与地区',
+          'AI 服务',
+          '流媒体',
+          '科技与开发',
+          '社交与通讯',
+          '游戏平台',
+          '广告与隐私',
+          '电商与金融',
+        ]),
+      );
+
+      // 分类筛选：空查询与关键词查询都只返回目标分类。
+      final aiOnly = index.search('', category: 'AI 服务');
+      expect(aiOnly, isNotEmpty);
+      expect(aiOnly.every((e) => e.category == 'AI 服务'), isTrue);
+      expect(
+        aiOnly.map((e) => e.tag),
+        containsAll(<String>['geosite-openai', 'geosite-anthropic']),
+      );
+      expect(
+        index.search('google', category: 'AI 服务').map((e) => e.tag),
+        contains('geosite-google-gemini'),
+      );
+      expect(
+        index.search('google', category: 'AI 服务').map((e) => e.tag),
+        isNot(contains('geosite-google')),
+      );
+      expect(
+        searchRuleSetCatalog('', category: '流媒体').every(
+          (e) => e.category == '流媒体',
+        ),
+        isTrue,
+      );
+
       // 空查询：已缓存条目置顶。
       final emptyTop = index.search('', limit: 5);
       expect(emptyTop.length, 5);
@@ -241,6 +283,135 @@ void main() {
         searchRuleSetCatalog('anthropic', limit: 5).first.tag,
         'geosite-anthropic',
       );
+    });
+
+    test('parseJsDelivrRuleSetCatalog 与 parseGithubTreeRuleSetCatalog 解析官方目录', () {
+      const jsDelivrBody = '''
+{
+  "files": [
+    {"name": "/README.md"},
+    {"name": "/geosite-openai.srs"},
+    {"name": "/geosite-anthropic.srs"},
+    {"name": "/geosite-openai.srs"},
+    {"name": "/nested/geosite-example.srs"},
+    {"name": "/geosite-ignore.json"}
+  ]
+}
+''';
+      final jsItems = parseJsDelivrRuleSetCatalog(jsDelivrBody, kind: 'geosite');
+      expect(
+        jsItems.map((e) => e.tag).toList(),
+        <String>['geosite-anthropic', 'geosite-example', 'geosite-openai'],
+      );
+      expect(
+        jsItems.every((e) => e.category == '官方扩展 (geosite)'),
+        isTrue,
+      );
+      expect(
+        jsItems.first.url,
+        'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-anthropic.srs',
+      );
+      expect(parseJsDelivrRuleSetCatalog('not-json', kind: 'geosite'), isEmpty);
+      expect(parseJsDelivrRuleSetCatalog('{"files":"bad"}', kind: 'geosite'), isEmpty);
+
+      const githubBody = '''
+{
+  "tree": [
+    {"path": "sub", "type": "tree"},
+    {"path": "geoip-cn.srs", "type": "blob"},
+    {"path": "geoip-jp.srs", "type": "blob"},
+    {"path": "geoip-cn.srs", "type": "blob"},
+    {"path": "LICENSE", "type": "blob"}
+  ]
+}
+''';
+      final ghItems = parseGithubTreeRuleSetCatalog(githubBody, kind: 'geoip');
+      expect(ghItems.map((e) => e.tag).toList(), <String>['geoip-cn', 'geoip-jp']);
+      expect(ghItems.every((e) => e.category == '官方扩展 (geoip)'), isTrue);
+      expect(
+        ghItems.first.url,
+        'https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs',
+      );
+      expect(parseGithubTreeRuleSetCatalog('{}', kind: 'geoip'), isEmpty);
+    });
+
+    test('syncRemoteCatalog 支持 jsDelivr 优先、GitHub 回退与缓存往返', () async {
+      final dir = _tempDir('remote_catalog_sync');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final calls = <String>[];
+      final service = RuleSetService(
+        cacheDir: dir,
+        fetcher: (Uri uri, {Duration timeout = const Duration(seconds: 1)}) async {
+          calls.add(uri.toString());
+          if (uri.host == 'data.jsdelivr.com' &&
+              uri.path.contains('sing-geosite')) {
+            return utf8.encode(
+              jsonEncode({
+                'files': [
+                  {'name': '/geosite-openai.srs'},
+                  {'name': '/geosite-custom-remote.srs'},
+                  {'name': '/README.md'},
+                ],
+              }),
+            );
+          }
+          if (uri.host == 'data.jsdelivr.com' &&
+              uri.path.contains('sing-geoip')) {
+            throw SocketException('jsDelivr geoip unavailable');
+          }
+          if (uri.host == 'api.github.com' &&
+              uri.path.contains('sing-geoip')) {
+            return utf8.encode(
+              jsonEncode({
+                'tree': [
+                  {'path': 'geoip-cn.srs', 'type': 'blob'},
+                  {'path': 'geoip-custom-remote.srs', 'type': 'blob'},
+                ],
+              }),
+            );
+          }
+          throw SocketException('unexpected uri: $uri');
+        },
+      );
+
+      // 缺失缓存返回空列表。
+      expect(await service.loadCachedRemoteCatalog(), isEmpty);
+
+      final synced = await service.syncRemoteCatalog();
+      expect(
+        synced.map((e) => e.tag).toList(),
+        <String>[
+          'geoip-cn',
+          'geoip-custom-remote',
+          'geosite-custom-remote',
+          'geosite-openai',
+        ],
+      );
+      expect(service.remoteCatalogCacheFile.existsSync(), isTrue);
+      // geosite 命中 jsDelivr 后不应再请求 GitHub；geoip 回退 GitHub。
+      expect(
+        calls.any((u) => u.contains('api.github.com') && u.contains('sing-geosite')),
+        isFalse,
+      );
+      expect(
+        calls.any((u) => u.contains('api.github.com') && u.contains('sing-geoip')),
+        isTrue,
+      );
+
+      final reloaded = await service.loadCachedRemoteCatalog();
+      expect(reloaded.map((e) => e.tag).toList(), synced.map((e) => e.tag).toList());
+      expect(
+        reloaded.firstWhere((e) => e.tag == 'geoip-custom-remote').category,
+        '官方扩展 (geoip)',
+      );
+      expect(
+        reloaded.firstWhere((e) => e.tag == 'geosite-custom-remote').category,
+        '官方扩展 (geosite)',
+      );
+
+      // 损坏缓存返回空列表，不抛异常。
+      service.remoteCatalogCacheFile.writeAsStringSync('{corrupt');
+      expect(await service.loadCachedRemoteCatalog(), isEmpty);
     });
   });
 

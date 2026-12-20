@@ -849,4 +849,97 @@ void main() {
       expect(clipSettled.clipBehavior, Clip.none);
     }
   });
+
+  for (final dark in [false, true]) {
+    for (final connected in [false, true]) {
+      testWidgets(
+        '桌面 Liquid Glass 侧栏底部状态坞使用 MeridianSpecularRim 且不嵌套玻璃 (dark=$dark, connected=$connected)',
+        (tester) async {
+          _setViewport(tester, const Size(1280, 820));
+          final ctrl = createController(connected: connected);
+
+          await tester.pumpWidget(
+            _wrapApp(
+              dark: dark,
+              visualStyle: AppVisualStyle.liquidGlass,
+              child: MeridianShell(controller: ctrl),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          final sidebarPanel = find.byType(MeridianGlassChromePanel);
+          expect(sidebarPanel, findsOneWidget);
+
+          final dockRimFinder = find.descendant(
+            of: sidebarPanel,
+            matching: find.byWidgetPredicate(
+              (w) => w is MeridianSpecularRim && w.radius == 14,
+            ),
+          );
+          expect(dockRimFinder, findsOneWidget);
+          final dockRim = tester.widget<MeridianSpecularRim>(dockRimFinder);
+          expect(dockRim.highlighted, connected);
+          expect(dockRim.dark, dark);
+
+          // 展开态状态坞内渲染端口号玻璃胶囊，且不得嵌套第二层玻璃容器/表面。
+          expect(
+            find.descendant(
+              of: dockRimFinder,
+              matching: find.text(': ${ctrl.effectiveMixedPort}'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: dockRimFinder,
+              matching: find.byType(MeridianGlassSurface),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: dockRimFinder,
+              matching: find.byType(GlassContainer),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: sidebarPanel,
+              matching: find.byType(MeridianGlassSurface),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: sidebarPanel,
+              matching: find.byType(GlassContainer),
+            ),
+            findsOneWidget,
+          );
+
+          // 折叠态同样保留 MeridianSpecularRim 且无溢出或嵌套玻璃。
+          await tester.tap(find.byTooltip('收起侧边栏'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(dockRimFinder, findsOneWidget);
+          expect(
+            find.descendant(
+              of: dockRimFinder,
+              matching: find.byType(MeridianGlassSurface),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: dockRimFinder,
+              matching: find.byType(GlassContainer),
+            ),
+            findsNothing,
+          );
+        },
+      );
+    }
+  }
 }

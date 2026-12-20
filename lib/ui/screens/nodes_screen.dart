@@ -9,8 +9,10 @@ import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
+import '../widgets/region_flag_badge.dart';
 import '../widgets/strategy_group_editor_dialog.dart';
 import '../widgets/strategy_group_icons.dart';
+import '../widgets/view_mode_toggle.dart';
 
 enum _NodeSortMode {
   original('默认顺序'),
@@ -50,6 +52,7 @@ class _NodesScreenState extends State<NodesScreen> {
   _NodeSortMode _sortMode = _NodeSortMode.original;
   bool _sortHovered = false;
   bool _tickerEnabled = true;
+  bool _gridMode = LayoutGridModeMemory.isGrid('nodes');
 
   /// 展开的组名。默认优先展开 `connect`（分组模板主出站组），
   /// 其次 `proxy`，都没有时展开第一组。
@@ -209,6 +212,123 @@ class _NodesScreenState extends State<NodesScreen> {
     setState(() {
       if (!_expandedGroups.remove(name)) _expandedGroups.add(name);
     });
+  }
+
+  void _setGridMode(bool value) {
+    setState(() => _gridMode = value);
+    LayoutGridModeMemory.setGrid('nodes', value);
+  }
+
+  Widget _buildGroupCard({
+    required AppController ctrl,
+    required ({ProxyGroup group, List<String> members}) entry,
+    required Set<String> groupNames,
+    required Map<String, ProxyNode> nodeByTag,
+    required Map<String, CustomStrategyGroup> customGroupByTag,
+    required String query,
+  }) {
+    final custom = customGroupByTag[entry.group.name];
+    return RepaintBoundary(
+      child: _GroupCard(
+        key: ValueKey('group-card-${entry.group.name}'),
+        controller: ctrl,
+        group: entry.group,
+        members: entry.members,
+        groupNames: groupNames,
+        nodeByTag: nodeByTag,
+        customGroup: custom,
+        onEdit: custom == null ? null : () => _openEditGroup(custom),
+        onDelete: custom == null ? null : () => _confirmDeleteGroup(custom),
+        expanded: query.isNotEmpty || _expandedGroups.contains(entry.group.name),
+        onToggle: () => _toggleGroup(entry.group.name),
+      ),
+    );
+  }
+
+  Widget _buildGroupCollection({
+    required AppController ctrl,
+    required List<({ProxyGroup group, List<String> members})> visibleGroups,
+    required Set<String> groupNames,
+    required Map<String, ProxyNode> nodeByTag,
+    required Map<String, CustomStrategyGroup> customGroupByTag,
+    required String query,
+  }) {
+    if (!_gridMode) {
+      return ListView.separated(
+        padding: const EdgeInsets.only(bottom: 14),
+        itemCount: visibleGroups.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 14),
+        itemBuilder: (context, index) => _buildGroupCard(
+          ctrl: ctrl,
+          entry: visibleGroups[index],
+          groupNames: groupNames,
+          nodeByTag: nodeByTag,
+          customGroupByTag: customGroupByTag,
+          query: query,
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = constraints.maxWidth >= 1280
+            ? 3
+            : (constraints.maxWidth >= 760 ? 2 : 1);
+        if (cols <= 1) {
+          return ListView.separated(
+            padding: const EdgeInsets.only(bottom: 14),
+            itemCount: visibleGroups.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 14),
+            itemBuilder: (context, index) => _buildGroupCard(
+              ctrl: ctrl,
+              entry: visibleGroups[index],
+              groupNames: groupNames,
+              nodeByTag: nodeByTag,
+              customGroupByTag: customGroupByTag,
+              query: query,
+            ),
+          );
+        }
+
+        final buckets = List<List<({ProxyGroup group, List<String> members})>>.generate(
+          cols,
+          (_) => [],
+        );
+        for (var i = 0; i < visibleGroups.length; i++) {
+          buckets[i % cols].add(visibleGroups[i]);
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var col = 0; col < cols; col++) ...[
+                if (col > 0) const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < buckets[col].length; i++) ...[
+                        if (i > 0) const SizedBox(height: 14),
+                        _buildGroupCard(
+                          ctrl: ctrl,
+                          entry: buckets[col][i],
+                          groupNames: groupNames,
+                          nodeByTag: nodeByTag,
+                          customGroupByTag: customGroupByTag,
+                          query: query,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _openCreateGroup() async {
@@ -483,35 +603,13 @@ class _NodesScreenState extends State<NodesScreen> {
                     title: '没有匹配的节点',
                     subtitle: '尝试清空搜索关键词，节点名称、协议与域名都会参与匹配',
                   )
-                : ListView.separated(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    itemCount: visibleGroups.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 14),
-                    itemBuilder: (context, index) {
-                      final entry = visibleGroups[index];
-                      final custom = customGroupByTag[entry.group.name];
-                      return RepaintBoundary(
-                        child: _GroupCard(
-                          key: ValueKey('group-card-${entry.group.name}'),
-                          controller: ctrl,
-                          group: entry.group,
-                          members: entry.members,
-                          groupNames: groupNames,
-                          nodeByTag: nodeByTag,
-                          customGroup: custom,
-                          onEdit: custom == null
-                              ? null
-                              : () => _openEditGroup(custom),
-                          onDelete: custom == null
-                              ? null
-                              : () => _confirmDeleteGroup(custom),
-                          expanded:
-                              query.isNotEmpty ||
-                              _expandedGroups.contains(entry.group.name),
-                          onToggle: () => _toggleGroup(entry.group.name),
-                        ),
-                      );
-                    },
+                : _buildGroupCollection(
+                    ctrl: ctrl,
+                    visibleGroups: visibleGroups,
+                    groupNames: groupNames,
+                    nodeByTag: nodeByTag,
+                    customGroupByTag: customGroupByTag,
+                    query: query,
                   ),
           ),
         ],
@@ -669,6 +767,11 @@ class _NodesScreenState extends State<NodesScreen> {
               ),
             ),
           ),
+        ),
+        MeridianViewModeToggle(
+          key: const ValueKey('nodes-layout-toggle'),
+          isGrid: _gridMode,
+          onChanged: _setGridMode,
         ),
       ],
     );
@@ -1058,10 +1161,13 @@ class _GroupCard extends StatelessWidget {
   ) {
     final isSelector = group.isSelectable;
     final custom = customGroup;
+    final customIconKey = controller.strategyGroupIconKey(group.name);
+    final hasCustomIcon = customIconKey != null && customIconKey.trim().isNotEmpty;
+    final flagCode = hasCustomIcon ? null : resolveRegionCodeForGroup(group.name);
     final iconData = resolveStrategyGroupIcon(
       groupName: group.name,
       isSelectable: isSelector,
-      customIconKey: controller.strategyGroupIconKey(group.name),
+      customIconKey: customIconKey,
     );
 
     return Material(
@@ -1089,19 +1195,25 @@ class _GroupCard extends StatelessWidget {
                       key: ValueKey('group-icon-${group.name}'),
                       borderRadius: BorderRadius.circular(10),
                       onTap: () => _pickIcon(context),
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: mc.accentSoft,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: mc.accent.withValues(alpha: 0.22),
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(iconData, size: 19, color: mc.accent),
-                      ),
+                      child: flagCode != null
+                          ? RegionFlagBadge(
+                              regionCode: flagCode,
+                              size: 38,
+                              borderRadius: 10,
+                            )
+                          : Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: mc.accentSoft,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: mc.accent.withValues(alpha: 0.22),
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: Icon(iconData, size: 19, color: mc.accent),
+                            ),
                     ),
                   ),
                   const SizedBox(width: 11),
@@ -1539,17 +1651,34 @@ class _MemberTile extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          tag,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w600,
-                            color: mc.inkPrimary,
-                          ),
+                        Builder(
+                          builder: (context) {
+                            final memberFlagCode = resolveRegionCodeForGroup(tag);
+                            final tagText = Text(
+                              tag,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: mc.inkPrimary,
+                              ),
+                            );
+                            if (memberFlagCode == null) return tagText;
+                            return Row(
+                              children: [
+                                RegionFlagBadge(
+                                  regionCode: memberFlagCode,
+                                  size: 18,
+                                  borderRadius: 4,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(child: tagText),
+                              ],
+                            );
+                          },
                         ),
                         const SizedBox(height: 4),
                         Text(

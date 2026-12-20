@@ -7,6 +7,7 @@ import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
+import '../widgets/view_mode_toggle.dart';
 
 /// 订阅管理页（纯节点来源）。
 ///
@@ -31,6 +32,7 @@ class SubscriptionsScreen extends StatefulWidget {
 class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   final Set<String> _refreshingIds = <String>{};
   bool _refreshingAll = false;
+  bool _gridMode = LayoutGridModeMemory.isGrid('subscriptions');
 
   @override
   void initState() {
@@ -531,6 +533,80 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     ctrl.dispose();
   }
 
+  void _setGridMode(bool value) {
+    setState(() => _gridMode = value);
+    LayoutGridModeMemory.setGrid('subscriptions', value);
+  }
+
+  Widget _buildSubscriptionCard(Subscription sub) {
+    return ListenableBuilder(
+      listenable: widget.controller.nodeLatency,
+      builder: (context, _) => _SubscriptionCard(
+        subscription: sub,
+        refreshing: _refreshingIds.contains(sub.id),
+        testingLatency: widget.controller.isTestingSubscription(sub.id),
+        onToggleEnabled: (enabled) =>
+            widget.controller.toggleSubscriptionEnabled(sub.id, enabled),
+        onRefresh: sub.isRemote ? () => _refreshOne(sub) : null,
+        onTestLatency: sub.nodes.isEmpty
+            ? null
+            : () => widget.controller.testSubscriptionLatency(sub.id),
+        onConfigureAutoUpdate:
+            sub.isRemote ? () => _openAutoUpdateDialog(sub) : null,
+        onPreviewNodes: () => _openNodesPreviewDialog(sub),
+        onRename: () => _openRenameDialog(sub),
+        onDelete: () => widget.controller.deleteSubscription(sub.id),
+      ),
+    );
+  }
+
+  Widget _buildSubscriptionCollection(List<Subscription> subs) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = !_gridMode
+            ? 1
+            : (constraints.maxWidth >= 1180
+                  ? 3
+                  : (constraints.maxWidth >= 720 ? 2 : 1));
+        if (cols <= 1) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < subs.length; i++) ...[
+                if (i > 0) const SizedBox(height: 12),
+                _buildSubscriptionCard(subs[i]),
+              ],
+            ],
+          );
+        }
+
+        final rows = <Widget>[];
+        for (var i = 0; i < subs.length; i += cols) {
+          if (rows.isNotEmpty) rows.add(const SizedBox(height: 12));
+          rows.add(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var c = 0; c < cols; c++) ...[
+                  if (c > 0) const SizedBox(width: 12),
+                  Expanded(
+                    child: i + c < subs.length
+                        ? _buildSubscriptionCard(subs[i + c])
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
@@ -541,6 +617,11 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
         .fold<int>(0, (sum, s) => sum + s.nodes.length);
 
     final actionButtons = <Widget>[
+      MeridianViewModeToggle(
+        key: const ValueKey('subscriptions-layout-toggle'),
+        isGrid: _gridMode,
+        onChanged: _setGridMode,
+      ),
       OutlinedButton.icon(
         onPressed: _refreshingAll ? null : _refreshAll,
         icon: _refreshingAll
@@ -568,7 +649,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
       padding: MeridianTheme.pagePadding(context),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1080),
+          constraints: BoxConstraints(maxWidth: _gridMode ? 1440 : 1080),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -608,34 +689,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                   ),
                 )
               else
-                for (final sub in subs) ...[
-                  ListenableBuilder(
-                    listenable: widget.controller.nodeLatency,
-                    builder: (context, _) => _SubscriptionCard(
-                      subscription: sub,
-                      refreshing: _refreshingIds.contains(sub.id),
-                      testingLatency: widget.controller.isTestingSubscription(
-                        sub.id,
-                      ),
-                      onToggleEnabled: (enabled) => widget.controller
-                          .toggleSubscriptionEnabled(sub.id, enabled),
-                      onRefresh: sub.isRemote ? () => _refreshOne(sub) : null,
-                      onTestLatency: sub.nodes.isEmpty
-                          ? null
-                          : () => widget.controller.testSubscriptionLatency(
-                              sub.id,
-                            ),
-                      onConfigureAutoUpdate: sub.isRemote
-                          ? () => _openAutoUpdateDialog(sub)
-                          : null,
-                      onPreviewNodes: () => _openNodesPreviewDialog(sub),
-                      onRename: () => _openRenameDialog(sub),
-                      onDelete: () =>
-                          widget.controller.deleteSubscription(sub.id),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
+                _buildSubscriptionCollection(subs),
             ],
           ),
         ),

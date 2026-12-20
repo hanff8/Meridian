@@ -199,6 +199,12 @@ void main() {
       final hk = outbounds.firstWhere((o) => o['tag'] == '香港 IEPL 01');
       expect((hk['tls'] as Map).containsKey('certificate_sha256'), isFalse);
 
+      // Region groups use region flag groupTag (matching config_generator / builtin_template)
+      final outboundTags = outbounds.map((o) => o['tag']).toSet();
+      expect(outboundTags, containsAll(<String>['🇭🇰 香港', '🇯🇵 日本', '🇺🇸 美国']));
+      expect(outboundTags.any((t) => '$t'.startsWith('region-')), isFalse);
+      expect(result.groupTags, containsAll(<String>['🇭🇰 香港', '🇯🇵 日本', '🇺🇸 美国']));
+
       // Disabled subscription should be excluded in allEnabled mode
       final disabledResult = SingBoxCompilerRegistry.instance.compile(
         SingBoxCompileInput(

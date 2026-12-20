@@ -55,10 +55,168 @@ class RuleSetService {
   RuleSetService({
     RuleSetBytesFetcher? fetcher,
     this.timeout = const Duration(seconds: 12),
-  }) : _fetcher = fetcher;
+    Directory? cacheDir,
+  }) : _fetcher = fetcher,
+       _cacheDir = cacheDir;
 
   final RuleSetBytesFetcher? _fetcher;
   final Duration timeout;
+  final Directory? _cacheDir;
+
+  /// 本地规则集与远程目录索引缓存目录。
+  Directory get cacheDir =>
+      _cacheDir ??
+      Directory(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}meridian_rulesets',
+      );
+
+  /// 远程官方规则集目录索引缓存文件（精简 `{tag, kind}` JSON 数组）。
+  File get remoteCatalogCacheFile => File(
+        '${cacheDir.path}${Platform.pathSeparator}remote_catalog_index.json',
+      );
+
+  /// 从本地缓存加载已同步的远程官方规则集目录。
+  ///
+  /// 文件缺失、损坏或结构非法时返回空列表，不向外抛异常。
+  Future<List<RuleSetCatalogItem>> loadCachedRemoteCatalog({
+    String? rulesetsDir,
+  }) async {
+    final file = _catalogCacheFile(rulesetsDir);
+    if (!file.existsSync()) return const <RuleSetCatalogItem>[];
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! List) return const <RuleSetCatalogItem>[];
+      final byTag = <String, RuleSetCatalogItem>{};
+      for (final raw in decoded) {
+        if (raw is! Map) continue;
+        final tag = (raw['tag'] as String?)?.trim() ?? '';
+        if (tag.isEmpty) continue;
+        final rawKind = (raw['kind'] as String?)?.trim().toLowerCase() ?? '';
+        final kind = rawKind == 'geoip' ||
+                (rawKind.isEmpty && tag.startsWith('geoip-'))
+            ? 'geoip'
+            : 'geosite';
+        byTag.putIfAbsent(
+          tag,
+          () => buildRemoteRuleSetCatalogItem(tag: tag, kind: kind),
+        );
+      }
+      final items = byTag.values.toList()
+        ..sort((a, b) => a.tag.compareTo(b.tag));
+      return List<RuleSetCatalogItem>.unmodifiable(items);
+    } catch (_) {
+      return const <RuleSetCatalogItem>[];
+    }
+  }
+
+  /// 同步 `SagerNet/sing-geosite` 与 `SagerNet/sing-geoip` 官方完整规则集目录。
+  ///
+  /// 优先请求 jsDelivr Data API，失败或返回空列表时回退 GitHub Git Trees API；
+  /// 去重后以精简 `[{tag, kind}]` 原子写入 `remote_catalog_index.json`。
+  Future<List<RuleSetCatalogItem>> syncRemoteCatalog({
+    String? rulesetsDir,
+    bool viaProxy = false,
+    int mixedPort = 7890,
+  }) async {
+    const sources = <({String kind, String jsDelivrUrl, String githubUrl})>[
+      (
+        kind: 'geosite',
+        jsDelivrUrl:
+            'https://data.jsdelivr.com/v1/packages/gh/SagerNet/sing-geosite@rule-set?structure=flat',
+        githubUrl:
+            'https://api.github.com/repos/SagerNet/sing-geosite/git/trees/rule-set',
+      ),
+      (
+        kind: 'geoip',
+        jsDelivrUrl:
+            'https://data.jsdelivr.com/v1/packages/gh/SagerNet/sing-geoip@rule-set?structure=flat',
+        githubUrl:
+            'https://api.github.com/repos/SagerNet/sing-geoip/git/trees/rule-set',
+      ),
+    ];
+
+    final byTag = <String, ({RuleSetCatalogItem item, String kind})>{};
+    final errors = <String>[];
+
+    for (final source in sources) {
+      List<RuleSetCatalogItem> fetched = const <RuleSetCatalogItem>[];
+      try {
+        final bytes = await _fetch(
+          Uri.parse(source.jsDelivrUrl),
+          viaProxy: viaProxy,
+          proxyPort: mixedPort,
+        );
+        fetched = parseJsDelivrRuleSetCatalog(
+          utf8.decode(bytes, allowMalformed: true),
+          kind: source.kind,
+        );
+        if (fetched.isEmpty) {
+          errors.add('${source.kind} jsDelivr 返回空目录');
+        }
+      } catch (error) {
+        errors.add('${source.kind} jsDelivr: ${_cleanError(error)}');
+      }
+
+      if (fetched.isEmpty) {
+        try {
+          final bytes = await _fetch(
+            Uri.parse(source.githubUrl),
+            viaProxy: viaProxy,
+            proxyPort: mixedPort,
+          );
+          fetched = parseGithubTreeRuleSetCatalog(
+            utf8.decode(bytes, allowMalformed: true),
+            kind: source.kind,
+          );
+          if (fetched.isEmpty) {
+            errors.add('${source.kind} GitHub 返回空目录');
+          }
+        } catch (error) {
+          errors.add('${source.kind} GitHub: ${_cleanError(error)}');
+        }
+      }
+
+      for (final item in fetched) {
+        byTag.putIfAbsent(
+          item.tag,
+          () => (item: item, kind: source.kind),
+        );
+      }
+    }
+
+    if (byTag.isEmpty) {
+      throw StateError(
+        errors.isEmpty
+            ? '未获取到官方规则集目录'
+            : '官方规则集目录同步失败：${errors.join('；')}',
+      );
+    }
+
+    final entries = byTag.values.toList()
+      ..sort((a, b) => a.item.tag.compareTo(b.item.tag));
+    final compact = [
+      for (final entry in entries)
+        <String, String>{'tag': entry.item.tag, 'kind': entry.kind},
+    ];
+    final target = _catalogCacheFile(rulesetsDir);
+    await _writeBytesAtomically(
+      target.path,
+      utf8.encode(jsonEncode(compact)),
+    );
+    return List<RuleSetCatalogItem>.unmodifiable(
+      entries.map((entry) => entry.item),
+    );
+  }
+
+  File _catalogCacheFile(String? rulesetsDir) {
+    final trimmed = rulesetsDir?.trim() ?? '';
+    if (trimmed.isNotEmpty) {
+      return File(
+        '$trimmed${Platform.pathSeparator}remote_catalog_index.json',
+      );
+    }
+    return remoteCatalogCacheFile;
+  }
 
   /// 生成去重后的候选下载地址。
   ///
