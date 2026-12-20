@@ -62,6 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late String _logLevel;
   late String _androidNetworkSwitchBehavior;
   bool _coreManagerExpanded = false;
+  bool _customPathsExpanded = false;
   int _sectionFilter = 0; // 0: 全部, 1: 本机内核运行, 2: 软件偏好
 
   bool _batteryIgnoring = false;
@@ -118,6 +119,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..addListener(_onTextFieldEdited);
     _customLibCtrl = TextEditingController(text: s.customLibraryPath)
       ..addListener(_onTextFieldEdited);
+    _customPathsExpanded =
+        _customLibCtrl.text.trim().isNotEmpty ||
+        _externalBinCtrl.text.trim().isNotEmpty;
     _enginePref = s.enginePreference;
     _tunStack = s.tunStack;
     _tunStrictRoute = s.tunStrictRoute;
@@ -399,7 +403,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               MeridianPageHeader(
                 title: '设置',
-                subtitle: '分离「本机内核运行参数」与「软件偏好」，切换内核配置方案不影响本机端口与偏好',
+                subtitle: '本机端口、TUN 与运行参数修改后点「保存并应用」生效；DNS 与分流规则请在「路由与 DNS」中管理',
                 actions: [
                   FilledButton.icon(
                     onPressed: _saveAll,
@@ -444,32 +448,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 10),
 
-              // 1. 基础网络：聚焦本机代理端口、API 与日志级别；移动端在底部保留路由页快捷入口。
+              // 1. 基础网络：日常代理参数与控制面/日志分区；移动端在底部保留路由页快捷入口。
               _SettingsSectionCard(
                 title: '基础网络',
                 icon: Icons.settings_input_component_rounded,
                 children: [
-                  _responsiveFields(
-                    isMobile: isMobile,
-                    children: [
-                      _portField(
-                        controller: _mixedPortCtrl,
-                        label: 'Mixed 混合代理端口 (HTTP + SOCKS5)',
-                      ),
-                      _portField(
-                        controller: _clashPortCtrl,
-                        label: 'Clash API 本地控制端口',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _clashSecretCtrl,
-                    focusNode: _focusOf(_clashSecretCtrl),
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Clash API 凭据（留空则下次启动自动生成）',
-                    ),
+                  _portField(
+                    controller: _mixedPortCtrl,
+                    label: 'Mixed 混合代理端口 (HTTP + SOCKS5)',
                   ),
                   const SizedBox(height: 12),
                   _SettingRow(
@@ -482,20 +468,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onChanged: (v) => setState(() => _allowLan = v),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: _logLevel,
-                    decoration: const InputDecoration(labelText: '内核日志级别'),
-                    items: const [
-                      DropdownMenuItem(value: 'debug', child: Text('Debug')),
-                      DropdownMenuItem(value: 'info', child: Text('Info')),
-                      DropdownMenuItem(value: 'warn', child: Text('Warn')),
-                      DropdownMenuItem(value: 'error', child: Text('Error')),
+                  const SizedBox(height: 14),
+                  Divider(height: 1, color: mc.borderSubtle),
+                  const SizedBox(height: 10),
+                  Text(
+                    '控制面与日志',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: mc.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _responsiveFields(
+                    isMobile: isMobile,
+                    children: [
+                      _portField(
+                        controller: _clashPortCtrl,
+                        label: 'Clash API 本地控制端口',
+                      ),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: _logLevel,
+                        decoration: const InputDecoration(labelText: '内核日志级别'),
+                        items: const [
+                          DropdownMenuItem(value: 'debug', child: Text('Debug')),
+                          DropdownMenuItem(value: 'info', child: Text('Info')),
+                          DropdownMenuItem(value: 'warn', child: Text('Warn')),
+                          DropdownMenuItem(value: 'error', child: Text('Error')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _logLevel = v);
+                        },
+                      ),
                     ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _logLevel = v);
-                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _clashSecretCtrl,
+                    focusNode: _focusOf(_clashSecretCtrl),
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Clash API 凭据（留空则下次启动自动生成）',
+                    ),
                   ),
                   if (isMobile) ...[
                     const SizedBox(height: 12),
@@ -621,11 +636,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _SettingRow(
                         title: '界面视觉风格',
                         subtitle: style.summary,
-                        trailing: MeridianPill(
-                          text: style.label,
-                          dotColor: isGlass ? mc.accent : mc.signalUp,
-                          fg: isGlass ? mc.accent : mc.signalUp,
-                          bg: isGlass ? mc.accentSoft : mc.signalUpSoft,
+                        trailing: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 180),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            alignment: WrapAlignment.end,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              MeridianPill(
+                                text: '即时生效',
+                                fg: mc.inkSecondary,
+                                bg: mc.surfaceRecessed,
+                              ),
+                              MeridianPill(
+                                text: style.label,
+                                dotColor: isGlass ? mc.accent : mc.signalUp,
+                                fg: isGlass ? mc.accent : mc.signalUp,
+                                bg: isGlass ? mc.accentSoft : mc.signalUpSoft,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -741,24 +772,78 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           '未找到核心，请在下方「核心版本管理」下载，或在此指定路径',
                     ),
                     const SizedBox(height: 12),
-                    _responsiveFields(
-                      isMobile: isMobile,
-                      children: [
-                        TextField(
-                          controller: _customLibCtrl,
-                          focusNode: _focusOf(_customLibCtrl),
-                          decoration: const InputDecoration(
-                            labelText: '自定义 libboxcore 动态库路径 (可选，重启后生效)',
+                    Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => setState(
+                          () => _customPathsExpanded = !_customPathsExpanded,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.tune_rounded,
+                                size: 16,
+                                color: mc.inkSecondary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '高级：自定义核心路径',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: mc.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                              AnimatedRotation(
+                                turns: _customPathsExpanded ? 0.5 : 0.0,
+                                duration: MeridianMotion.duration(
+                                  context,
+                                  MeridianMotion.medium1,
+                                ),
+                                curve: MeridianMotion.emphasizedDecelerate,
+                                child: Icon(
+                                  Icons.expand_more_rounded,
+                                  size: 18,
+                                  color: mc.inkSecondary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        TextField(
-                          controller: _externalBinCtrl,
-                          focusNode: _focusOf(_externalBinCtrl),
-                          decoration: const InputDecoration(
-                            labelText: '自定义外部 sing-box 可执行路径 (可选)',
-                          ),
+                      ),
+                    ),
+                    MeridianExpandable(
+                      expanded: _customPathsExpanded,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: _responsiveFields(
+                          isMobile: isMobile,
+                          children: [
+                            TextField(
+                              controller: _customLibCtrl,
+                              focusNode: _focusOf(_customLibCtrl),
+                              decoration: const InputDecoration(
+                                labelText: '自定义 libboxcore 动态库路径 (可选，重启后生效)',
+                              ),
+                            ),
+                            TextField(
+                              controller: _externalBinCtrl,
+                              focusNode: _focusOf(_externalBinCtrl),
+                              decoration: const InputDecoration(
+                                labelText: '自定义外部 sing-box 可执行路径 (可选)',
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                     const SizedBox(height: 14),
                     Divider(height: 1, color: mc.borderSubtle),

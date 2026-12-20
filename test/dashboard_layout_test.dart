@@ -2,15 +2,19 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:meridian/core/models/app_settings.dart';
+import 'package:meridian/core/models/telemetry_snapshot.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/kernel_configs_screen.dart';
 import 'package:meridian/ui/screens/mobile_config_hub_screen.dart';
 import 'package:meridian/ui/screens/nodes_screen.dart';
 import 'package:meridian/ui/shell/meridian_shell.dart';
+import 'package:meridian/ui/theme/meridian_glass.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 import 'package:meridian/ui/widgets/meridian_components.dart';
+import 'package:meridian/ui/widgets/meridian_globe.dart';
 
 import 'support/ui_fonts.dart';
 
@@ -124,4 +128,90 @@ void main() {
       );
     }
   });
+
+  test('MeridianGlobe.shouldRepaint 响应 colors / glass / connected 变化', () {
+    const base = MeridianGlobe(MeridianColors.light);
+    expect(
+      base.shouldRepaint(const MeridianGlobe(MeridianColors.light)),
+      isFalse,
+    );
+    expect(
+      base.shouldRepaint(const MeridianGlobe(MeridianColors.dark)),
+      isTrue,
+    );
+    expect(
+      base.shouldRepaint(const MeridianGlobe(MeridianColors.light, glass: true)),
+      isTrue,
+    );
+    expect(
+      base.shouldRepaint(
+        const MeridianGlobe(MeridianColors.light, connected: true),
+      ),
+      isTrue,
+    );
+  });
+
+  for (final glass in [false, true]) {
+    for (final dark in [false, true]) {
+      for (final connected in [false, true]) {
+        final modeLabel =
+            '${glass ? 'Liquid Glass' : 'Material 3'} · ${dark ? '暗色' : '亮色'} · ${connected ? '已连接' : '未连接'}';
+        testWidgets('Hero 背景 MeridianGlobe 在 $modeLabel 下无异常渲染', (
+          tester,
+        ) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(1280, 820);
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          controller.debugSetLifecycleState(
+            connected
+                ? TunnelLifecycleState.connected
+                : TunnelLifecycleState.disconnected,
+          );
+
+          final app = MaterialApp(
+            theme: MeridianTheme.build(dark: false, liquidGlass: glass),
+            darkTheme: MeridianTheme.build(dark: true, liquidGlass: glass),
+            themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+            home: MeridianShell(controller: controller),
+          );
+
+          await tester.pumpWidget(
+            glass
+                ? LiquidGlassWidgets.wrap(
+                    adaptiveQuality: false,
+                    theme: MeridianGlassTheme.themeData(dark: dark),
+                    child: MeridianThemeStyleScope(
+                      visualStyle: AppVisualStyle.liquidGlass,
+                      glassBackdrop: LiquidGlassBackdrop.aurora,
+                      child: app,
+                    ),
+                  )
+                : app,
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          expect(
+            find.text(connected ? '断开连接' : '启动代理').hitTestable(),
+            findsOneWidget,
+          );
+
+          final globePaints = tester
+              .widgetList<CustomPaint>(find.byType(CustomPaint))
+              .where((w) => w.painter is MeridianGlobe)
+              .toList();
+          expect(globePaints, hasLength(1));
+          final painter = globePaints.single.painter! as MeridianGlobe;
+          expect(painter.glass, glass);
+          expect(painter.connected, connected);
+          expect(
+            painter.colors.canvas,
+            (dark ? MeridianColors.dark : MeridianColors.light).canvas,
+          );
+        });
+      }
+    }
+  }
 }

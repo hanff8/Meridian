@@ -248,7 +248,10 @@ class _RoutingScreenState extends State<RoutingScreen>
     final isGlass = context.isLiquidGlass;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colorScheme = Theme.of(context).colorScheme;
+    final mc = context.mc;
     final tabRadius = BorderRadius.circular(MeridianTheme.radiusControl);
+    final activeName = widget.controller.activeKernelConfig?.name ?? '';
+    final nameLabel = activeName.isEmpty ? '' : '「$activeName」';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -256,9 +259,15 @@ class _RoutingScreenState extends State<RoutingScreen>
           padding: EdgeInsets.fromLTRB(hPad, hPad, hPad, 0),
           child: MeridianPageHeader(
             title: '路由与 DNS',
+            badge: MeridianPill(
+              text: _hasRawProfile ? '原配置只读 · 规则集可用' : '实时生效 · 托管配置',
+              dotColor: _hasRawProfile ? mc.warning : mc.signalUp,
+              fg: _hasRawProfile ? mc.warning : mc.signalUp,
+              bg: _hasRawProfile ? mc.warningSoft : mc.signalUpSoft,
+            ),
             subtitle: _hasRawProfile
-                ? '当前为原生直通配置「${widget.controller.activeKernelConfig?.name ?? ''}」· 原配置只读，路由支持新增置顶动态规则'
-                : '当前托管配置「${widget.controller.activeKernelConfig?.name ?? ''}」· 实时编译为 sing-box 配置',
+                ? '查看当前原生直通配置$nameLabel的实时规则与共享规则集缓存（原配置只读，支持新增置顶动态规则）；离线生成请前往「模板与部署」'
+                : '管理当前托管配置$nameLabel实时生效的 DNS/路由规则与共享规则集缓存；离线生成请前往「模板与部署」',
           ),
         ),
         const SizedBox(height: 16),

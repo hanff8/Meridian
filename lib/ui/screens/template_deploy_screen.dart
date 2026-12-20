@@ -835,6 +835,8 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
           child: LayoutBuilder(
             builder: (context, constraints) => MeridianPageHeader(
               title: '模板与部署',
+              subtitle:
+                  '离线组装与编辑独立 config.json 草稿，不影响当前运行中的配置，确认后再导入本机或部署至 OpenWrt',
               actions: [
                 if (!_loadingRecipes && _selectedTab == 0)
                   ConstrainedBox(
@@ -868,6 +870,11 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
               if (index == 2) _deployTabMounted = true;
             }),
           ),
+        ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: hPad),
+          child: _WorkflowContextStrip(activeIndex: _selectedTab),
         ),
         const SizedBox(height: 12),
         Expanded(
@@ -970,6 +977,55 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 三步工作流上下文提示条，直观标示当前所处的离线草稿阶段。
+class _WorkflowContextStrip extends StatelessWidget {
+  const _WorkflowContextStrip({required this.activeIndex});
+
+  final int activeIndex;
+
+  static const List<String> _steps = <String>[
+    '1. 组装配置草稿',
+    '2. 微调路由与策略组',
+    '3. 导入本机或部署路由器',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final accent = Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (var i = 0; i < _steps.length; i++) ...[
+            if (i > 0)
+              Text(
+                '·',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: mc.inkMuted.withValues(alpha: 0.7),
+                ),
+              ),
+            Text(
+              _steps[i],
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: i == activeIndex
+                    ? FontWeight.w600
+                    : FontWeight.w400,
+                color: i == activeIndex ? accent : mc.inkMuted,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
