@@ -8,7 +8,7 @@ import '../../core/models/kernel_config.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
-import '../widgets/json_code_viewer.dart';
+import '../widgets/kernel_config_inspector_dialog.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
 import '../widgets/view_mode_toggle.dart';
@@ -64,56 +64,13 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
 
   Future<void> _openCompiledPreview(KernelConfig config) async {
     try {
-      final result = widget.controller.compileKernelConfig(config);
-      if (!mounted) return;
-      await showMeridianDialog<void>(
-        context: context,
-        builder: (dialogContext) => MeridianDialog(
-          title: '运行配置预览 · ${config.name}',
-          subtitle:
-              '编译器: sing-box v${result.targetVersion.normalized} · '
-              '${result.nodeCount} 节点 · ${result.groupTags.length} 策略组',
-          icon: Icons.code_rounded,
-          maxWidth: 780,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (result.warnings.isNotEmpty) ...[
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: context.mc.warningSoft,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    result.warnings.join('\n'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: context.mc.warning,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              JsonCodeViewer(
-                json: result.configJson,
-                maxHeight: 460,
-                showCopy: true,
-                isPreformatted: true,
-              ),
-            ],
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('关闭'),
-            ),
-          ],
-        ),
+      await showKernelConfigInspectorDialog(
+        context,
+        controller: widget.controller,
+        config: config,
       );
     } catch (e) {
-      _showSnack('编译预览失败: $e');
+      _showSnack('打开配置检视失败: $e');
     }
   }
 
@@ -450,17 +407,21 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
   }
 
   Future<void> _openRawEditor({KernelConfig? editing}) async {
-    final isNew = editing == null;
-    final nameCtrl = TextEditingController(text: editing?.name ?? '');
-    final jsonCtrl = TextEditingController(text: editing?.raw.rawJson ?? '');
-    var takeover = editing?.raw.takeoverLocalInbounds ?? true;
+    if (editing != null) {
+      await _openCompiledPreview(editing);
+      return;
+    }
+    final isNew = true;
+    final nameCtrl = TextEditingController();
+    final jsonCtrl = TextEditingController();
+    var takeover = true;
     String? errorText;
 
     await showMeridianDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => MeridianDialog(
-          title: isNew ? '导入原生 sing-box JSON 配置' : '编辑原生直通配置 · ${editing.name}',
+          title: '导入原生 sing-box JSON 配置',
           subtitle: '直通模式不做反向同步或 DNS/路由混合叠加，仅衔接 Clash API 控制面',
           icon: Icons.data_object_rounded,
           maxWidth: 680,
@@ -519,13 +480,6 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                       rawJson: rawText,
                       takeoverLocalInbounds: takeover,
                       activate: true,
-                    );
-                  } else {
-                    await widget.controller.updateRawKernelConfig(
-                      editing.id,
-                      name: nameCtrl.text.trim(),
-                      rawJson: rawText,
-                      takeoverLocalInbounds: takeover,
                     );
                   }
                   if (!dialogContext.mounted) return;
@@ -880,8 +834,8 @@ class _KernelConfigCard extends StatelessWidget {
                 ),
                 OutlinedButton.icon(
                   onPressed: onPreview,
-                  icon: const Icon(Icons.code_rounded, size: 16),
-                  label: const Text('编译预览'),
+                  icon: const Icon(Icons.dashboard_customize_outlined, size: 16),
+                  label: const Text('查看配置'),
                 ),
                 if (onRefreshRaw != null)
                   OutlinedButton.icon(
