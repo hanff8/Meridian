@@ -12,7 +12,7 @@ import '../theme/meridian_theme.dart';
 import 'meridian_components.dart';
 import 'meridian_dialog.dart';
 
-/// 「路由与 DNS · 规则集」页签。
+/// 「规则集 · 已安装与缓存」面板。
 ///
 /// 集中管理 sing-box v1.14 `route.rule_set` 的三件事：
 ///   * 当前生效配置 + 用户自定义规则集的本地缓存状态（下载 / 刷新 / 清缓存）；

@@ -19,6 +19,7 @@ import '../screens/mobile_config_hub_screen.dart';
 import '../screens/nodes_screen.dart';
 import '../screens/profiles_screen.dart';
 import '../screens/routing_screen.dart';
+import '../screens/rule_set_store_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/subscriptions_screen.dart';
 import '../screens/substore_screen.dart';
@@ -45,6 +46,7 @@ enum MeridianTab {
   logs('内核日志'),
   dnsQuery('DNS 查询'),
   routing('路由与 DNS'),
+  ruleSets('规则集'),
   templateDeploy('模板与部署'),
   substore('Sub-Store'),
   settings('设置'),
@@ -204,7 +206,11 @@ class _MeridianShellState extends State<MeridianShell> {
       ),
       MeridianTab.logs => LogsScreen(controller: ctrl),
       MeridianTab.dnsQuery => DnsQueryScreen(controller: ctrl),
-      MeridianTab.routing => RoutingScreen(controller: ctrl),
+      MeridianTab.routing => RoutingScreen(
+        controller: ctrl,
+        onOpenRuleSets: () => _openTab(MeridianTab.ruleSets),
+      ),
+      MeridianTab.ruleSets => RuleSetStoreScreen(controller: ctrl),
       MeridianTab.templateDeploy => TemplateDeployScreen(controller: ctrl),
       MeridianTab.substore => SubStoreScreen(controller: ctrl),
       MeridianTab.settings => SettingsScreen(
@@ -1512,6 +1518,13 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                   icon: Icons.alt_route_rounded,
                   selectedIcon: Icons.alt_route_rounded,
                   label: '路由与 DNS',
+                ),
+                _NavItemSpec(
+                  tab: MeridianTab.ruleSets,
+                  icon: Icons.rule_folder_outlined,
+                  selectedIcon: Icons.rule_folder_rounded,
+                  label: '规则集',
+                  badge: '${controller.settings.routeRuleSets.length}',
                 ),
                 const _NavItemSpec(
                   tab: MeridianTab.templateDeploy,

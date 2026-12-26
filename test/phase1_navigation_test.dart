@@ -66,10 +66,11 @@ void main() {
       );
 
   group('MeridianTab 枚举', () {
-    test('包含全部 14 个命名页签且拆分订阅与内核配置', () {
-      expect(MeridianTab.values.length, 14);
+    test('包含全部 15 个命名页签且拆分订阅、内核配置与规则集', () {
+      expect(MeridianTab.values.length, 15);
       expect(MeridianTab.values, contains(MeridianTab.subscriptions));
       expect(MeridianTab.values, contains(MeridianTab.kernelConfigs));
+      expect(MeridianTab.values, contains(MeridianTab.ruleSets));
       expect(MeridianTab.values, contains(MeridianTab.mobileConfigHub));
       expect(MeridianTab.values, contains(MeridianTab.tools));
       expect(MeridianTab.values, contains(MeridianTab.settings));
@@ -81,6 +82,7 @@ void main() {
       expect(MeridianTab.connections.label, '请求');
       expect(MeridianTab.values, contains(MeridianTab.dnsQuery));
       expect(MeridianTab.routing.label, '路由与 DNS');
+      expect(MeridianTab.ruleSets.label, '规则集');
       expect(MeridianTab.tools.label, '工具');
     });
   });
@@ -109,6 +111,7 @@ void main() {
         '请求',
         '内核日志',
         '路由与 DNS',
+        '规则集',
         '模板与部署',
         '设置',
         '核心版本信息',
@@ -165,6 +168,10 @@ void main() {
       expect(
         find.descendant(of: sidebar, matching: find.text('实时连接')),
         findsNothing,
+      );
+      expect(
+        find.descendant(of: sidebar, matching: find.text('规则集')),
+        findsOneWidget,
       );
       expect(
         find.descendant(of: sidebar, matching: find.text('DNS 查询')),

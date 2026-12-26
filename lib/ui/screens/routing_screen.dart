@@ -13,22 +13,27 @@ import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/route_rule_editor_dialog.dart';
 import '../widgets/route_strategy_panel.dart';
-import '../widgets/rule_set_panel.dart';
 
 /// DNS 与路由的集中配置页。
 ///
-/// 包含三个 tab：
-///   1. DNS    —— DNS 基础设置（可折叠）+ DNS 规则（结构化规则卡片与拖拽排序）
-///   2. 路由   —— 路由策略（可折叠）+ 路由规则（结构化规则卡片与拖拽排序）
-///   3. 规则集 —— `.srs` / `.json` 定义、缓存状态、下载源与模板
+/// 包含两个 tab：
+///   1. DNS  —— DNS 基础设置（可折叠）+ DNS 规则（结构化规则卡片与拖拽排序）
+///   2. 路由 —— 路由策略（可折叠）+ 路由规则（结构化规则卡片与拖拽排序）
 ///
+/// 规则集管理与商店已拆分为一级「规则集」页面；当提供 [onOpenRuleSets] 时，
+/// 顶部会显示快捷入口按钮「规则集商店」。
 /// 这里是 DNS / 绕过大陆唯一的设置入口，全部持久化都通过
 /// [AppController.updateSettings] 完成；「路由编辑」草稿已迁到「模板与部署」。
 /// 本页设置作为客户端全局覆写（Override）作用于当前激活配置。
 class RoutingScreen extends StatefulWidget {
-  const RoutingScreen({super.key, required this.controller});
+  const RoutingScreen({
+    super.key,
+    required this.controller,
+    this.onOpenRuleSets,
+  });
 
   final AppController controller;
+  final VoidCallback? onOpenRuleSets;
 
   @override
   State<RoutingScreen> createState() => _RoutingScreenState();
@@ -39,7 +44,6 @@ class _RoutingScreenState extends State<RoutingScreen>
   static const List<String> _tabLabels = [
     'DNS',
     '路由',
-    '规则集',
   ];
 
   /// 精简合成里「直连」出站的固定 tag；导入配置里的直连出站也统一映射成它。
@@ -260,14 +264,27 @@ class _RoutingScreenState extends State<RoutingScreen>
           child: MeridianPageHeader(
             title: '路由与 DNS',
             badge: MeridianPill(
-              text: _hasRawProfile ? '原配置只读 · 规则集可用' : '实时生效 · 托管配置',
+              text: _hasRawProfile ? '原配置只读' : '实时生效 · 托管配置',
               dotColor: _hasRawProfile ? mc.warning : mc.signalUp,
               fg: _hasRawProfile ? mc.warning : mc.signalUp,
               bg: _hasRawProfile ? mc.warningSoft : mc.signalUpSoft,
             ),
             subtitle: _hasRawProfile
-                ? '查看当前原生直通配置$nameLabel的实时规则与共享规则集缓存（原配置只读，支持新增置顶动态规则）；离线生成请前往「模板与部署」'
-                : '管理当前托管配置$nameLabel实时生效的 DNS/路由规则与共享规则集缓存；离线生成请前往「模板与部署」',
+                ? '查看当前原生直通配置$nameLabel的实时规则（原配置只读，支持新增置顶动态规则）；离线生成请前往「模板与部署」'
+                : '管理当前托管配置$nameLabel实时生效的 DNS 与路由规则；离线生成请前往「模板与部署」',
+            actions: [
+              if (widget.onOpenRuleSets != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('routing-open-ruleset-store'),
+                  onPressed: widget.onOpenRuleSets,
+                  icon: const Icon(Icons.storefront_outlined, size: 16),
+                  label: const Text('规则集商店', style: TextStyle(fontSize: 13)),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 34),
+                  ),
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 16),
@@ -312,7 +329,6 @@ class _RoutingScreenState extends State<RoutingScreen>
             children: [
               _buildDnsTab(),
               _buildRouteTab(),
-              _buildRuleSetTab(),
             ],
           ),
         ),
@@ -615,12 +631,6 @@ class _RoutingScreenState extends State<RoutingScreen>
       },
     );
   }
-
-  // ---------------------------------------------------------------------------
-  // Tab 3: 规则集
-  // ---------------------------------------------------------------------------
-
-  Widget _buildRuleSetTab() => RuleSetPanel(controller: widget.controller);
 
   String _routeRuleSummary(RouteRule r) => formatRouteRuleSummary(r);
 

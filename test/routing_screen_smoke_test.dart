@@ -96,8 +96,9 @@ void main() {
 
   Future<void> pumpRouting(
     WidgetTester tester,
-    AppController controller,
-  ) async {
+    AppController controller, {
+    VoidCallback? onOpenRuleSets,
+  }) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
@@ -108,14 +109,24 @@ void main() {
       MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: MeridianTheme.build(dark: false),
-        home: Scaffold(body: RoutingScreen(controller: controller)),
+        home: Scaffold(
+          body: RoutingScreen(
+            controller: controller,
+            onOpenRuleSets: onOpenRuleSets,
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('托管配置下 3 个页签正常渲染且可编辑 DNS 与最终出站', (tester) async {
-    await pumpRouting(tester, _managedController);
+  testWidgets('托管配置下 2 个页签正常渲染、支持规则集商店入口且可编辑 DNS 与最终出站', (tester) async {
+    var openedRuleSets = false;
+    await pumpRouting(
+      tester,
+      _managedController,
+      onOpenRuleSets: () => openedRuleSets = true,
+    );
 
     expect(find.text('DNS'), findsWidgets);
     expect(find.textContaining('当前托管配置'), findsOneWidget);
@@ -123,14 +134,16 @@ void main() {
     expect(find.text('国内直连 DNS'), findsOneWidget);
     expect(find.text(_managedController.settings.remoteDns), findsOneWidget);
 
-    for (final tab in const ['路由', '规则集']) {
-      await tester.tap(find.text(tab).first);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: '切到 $tab 异常');
-    }
+    // 规则集页签已迁为独立一级页面，页头提供「规则集商店」快捷入口。
+    expect(find.text('规则集'), findsNothing);
+    expect(find.text('规则集商店'), findsOneWidget);
+    await tester.tap(find.text('规则集商店'));
+    await tester.pumpAndSettle();
+    expect(openedRuleSets, isTrue);
 
     await tester.tap(find.text('路由').first);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '切到 路由 异常');
     final dropdown = tester.widget<DropdownButtonFormField<String>>(
       find.byWidgetPredicate(
         (w) =>

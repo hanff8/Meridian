@@ -11,6 +11,7 @@ import 'connections_screen.dart';
 import 'dns_query_screen.dart';
 import 'logs_screen.dart';
 import 'routing_screen.dart';
+import 'rule_set_store_screen.dart';
 import 'settings_screen.dart';
 import 'substore_screen.dart';
 import 'template_deploy_screen.dart';
@@ -73,7 +74,13 @@ class ToolsScreen extends StatelessWidget {
         MeridianTab.connections => ConnectionsScreen(controller: controller),
         MeridianTab.logs => LogsScreen(controller: controller),
         MeridianTab.dnsQuery => DnsQueryScreen(controller: controller),
-        MeridianTab.routing => RoutingScreen(controller: controller),
+        MeridianTab.routing => RoutingScreen(
+            controller: controller,
+            onOpenRuleSets: onOpenTab == null
+                ? null
+                : () => onOpenTab!(MeridianTab.ruleSets),
+          ),
+        MeridianTab.ruleSets => RuleSetStoreScreen(controller: controller),
         MeridianTab.templateDeploy =>
           TemplateDeployScreen(controller: controller),
         MeridianTab.substore => SubStoreScreen(controller: controller),
@@ -119,8 +126,14 @@ class ToolsScreen extends StatelessWidget {
               _ToolTile(
                 icon: Icons.alt_route_rounded,
                 title: '路由与 DNS',
-                subtitle: 'DNS 服务器、分流规则与规则集',
+                subtitle: 'DNS 服务器与分流规则',
                 onTap: () => _open(context, MeridianTab.routing),
+              ),
+              _ToolTile(
+                icon: Icons.rule_folder_outlined,
+                title: '规则集',
+                subtitle: '规则集商店、官方库同步与本地缓存管理',
+                onTap: () => _open(context, MeridianTab.ruleSets),
               ),
               _ToolTile(
                 icon: Icons.cloud_upload_outlined,
