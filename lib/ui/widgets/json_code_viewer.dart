@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -388,6 +389,107 @@ class _OpenBracket {
   int childCount = 0;
 }
 
+class _ParsedJsonPayload {
+  const _ParsedJsonPayload({
+    required this.formatted,
+    required this.isJson,
+    required this.rawLines,
+    required this.folds,
+  });
+
+  final String formatted;
+  final bool isJson;
+  final List<String> rawLines;
+  final List<_FoldRange> folds;
+}
+
+/// 单趟 O(N) 计算所有多行对象/数组折叠区间及其直接子项数。
+///
+/// 顶层函数便于 `Isolate.run` 安全调用而不捕获 Widget State。
+List<_FoldRange> _computeJsonFolds(List<String> lines) {
+  final folds = <_FoldRange>[];
+  final stack = <_OpenBracket>[];
+  for (var lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    final line = lines[lineIndex];
+    final length = line.length;
+    var indent = 0;
+    while (indent < length && line.codeUnitAt(indent) == _chSpace) {
+      indent++;
+    }
+
+    if (indent < length && stack.isNotEmpty) {
+      final top = stack.last;
+      final first = line.codeUnitAt(indent);
+      if (indent == top.indent + 2 &&
+          first != _chRBrace &&
+          first != _chRBracket) {
+        top.childCount++;
+      }
+    }
+
+    var inString = false;
+    var escaped = false;
+    for (var i = indent; i < length; i++) {
+      final code = line.codeUnitAt(i);
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (code == _chBackslash) {
+          escaped = true;
+        } else if (code == _chQuote) {
+          inString = false;
+        }
+        continue;
+      }
+      if (code == _chQuote) {
+        inString = true;
+        continue;
+      }
+      if (code == _chLBrace || code == _chLBracket) {
+        stack.add(_OpenBracket(lineIndex, code == _chLBrace, indent));
+      } else if (code == _chRBrace || code == _chRBracket) {
+        if (stack.isEmpty) continue;
+        final open = stack.removeLast();
+        if (open.line == lineIndex) continue;
+        folds.add(_FoldRange(
+          startLine: open.line,
+          endLine: lineIndex,
+          isObject: open.isObject,
+          itemCount: open.childCount,
+        ));
+      }
+    }
+  }
+  return folds;
+}
+
+_ParsedJsonPayload _parseJsonPayload(
+  String original,
+  String trimmed,
+  bool isPreformatted,
+) {
+  var formatted = original;
+  var valid = false;
+  if (isPreformatted) {
+    valid = true;
+  } else {
+    try {
+      formatted = const JsonEncoder.withIndent('  ').convert(jsonDecode(trimmed));
+      valid = true;
+    } catch (_) {
+      // 非合法 JSON：保留原文，按纯文本展示。
+    }
+  }
+  final rawLines = formatted.split('\n');
+  final folds = valid ? _computeJsonFolds(rawLines) : const <_FoldRange>[];
+  return _ParsedJsonPayload(
+    formatted: formatted,
+    isJson: valid,
+    rawLines: rawLines,
+    folds: folds,
+  );
+}
+
 /// 只读 JSON 查看器：行号、语法高亮、代码折叠。
 ///
 /// - 空文本或非法 JSON 会优雅回退（不抛异常），非法 JSON 按纯文本展示；
@@ -422,8 +524,12 @@ class JsonCodeViewer extends StatefulWidget {
 
 class _JsonCodeViewerState extends State<JsonCodeViewer> {
   static const int _compactRowThreshold = 40;
+  static const int _asyncFormatThreshold = 40 * 1024;
+  static const double _rowExtent = 20.0;
 
   final Set<int> _collapsed = <int>{};
+  int _parseGeneration = 0;
+  bool _isParsing = false;
   String _formatted = '';
   bool _isJson = false;
   bool _hasFolds = false;
@@ -452,10 +558,19 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
     }
   }
 
+  @override
+  void dispose() {
+    _parseGeneration++;
+    super.dispose();
+  }
+
   void _rebuild() {
     _spanCache.clear();
-    final raw = widget.json.trim();
+    final generation = ++_parseGeneration;
+    final original = widget.json;
+    final raw = original.trim();
     if (raw.isEmpty) {
+      _isParsing = false;
       _formatted = '';
       _isJson = false;
       _hasFolds = false;
@@ -464,24 +579,51 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
       _visibleRows = const [];
       return;
     }
-    var formatted = widget.json;
-    var valid = false;
-    if (widget.isPreformatted) {
-      valid = true;
-    } else {
-      try {
-        formatted = const JsonEncoder.withIndent('  ').convert(jsonDecode(raw));
-        valid = true;
-      } catch (_) {
-        // 非合法 JSON：保留原文，按纯文本展示。
-      }
-    }
-    _formatted = formatted;
-    _isJson = valid;
 
-    final rawLines = formatted.split('\n');
+    if (raw.length <= _asyncFormatThreshold) {
+      _isParsing = false;
+      _applyPayload(_parseJsonPayload(original, raw, widget.isPreformatted));
+      return;
+    }
+
+    _isParsing = true;
+    _formatted = '';
+    _isJson = true;
+    _hasFolds = false;
+    _lines = const [];
+    _visibleRows = const [];
+    final isPreformatted = widget.isPreformatted;
+    Isolate.run(() => _parseJsonPayload(original, raw, isPreformatted)).then(
+      (payload) {
+        if (!mounted || generation != _parseGeneration) return;
+        setState(() {
+          _isParsing = false;
+          _applyPayload(payload);
+        });
+      },
+      onError: (_) {
+        if (!mounted || generation != _parseGeneration) return;
+        setState(() {
+          _isParsing = false;
+          _applyPayload(
+            _ParsedJsonPayload(
+              formatted: original,
+              isJson: false,
+              rawLines: original.split('\n'),
+              folds: const <_FoldRange>[],
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  void _applyPayload(_ParsedJsonPayload payload) {
+    _formatted = payload.formatted;
+    _isJson = payload.isJson;
+    final rawLines = payload.rawLines;
     _gutterWidth = 12.0 + '${rawLines.length}'.length * 7.0;
-    if (!valid) {
+    if (!payload.isJson) {
       _hasFolds = false;
       _lines = [
         for (var i = 0; i < rawLines.length; i++)
@@ -491,7 +633,7 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
       return;
     }
 
-    final folds = _computeFolds(rawLines);
+    final folds = payload.folds;
     _hasFolds = folds.isNotEmpty;
     final foldByStart = <int, _FoldRange>{
       for (final fold in folds) fold.startLine: fold,
@@ -530,64 +672,6 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
       }
     }
     _visibleRows = rows;
-  }
-
-  /// 单趟 O(N) 计算所有多行对象/数组折叠区间及其直接子项数。
-  static List<_FoldRange> _computeFolds(List<String> lines) {
-    final folds = <_FoldRange>[];
-    final stack = <_OpenBracket>[];
-    for (var lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-      final line = lines[lineIndex];
-      final length = line.length;
-      var indent = 0;
-      while (indent < length && line.codeUnitAt(indent) == _chSpace) {
-        indent++;
-      }
-
-      if (indent < length && stack.isNotEmpty) {
-        final top = stack.last;
-        final first = line.codeUnitAt(indent);
-        if (indent == top.indent + 2 &&
-            first != _chRBrace &&
-            first != _chRBracket) {
-          top.childCount++;
-        }
-      }
-
-      var inString = false;
-      var escaped = false;
-      for (var i = indent; i < length; i++) {
-        final code = line.codeUnitAt(i);
-        if (inString) {
-          if (escaped) {
-            escaped = false;
-          } else if (code == _chBackslash) {
-            escaped = true;
-          } else if (code == _chQuote) {
-            inString = false;
-          }
-          continue;
-        }
-        if (code == _chQuote) {
-          inString = true;
-          continue;
-        }
-        if (code == _chLBrace || code == _chLBracket) {
-          stack.add(_OpenBracket(lineIndex, code == _chLBrace, indent));
-        } else if (code == _chRBrace || code == _chRBracket) {
-          if (stack.isEmpty) continue;
-          final open = stack.removeLast();
-          if (open.line == lineIndex) continue;
-          folds.add(_FoldRange(
-            startLine: open.line,
-            endLine: lineIndex,
-            isObject: open.isObject,
-            itemCount: open.childCount,
-          ));
-        }
-      }
-    }
-    return folds;
   }
 
   String _summaryFor(_DisplayLine line, _FoldRange fold) {
@@ -683,7 +767,31 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.showToolbar) _buildToolbar(context),
-          if (_formatted.isEmpty)
+          if (_isParsing)
+            SizedBox(
+              height: widget.maxHeight ?? 120,
+              child: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: mc.accent,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '正在格式化 JSON…',
+                      style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (_formatted.isEmpty)
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
@@ -751,6 +859,7 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
             padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
             shrinkWrap: shrinkWrap,
             physics: physics,
+            itemExtent: _rowExtent,
             itemCount: _visibleRows.length,
             itemBuilder: (context, index) => _buildRow(
               _visibleRows[index],
@@ -758,6 +867,7 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
               styles: styles,
               lineNumberStyle: lineNumberStyle,
               foldArrowStyle: foldArrowStyle,
+              singleLine: true,
             ),
           ),
         ),
@@ -844,6 +954,7 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
     required _JsonStyles styles,
     required TextStyle lineNumberStyle,
     required TextStyle foldArrowStyle,
+    bool singleLine = false,
   }) {
     final line = row.line;
     final fold = line.fold;
@@ -895,6 +1006,9 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
                     : _cachedSpansFor(displayText, styles),
               ),
               style: base,
+              maxLines: singleLine ? 1 : null,
+              softWrap: !singleLine,
+              overflow: singleLine ? TextOverflow.ellipsis : TextOverflow.clip,
             ),
           ),
         ),

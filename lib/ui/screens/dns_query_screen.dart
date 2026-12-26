@@ -10,6 +10,7 @@ import '../../state/app_controller.dart';
 import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/active_listenable_builder.dart';
 import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
@@ -24,6 +25,7 @@ const double _kStatusWidth = 72;
 const double _kServerWidth = 108;
 const double _kSourceWidth = 88;
 const double _kLatencyWidth = 60;
+const double _kDnsRowExtent = 36.0;
 
 /// 表格最小宽度。窄屏（360×800）靠横向滚动完整展示每一列，绝不合并字段。
 const double _kTableMinWidth = 940;
@@ -155,7 +157,6 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
   _DnsSortColumn? _cacheSortColumn;
   bool? _cacheSortAsc;
   List<DnsConnectionRecord> _cachedFiltered = const [];
-  Widget? _lastBuiltContent;
 
   @override
   void dispose() {
@@ -264,14 +265,10 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (!TickerMode.of(context)) {
-      return _lastBuiltContent ?? const SizedBox.shrink();
-    }
-
     final ctrl = widget.controller;
-    // DNS 记录随日志 / 连接轮询高频变化；只让本页跟随遥测通知。
-    final body = ListenableBuilder(
-      listenable: ctrl.telemetry,
+    // DNS 记录随日志 / 连接轮询变化；仅在激活页签订阅 dnsRevisionListenable。
+    return ActiveListenableBuilder(
+      listenable: ctrl.telemetry.dnsRevisionListenable,
       builder: (context, _) {
         final active = ctrl.telemetry.activeDnsRecords;
         final closed = ctrl.telemetry.closedDnsRecords;
@@ -488,8 +485,6 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
         );
       },
     );
-    _lastBuiltContent = body;
-    return body;
   }
 }
 
@@ -1028,6 +1023,7 @@ class _DnsTable extends StatelessWidget {
               Expanded(
                 child: ListView.builder(
                   padding: const EdgeInsets.only(top: 4),
+                  itemExtent: _kDnsRowExtent,
                   itemCount: items.length,
                   itemBuilder: (context, index) {
                     final record = items[index];

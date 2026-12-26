@@ -11,6 +11,7 @@ import '../../state/app_controller.dart';
 import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/active_listenable_builder.dart';
 import '../widgets/meridian_components.dart';
 
 // 行内栅格常量：时间戳 / 级别 / 来源列宽与间距统一，保证纵向对齐轴一致。
@@ -97,22 +98,22 @@ class _LogsScreenState extends State<LogsScreen> {
   List<CoreLogEntry>? _frozenEntries;
   List<CoreLogEntry> _lastFiltered = const [];
 
-  // 活跃态过滤缓存：仅在日志条数/首尾序列/筛选条件变化时重算。
-  int _cacheLogsLength = -1;
-  int? _cacheFirstSeq;
-  int? _cacheLastSeq;
+  // 活跃态过滤与来源列表缓存：仅在 coreLogs.revision / 筛选条件变化时重算。
+  int _cacheSourcesRevision = -1;
+  Set<String> _cachedSourceSet = const {};
+  List<String> _cachedAvailableSources = const [];
+  int _cacheLogsRevision = -1;
   String? _cacheKeyword;
   _LogLevelFilter? _cacheLevelFilter;
   String? _cacheSourceFilter;
   String? _cacheMinLevel;
   List<CoreLogEntry> _cachedLiveEntries = const [];
-  Widget? _lastBuiltContent;
 
   @override
   void initState() {
     super.initState();
     _listenable = Listenable.merge([
-      widget.controller.coreLogs,
+      widget.controller.coreLogs.revisionListenable,
       widget.controller,
     ]);
     _logScroll.addListener(_onLogScroll);
@@ -123,9 +124,11 @@ class _LogsScreenState extends State<LogsScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       _listenable = Listenable.merge([
-        widget.controller.coreLogs,
+        widget.controller.coreLogs.revisionListenable,
         widget.controller,
       ]);
+      _cacheSourcesRevision = -1;
+      _cacheLogsRevision = -1;
     }
   }
 
@@ -272,29 +275,31 @@ class _LogsScreenState extends State<LogsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (!TickerMode.of(context)) {
-      return _lastBuiltContent ?? const SizedBox.shrink();
-    }
-
     final mc = context.mc;
     final ctrl = widget.controller;
-    // 监听日志流与低频控制器设置：日志高频追加只由 coreLogs 触发，
-    // 在「核心设置」调整 logLevel 时也能立即同步级别提示与展示过滤。
-    final body = ListenableBuilder(
+    // 仅在激活页签订阅日志修订号与低频控制器设置：日志高频追加由 coreLogs
+    // 合并通知触发，调整 logLevel 时也能立即同步级别提示与展示过滤。
+    return ActiveListenableBuilder(
       listenable: _listenable,
       builder: (context, _) {
         final minLevel = ctrl.settings.logLevel;
         final q = _keyword.trim().toLowerCase();
         final isFrozen = !_followLive && _frozenEntries != null;
         final logs = ctrl.logs;
+        final logsRevision = ctrl.coreLogs.revision;
 
-        final sourceSet = <String>{
-          for (final item in logs)
-            if (item.source.trim().isNotEmpty) item.source.trim(),
-        };
-        final availableSources = sourceSet.toList()..sort();
+        if (logsRevision != _cacheSourcesRevision) {
+          final sourceSet = <String>{
+            for (final item in logs)
+              if (item.source.trim().isNotEmpty) item.source.trim(),
+          };
+          _cachedSourceSet = sourceSet;
+          _cachedAvailableSources = sourceSet.toList()..sort();
+          _cacheSourcesRevision = logsRevision;
+        }
+        final availableSources = _cachedAvailableSources;
         final effectiveSourceFilter =
-            (_sourceFilter == 'ALL' || sourceSet.contains(_sourceFilter))
+            (_sourceFilter == 'ALL' || _cachedSourceSet.contains(_sourceFilter))
                 ? _sourceFilter
                 : 'ALL';
 
@@ -302,13 +307,8 @@ class _LogsScreenState extends State<LogsScreen> {
         if (isFrozen) {
           entries = _frozenEntries!;
         } else {
-          final logsLength = logs.length;
-          final firstSeq = logs.isEmpty ? null : logs.first.sequence;
-          final lastSeq = logs.isEmpty ? null : logs.last.sequence;
           final needsFilter =
-              logsLength != _cacheLogsLength ||
-              firstSeq != _cacheFirstSeq ||
-              lastSeq != _cacheLastSeq ||
+              logsRevision != _cacheLogsRevision ||
               q != _cacheKeyword ||
               _levelFilter != _cacheLevelFilter ||
               effectiveSourceFilter != _cacheSourceFilter ||
@@ -327,9 +327,7 @@ class _LogsScreenState extends State<LogsScreen> {
               return item.message.toLowerCase().contains(q) ||
                   item.source.toLowerCase().contains(q);
             }).toList();
-            _cacheLogsLength = logsLength;
-            _cacheFirstSeq = firstSeq;
-            _cacheLastSeq = lastSeq;
+            _cacheLogsRevision = logsRevision;
             _cacheKeyword = q;
             _cacheLevelFilter = _levelFilter;
             _cacheSourceFilter = effectiveSourceFilter;
@@ -435,20 +433,25 @@ class _LogsScreenState extends State<LogsScreen> {
                                         itemCount: entries.length,
                                         itemBuilder: (context, index) {
                                           final log = entries[index];
-                                          return _LogLine(
-                                            time: _timeFmt.format(
-                                              log.timestamp,
+                                          return RepaintBoundary(
+                                            child: _LogLine(
+                                              time: _timeFmt.format(
+                                                log.timestamp,
+                                              ),
+                                              level: log.level.toUpperCase(),
+                                              levelColor: _colorForLevel(
+                                                log.level,
+                                                mc,
+                                              ),
+                                              levelBg: _bgForLevel(
+                                                log.level,
+                                                mc,
+                                              ),
+                                              message: log.message,
+                                              source: log.source,
+                                              showSource: showSource,
+                                              striped: index.isOdd,
                                             ),
-                                            level: log.level.toUpperCase(),
-                                            levelColor: _colorForLevel(
-                                              log.level,
-                                              mc,
-                                            ),
-                                            levelBg: _bgForLevel(log.level, mc),
-                                            message: log.message,
-                                            source: log.source,
-                                            showSource: showSource,
-                                            striped: index.isOdd,
                                           );
                                         },
                                       ),
@@ -508,8 +511,6 @@ class _LogsScreenState extends State<LogsScreen> {
         );
       },
     );
-    _lastBuiltContent = body;
-    return body;
   }
 }
 
