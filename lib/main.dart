@@ -62,14 +62,39 @@ class MeridianApp extends StatefulWidget {
   State<MeridianApp> createState() => _MeridianAppState();
 }
 
-class _MeridianAppState extends State<MeridianApp> {
+class _MeridianAppState extends State<MeridianApp> with WindowListener {
   AppLifecycleListener? _lifecycleListener;
   ProcessSignalGuard? _signalGuard;
+  bool _windowListenerAttached = false;
+  bool _windowVisible = true;
+  bool _windowMinimized = false;
+
+  static bool get _supportsWindowManager =>
+      !kIsWeb &&
+      !Platform.environment.containsKey('FLUTTER_TEST') &&
+      (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+
+  void _updateVisibility({bool? visible, bool? minimized}) {
+    if (visible != null) _windowVisible = visible;
+    if (minimized != null) _windowMinimized = minimized;
+    widget.controller.setWindowVisibility(
+      visible: _windowVisible,
+      minimized: _windowMinimized,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
+    if (_supportsWindowManager) {
+      windowManager.addListener(this);
+      _windowListenerAttached = true;
+    }
     _lifecycleListener = AppLifecycleListener(
+      onHide: () => _updateVisibility(visible: false),
+      onShow: () => _updateVisibility(visible: true),
+      onPause: () => _updateVisibility(visible: false),
+      onResume: () => _updateVisibility(visible: true, minimized: false),
       onExitRequested: () async {
         await widget.controller.shutdown();
         return AppExitResponse.exit;
@@ -83,7 +108,26 @@ class _MeridianAppState extends State<MeridianApp> {
   }
 
   @override
+  void onWindowMinimize() {
+    _updateVisibility(minimized: true);
+  }
+
+  @override
+  void onWindowRestore() {
+    _updateVisibility(visible: true, minimized: false);
+  }
+
+  @override
+  void onWindowFocus() {
+    _updateVisibility(visible: true, minimized: false);
+  }
+
+  @override
   void dispose() {
+    if (_windowListenerAttached) {
+      windowManager.removeListener(this);
+      _windowListenerAttached = false;
+    }
     _signalGuard?.dispose();
     _lifecycleListener?.dispose();
     super.dispose();

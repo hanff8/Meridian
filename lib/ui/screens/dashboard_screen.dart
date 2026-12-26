@@ -11,6 +11,7 @@ import '../../state/app_controller.dart';
 import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/active_listenable_builder.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/strategy_group_avatar.dart';
 import '../widgets/traffic_oscilloscope.dart';
@@ -116,8 +117,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 tight: shortDesktop && wide,
               );
               final traffic = RepaintBoundary(
-                child: ListenableBuilder(
-                  listenable: controller.telemetry,
+                child: ActiveListenableBuilder(
+                  listenable: controller.telemetry.trafficTickListenable,
                   builder: (context, _) => TrafficOscilloscope(
                     samples: controller.trafficHistory,
                     revision: controller.telemetry.trafficRevision,
@@ -764,8 +765,8 @@ class _TelemetryMatrix extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
 
-    return ListenableBuilder(
-      listenable: controller.telemetry,
+    return ActiveListenableBuilder(
+      listenable: controller.telemetry.metricsRevisionListenable,
       builder: (context, _) {
         final settings = controller.settings;
         return LayoutBuilder(
@@ -1633,6 +1634,7 @@ class _TrafficHeroCard extends StatelessWidget {
             return null;
           }();
     final card = MeridianCard(
+      surface: MeridianCardSurface.glass,
       radius: radius,
       padding: EdgeInsets.zero,
       backgroundGradient: glass
@@ -1724,8 +1726,9 @@ class _TrafficHeroCard extends StatelessWidget {
                               controller.engineStatus.startedAt != null) ...[
                             const SizedBox(width: 12),
                             Flexible(
-                              child: ListenableBuilder(
-                                listenable: controller.telemetry,
+                              child: ActiveListenableBuilder(
+                                listenable:
+                                    controller.telemetry.trafficTickListenable,
                                 builder: (context, _) => Text(
                                   _uptime(),
                                   style: MeridianTheme.tabular(
@@ -2798,6 +2801,7 @@ class _CurrentOutboundBar extends StatelessWidget {
     final customIconKey = controller.strategyGroupIconKey(tag);
 
     return MeridianCard(
+      surface: MeridianCardSurface.glass,
       radius: 16,
       padding: EdgeInsets.zero,
       child: Material(

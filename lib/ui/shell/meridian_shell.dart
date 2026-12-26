@@ -81,6 +81,20 @@ class _MeridianShellState extends State<MeridianShell> {
   bool _sidebarCollapsed = false;
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.setActiveTabName(_selectedTab.name);
+  }
+
+  @override
+  void didUpdateWidget(covariant MeridianShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      widget.controller.setActiveTabName(_selectedTab.name);
+    }
+  }
+
+  @override
   void dispose() {
     _requestsTabNotifier.dispose();
     super.dispose();
@@ -108,6 +122,7 @@ class _MeridianShellState extends State<MeridianShell> {
           _visitedTabs.add(targetTab);
           _selectedTab = targetTab;
         });
+        widget.controller.setActiveTabName(targetTab.name);
       }
       return;
     }
@@ -121,6 +136,7 @@ class _MeridianShellState extends State<MeridianShell> {
     final isDark = theme.brightness == Brightness.dark;
     final isGlass = context.isLiquidGlass;
     final backdrop = context.glassBackdrop;
+    widget.controller.setActiveTabName(tab.name);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (routeContext) {
@@ -165,7 +181,11 @@ class _MeridianShellState extends State<MeridianShell> {
           return scaffold;
         },
       ),
-    );
+    ).whenComplete(() {
+      if (mounted) {
+        widget.controller.setActiveTabName(_selectedTab.name);
+      }
+    });
   }
 
   Widget _pageFor(MeridianTab tab, {bool pushed = false}) {
@@ -1482,12 +1502,16 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                   icon: Icons.swap_vert_rounded,
                   selectedIcon: Icons.swap_vert_rounded,
                   label: '请求',
-                  badgeWidget: _LiveConnectionCountBadge(
-                    telemetry: controller.telemetry,
-                    selected: selectedTab == MeridianTab.connections,
+                  badgeWidget: RepaintBoundary(
+                    child: _LiveConnectionCountBadge(
+                      telemetry: controller.telemetry,
+                      selected: selectedTab == MeridianTab.connections,
+                    ),
                   ),
-                  compactBadgeDot: _LiveConnectionBadgeDot(
-                    telemetry: controller.telemetry,
+                  compactBadgeDot: RepaintBoundary(
+                    child: _LiveConnectionBadgeDot(
+                      telemetry: controller.telemetry,
+                    ),
                   ),
                 ),
                 const _NavItemSpec(
@@ -1726,10 +1750,12 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                   ),
                   const SizedBox(height: 10),
                   // Bottom Live Telemetry Status Dock
-                  _SidebarStatusDock(
-                    controller: controller,
-                    connected: connected,
-                    compact: isCompact,
+                  RepaintBoundary(
+                    child: _SidebarStatusDock(
+                      controller: controller,
+                      connected: connected,
+                      compact: isCompact,
+                    ),
                   ),
                 ],
               );
@@ -1799,16 +1825,18 @@ class _LiveConnectionBadgeDotState extends State<_LiveConnectionBadgeDot> {
   void initState() {
     super.initState();
     _hasActive = widget.telemetry.activeConnectionsCount > 0;
-    widget.telemetry.addListener(_onTelemetry);
+    widget.telemetry.connectionsRevisionListenable.addListener(_onTelemetry);
   }
 
   @override
   void didUpdateWidget(covariant _LiveConnectionBadgeDot oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.telemetry != widget.telemetry) {
-      oldWidget.telemetry.removeListener(_onTelemetry);
+      oldWidget.telemetry.connectionsRevisionListenable.removeListener(
+        _onTelemetry,
+      );
       _hasActive = widget.telemetry.activeConnectionsCount > 0;
-      widget.telemetry.addListener(_onTelemetry);
+      widget.telemetry.connectionsRevisionListenable.addListener(_onTelemetry);
     }
   }
 
@@ -1821,7 +1849,7 @@ class _LiveConnectionBadgeDotState extends State<_LiveConnectionBadgeDot> {
 
   @override
   void dispose() {
-    widget.telemetry.removeListener(_onTelemetry);
+    widget.telemetry.connectionsRevisionListenable.removeListener(_onTelemetry);
     super.dispose();
   }
 
@@ -1871,16 +1899,18 @@ class _LiveConnectionCountBadgeState extends State<_LiveConnectionCountBadge> {
   void initState() {
     super.initState();
     _count = widget.telemetry.activeConnectionsCount;
-    widget.telemetry.addListener(_onTelemetry);
+    widget.telemetry.connectionsRevisionListenable.addListener(_onTelemetry);
   }
 
   @override
   void didUpdateWidget(covariant _LiveConnectionCountBadge oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.telemetry != widget.telemetry) {
-      oldWidget.telemetry.removeListener(_onTelemetry);
+      oldWidget.telemetry.connectionsRevisionListenable.removeListener(
+        _onTelemetry,
+      );
       _count = widget.telemetry.activeConnectionsCount;
-      widget.telemetry.addListener(_onTelemetry);
+      widget.telemetry.connectionsRevisionListenable.addListener(_onTelemetry);
     }
   }
 
@@ -1893,7 +1923,7 @@ class _LiveConnectionCountBadgeState extends State<_LiveConnectionCountBadge> {
 
   @override
   void dispose() {
-    widget.telemetry.removeListener(_onTelemetry);
+    widget.telemetry.connectionsRevisionListenable.removeListener(_onTelemetry);
     super.dispose();
   }
 
@@ -2153,7 +2183,9 @@ class _SidebarStatusDock extends StatelessWidget {
                   : colorScheme.outlineVariant,
             ),
             const SizedBox(height: 9),
-            _SidebarThroughputRow(telemetry: controller.telemetry),
+            RepaintBoundary(
+              child: _SidebarThroughputRow(telemetry: controller.telemetry),
+            ),
           ],
         ),
       ),
@@ -2179,17 +2211,17 @@ class _SidebarThroughputRowState extends State<_SidebarThroughputRow> {
     super.initState();
     _downBps = widget.telemetry.currentDownBps;
     _upBps = widget.telemetry.currentUpBps;
-    widget.telemetry.addListener(_onTelemetry);
+    widget.telemetry.trafficTickListenable.addListener(_onTelemetry);
   }
 
   @override
   void didUpdateWidget(covariant _SidebarThroughputRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.telemetry != widget.telemetry) {
-      oldWidget.telemetry.removeListener(_onTelemetry);
+      oldWidget.telemetry.trafficTickListenable.removeListener(_onTelemetry);
       _downBps = widget.telemetry.currentDownBps;
       _upBps = widget.telemetry.currentUpBps;
-      widget.telemetry.addListener(_onTelemetry);
+      widget.telemetry.trafficTickListenable.addListener(_onTelemetry);
     }
   }
 
@@ -2206,7 +2238,7 @@ class _SidebarThroughputRowState extends State<_SidebarThroughputRow> {
 
   @override
   void dispose() {
-    widget.telemetry.removeListener(_onTelemetry);
+    widget.telemetry.trafficTickListenable.removeListener(_onTelemetry);
     super.dispose();
   }
 
