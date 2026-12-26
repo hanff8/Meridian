@@ -7,6 +7,7 @@ import 'package:meridian/core/models/telemetry_snapshot.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/connections/connection_badges.dart';
+import 'package:meridian/ui/screens/connections/connection_facet_sidebar.dart';
 import 'package:meridian/ui/screens/connections/connection_models.dart';
 import 'package:meridian/ui/screens/connections_screen.dart';
 import 'package:meridian/ui/screens/dns_query_screen.dart';
@@ -625,5 +626,47 @@ void main() {
         expect(badgeRect.right, lessThanOrEqualTo(downloadHeaderRect.left));
       }
     });
+  });
+
+  testWidgets('未连接时切换活动连接与已关闭连接保持双栏骨架与工具条位置完全一致', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final controller = AppController(
+      storage: StorageService(overrideBaseDir: tempDir.path),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_wrapScreen(controller));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ConnectionFacetSidebar), findsOneWidget);
+    final activeSubTabRect = tester.getRect(
+      find.byKey(const ValueKey<String>('conn-subtab-active')),
+    );
+    final activeSearchRect = tester.getRect(
+      find.byType(TextField).first,
+    );
+
+    await tester.tap(find.byKey(const ValueKey<String>('conn-subtab-closed')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ConnectionFacetSidebar), findsOneWidget);
+    final closedSubTabRect = tester.getRect(
+      find.byKey(const ValueKey<String>('conn-subtab-active')),
+    );
+    final closedSearchRect = tester.getRect(
+      find.byType(TextField).first,
+    );
+
+    expect(closedSubTabRect.left, activeSubTabRect.left);
+    expect(closedSubTabRect.top, activeSubTabRect.top);
+    expect(closedSearchRect.left, activeSearchRect.left);
+    expect(closedSearchRect.top, activeSearchRect.top);
+    expect(tester.takeException(), isNull);
   });
 }

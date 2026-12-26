@@ -450,9 +450,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final showSidebar =
-            (ctrl.isConnected || isClosedMode) &&
-            constraints.maxWidth >= _kSidebarBreakpoint;
+        final showSidebar = constraints.maxWidth >= _kSidebarBreakpoint;
         final compact = constraints.maxWidth < 640;
 
         final Widget stateChild;
@@ -543,8 +541,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                           setState(() => _networkFilter = v),
                       policyFilter: _policyFilter,
                       onPolicyChanged: (v) => setState(() => _policyFilter = v),
-                      showFacetButton:
-                          (ctrl.isConnected || isClosedMode) && !showSidebar,
+                      showFacetButton: !showSidebar,
                       facetMode: _facetMode,
                       selectedFacetLabel: selectedFacetLabel,
                       onOpenFacetSheet: _openFacetSheet,
@@ -644,12 +641,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(
-            compact ? 12 : 16,
-            compact ? 10 : 12,
-            compact ? 12 : 16,
-            6,
-          ),
+          padding: EdgeInsets.fromLTRB(12, compact ? 10 : 12, 12, 6),
           child: _RequestsPrimaryTabBar(
             selected: _primaryTab,
             activeConnectionsCount: activeConnCount,
@@ -856,12 +848,14 @@ class _ConnectionsTopBar extends StatelessWidget {
         : '$filteredCount / $totalCount';
     final isClosedMode = viewMode == ConnectionViewMode.closed;
 
-    return Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 34),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
         Wrap(
           spacing: 10,
           runSpacing: 8,
@@ -927,7 +921,8 @@ class _ConnectionsTopBar extends StatelessWidget {
               ),
             ],
           ),
-      ],
+        ],
+      ),
     );
   }
 }

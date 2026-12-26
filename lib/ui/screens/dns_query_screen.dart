@@ -405,12 +405,7 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
         }
 
         final padding = widget.embedded
-            ? EdgeInsets.fromLTRB(
-                compact ? 12 : 16,
-                compact ? 8 : 10,
-                compact ? 12 : 16,
-                compact ? 12 : 16,
-              )
+            ? EdgeInsets.fromLTRB(12, compact ? 8 : 10, 12, 12)
             : MeridianTheme.pagePadding(context);
 
         return Padding(
