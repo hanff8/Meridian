@@ -184,11 +184,12 @@ class _MeridianBrandMarkPainter extends CustomPainter {
 
 /// Liquid Glass 模式下 [MeridianCard] 使用的表层类型。
 ///
-/// - [glass]：折光玻璃卡片（[MeridianGlassSurface]），适合少量独立悬浮卡片。
-/// - [solid]：零着色器实色卡片（[MeridianGlassSolidSurface]），适合密集滚动列表与表单（Rule 1）。
+/// - [solid]（默认）：零着色器实色卡片（[MeridianGlassSolidSurface]），适合密集滚动列表、表单与终端（Rule 1）。
+/// - [glass]：折光玻璃卡片（[MeridianGlassSurface]），仅用于少量独立悬浮展示卡片，需显式指定。
 enum MeridianCardSurface { glass, solid }
 
 /// 统一卡片容器：M3 tonal surface 表层、1px 细描边与平滑高亮过渡。
+/// Liquid Glass 模式下默认使用 [MeridianCardSurface.solid] 避免意外分配独立 BackdropFilterLayer。
 class MeridianCard extends StatelessWidget {
   const MeridianCard({
     super.key,
@@ -199,7 +200,7 @@ class MeridianCard extends StatelessWidget {
     this.highlightColor,
     this.backgroundGradient,
     this.backgroundColor,
-    this.surface = MeridianCardSurface.glass,
+    this.surface = MeridianCardSurface.solid,
     this.glassTier = MeridianGlassTier.primary,
   });
 
