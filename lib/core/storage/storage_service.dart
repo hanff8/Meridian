@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 import '../models/app_settings.dart';
 import '../models/app_settings_bundle.dart';
@@ -12,6 +13,7 @@ import '../models/profile_entry.dart';
 import '../models/subscription.dart';
 import '../parser/share_uri_parser.dart';
 import '../system_proxy/system_proxy_snapshot.dart';
+import 'sqlite_config_store.dart';
 import 'storage_migrator.dart';
 
 /// Windows 便携包标记文件。
@@ -22,6 +24,7 @@ const String kPortableMarkerFileName = 'portable.flag';
 
 /// 用于判定目录中是否已存在用户数据的核心文件名。
 const List<String> kCoreUserDataFileNames = <String>[
+  kDatabaseFileName,
   'subscriptions.json',
   'app_settings.json',
   'profiles.json',
@@ -409,6 +412,12 @@ class StorageService {
   String? _recipeReadError;
   String? get recipeReadError => _recipeReadError;
 
+  /// 释放存储资源（当前 SQLite 存储按操作开关句柄，此方法为兼容清理钩子）。
+  void close() {}
+
+  SqliteConfigStore _storeFor(String base) =>
+      SqliteConfigStore.inDirectory(base);
+
   Future<void> _ensureRuntimeDir(String base) async {
     try {
       await Directory('$base/runtime').create(recursive: true);
@@ -417,125 +426,350 @@ class StorageService {
     }
   }
 
-  Future<void> _writeJsonAtomically(
-    File tmp,
-    File target,
-    String encoded,
-  ) async {
+  void _recordWriteError(FileSystemException error) {
+    _recordStorageError(error, path: error.path);
+  }
+
+  void _recordStorageError(Object error, {String? path}) {
+    if (error is FileSystemException) {
+      lastWriteError = error.message;
+      stderr.writeln(
+        'StorageService: 写入失败 ${path ?? error.path ?? ''}: ${error.message}',
+      );
+      return;
+    }
+    if (error is SqliteException) {
+      lastWriteError = error.message;
+      stderr.writeln(
+        'StorageService: SQLite 操作失败 ${path ?? ''}: ${error.message}',
+      );
+      return;
+    }
+    lastWriteError = '$error';
+    stderr.writeln('StorageService: 存储操作失败 ${path ?? ''}: $error');
+  }
+
+  bool _safeWrite(void Function() action, {String? path}) {
     try {
-      await tmp.writeAsString(encoded, flush: true);
-      await _renameReplacing(tmp, target);
+      action();
       lastWriteError = null;
+      return true;
+    } on SqliteException catch (error) {
+      _recordStorageError(error, path: path);
+      return false;
     } on FileSystemException catch (error) {
       _recordWriteError(error);
+      return false;
     }
   }
 
-  /// Windows 上目标文件可能被杀软 / 索引器短暂占用；rename 失败时先删除
-  /// 旧文件再重试几次。POSIX 的 rename 本身是原子替换，不需要这段逻辑。
-  Future<void> _renameReplacing(File source, File target) async {
-    for (var attempt = 0; ; attempt++) {
+  T _safeRead<T>(T Function() action, T fallback, {String? path}) {
+    try {
+      return action();
+    } on SqliteException catch (error) {
+      _recordStorageError(error, path: path);
+      return fallback;
+    } on FileSystemException catch (error) {
+      _recordWriteError(error);
+      return fallback;
+    } on FormatException catch (error) {
+      _recordStorageError(error, path: path);
+      return fallback;
+    }
+  }
+
+  static const String _recipeReadErrorMessage =
+      '无法读取 generator_recipes.json，已保留原文件。请修复文件后重新载入，当前仅可临时使用内置方案。';
+
+  /// 一次性无损导入旧 JSON 文件至 `meridian.db`，不删除任何原文件。
+  ///
+  /// 若同时触发了旧版 `profiles.json` / `settings.json` → 三层模型的转换，
+  /// 返回对应的 [StorageMigrationResult]。
+  Future<StorageMigrationResult?> _ensureJsonMigratedIfNeeded(
+    String base,
+  ) async {
+    final store = _storeFor(base);
+    final migratedAt = _safeRead<String?>(
+      () => store.getMeta(SqliteConfigStore.metaJsonMigratedAt),
+      null,
+      path: store.dbPath,
+    );
+    if (migratedAt != null) return null;
+
+    final appSettingsFile = File(
+      _joinPath(base, StorageMigrator.appSettingsFileName),
+    );
+    final subsFile = File(
+      _joinPath(base, StorageMigrator.subscriptionsFileName),
+    );
+    final configsFile = File(
+      _joinPath(base, StorageMigrator.kernelConfigsFileName),
+    );
+    final recipesFile = File(
+      _joinPath(base, StorageMigrator.legacyRecipesFileName),
+    );
+    final deployFile = File(_joinPath(base, 'deploy_settings.json'));
+    final journalFile = File(_joinPath(base, 'system_proxy_journal.json'));
+    final profilesFile = File(
+      _joinPath(base, StorageMigrator.legacyProfilesFileName),
+    );
+    final settingsFile = File(
+      _joinPath(base, StorageMigrator.legacySettingsFileName),
+    );
+    final activeProfileFile = File(
+      _joinPath(base, StorageMigrator.legacyActiveProfileFileName),
+    );
+
+    final hasAnyJsonFile =
+        appSettingsFile.existsSync() ||
+        subsFile.existsSync() ||
+        configsFile.existsSync() ||
+        recipesFile.existsSync() ||
+        deployFile.existsSync() ||
+        journalFile.existsSync() ||
+        profilesFile.existsSync() ||
+        settingsFile.existsSync() ||
+        activeProfileFile.existsSync();
+    if (!hasAnyJsonFile) return null;
+
+    AppSettingsBundle? appSettingsBundle;
+    if (appSettingsFile.existsSync()) {
       try {
-        await source.rename(target.path);
-        return;
-      } on FileSystemException {
-        if (!Platform.isWindows || attempt >= 4) rethrow;
-        try {
-          if (await target.exists()) await target.delete();
-        } on FileSystemException {
-          // 占用方还没释放，等下一轮。
+        final decoded = jsonDecode(await appSettingsFile.readAsString());
+        if (decoded is Map) {
+          appSettingsBundle = AppSettingsBundle.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
         }
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+      } catch (_) {}
+    }
+
+    List<Subscription>? subscriptions;
+    if (subsFile.existsSync()) {
+      try {
+        final decoded = jsonDecode(await subsFile.readAsString());
+        final list = decoded is Map
+            ? (decoded['subscriptions'] as List? ?? const <dynamic>[])
+            : (decoded is List ? decoded : const <dynamic>[]);
+        subscriptions = list
+            .whereType<Map>()
+            .map(
+              (item) => Subscription.fromJson(Map<String, dynamic>.from(item)),
+            )
+            .toList();
+      } catch (_) {}
+    }
+
+    List<KernelConfig>? kernelConfigs;
+    String? activeKernelConfigId;
+    if (configsFile.existsSync()) {
+      try {
+        final decoded = jsonDecode(await configsFile.readAsString());
+        if (decoded is Map) {
+          final rawList = decoded['configs'] as List? ?? const <dynamic>[];
+          kernelConfigs = rawList
+              .whereType<Map>()
+              .map(
+                (item) =>
+                    KernelConfig.fromJson(Map<String, dynamic>.from(item)),
+              )
+              .toList();
+          final rawActive = (decoded['activeConfigId'] as String?)?.trim();
+          if (rawActive != null && rawActive.isNotEmpty) {
+            activeKernelConfigId = rawActive;
+          }
+        }
+      } catch (_) {}
+    }
+
+    List<ConfigGeneratorRecipe>? generatorRecipes;
+    var hadRecipeParseError = false;
+    if (recipesFile.existsSync()) {
+      try {
+        final decoded = jsonDecode(await recipesFile.readAsString());
+        if (decoded is! List) {
+          throw const FormatException('generator_recipes.json must be a list');
+        }
+        generatorRecipes = decoded
+            .cast<Map>()
+            .map(
+              (item) => ConfigGeneratorRecipe.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList();
+      } catch (_) {
+        hadRecipeParseError = true;
+        _recipeReadError = _recipeReadErrorMessage;
       }
     }
-  }
 
-  Future<void> _writeText(File target, String contents) async {
-    try {
-      await target.writeAsString(contents, flush: true);
-      lastWriteError = null;
-    } on FileSystemException catch (error) {
-      _recordWriteError(error);
+    OpenWrtDeploySettings? deploySettings;
+    if (deployFile.existsSync()) {
+      try {
+        final decoded = jsonDecode(await deployFile.readAsString());
+        if (decoded is Map) {
+          deploySettings = OpenWrtDeploySettings.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+        }
+      } catch (_) {}
     }
-  }
 
-  void _recordWriteError(FileSystemException error) {
-    lastWriteError = error.message;
-    stderr.writeln(
-      'StorageService: 写入失败 ${error.path ?? ''}: ${error.message}',
+    SystemProxyJournal? systemProxyJournal;
+    if (journalFile.existsSync()) {
+      try {
+        systemProxyJournal = SystemProxyJournal.fromJsonString(
+          await journalFile.readAsString(),
+        );
+      } catch (_) {}
+    }
+
+    List<ProfileEntry>? legacyProfiles;
+    if (profilesFile.existsSync()) {
+      try {
+        final decoded = jsonDecode(await profilesFile.readAsString());
+        if (decoded is List) {
+          legacyProfiles = decoded
+              .whereType<Map>()
+              .map(
+                (item) => ProfileEntry.fromJson(Map<String, dynamic>.from(item)),
+              )
+              .toList();
+        }
+      } catch (_) {}
+    }
+
+    AppSettings? legacySettings;
+    if (settingsFile.existsSync()) {
+      try {
+        final decoded = jsonDecode(await settingsFile.readAsString());
+        if (decoded is Map) {
+          legacySettings = AppSettings.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+        }
+      } catch (_) {}
+    }
+
+    String? activeProfileId;
+    if (activeProfileFile.existsSync()) {
+      try {
+        final raw = (await activeProfileFile.readAsString()).trim();
+        if (raw.isNotEmpty) activeProfileId = raw;
+      } catch (_) {}
+    }
+
+    StorageMigrationResult? legacyMigrationResult;
+    final hasThreeLayerInDb = _safeRead<bool>(
+      () => store.hasSubscriptions() || store.hasKernelConfigs(),
+      false,
+      path: store.dbPath,
     );
+    if (!hasThreeLayerInDb && subscriptions == null && kernelConfigs == null) {
+      legacyMigrationResult = await const StorageMigrator()
+          .migrateDirectoryIfNeeded(base);
+      if (legacyMigrationResult != null) {
+        subscriptions = legacyMigrationResult.subscriptions;
+        kernelConfigs = legacyMigrationResult.kernelConfigs;
+        activeKernelConfigId = legacyMigrationResult.activeKernelConfigId;
+        appSettingsBundle ??= legacyMigrationResult.settingsBundle;
+      }
+    }
+
+    final hasPayloadToWrite =
+        appSettingsBundle != null ||
+        legacySettings != null ||
+        subscriptions != null ||
+        kernelConfigs != null ||
+        generatorRecipes != null ||
+        deploySettings != null ||
+        systemProxyJournal != null ||
+        legacyProfiles != null ||
+        activeProfileId != null;
+
+    if (!hasPayloadToWrite && hadRecipeParseError) {
+      return null;
+    }
+
+    _safeWrite(() {
+      store.applyMigrationBatch(
+        SqliteMigrationBatch(
+          appSettingsBundle: appSettingsBundle,
+          legacySettings: legacySettings,
+          subscriptions: subscriptions,
+          kernelConfigs: kernelConfigs,
+          activeKernelConfigId: activeKernelConfigId,
+          generatorRecipes: generatorRecipes,
+          deploySettings: deploySettings,
+          systemProxyJournal: systemProxyJournal,
+          legacyProfiles: legacyProfiles,
+          activeProfileId: activeProfileId,
+          markJsonMigrated: !hadRecipeParseError,
+        ),
+      );
+    }, path: store.dbPath);
+
+    return legacyMigrationResult;
   }
 
   Future<AppSettings> loadSettings() async {
     final base = await getBaseDir();
-    final file = File('$base/settings.json');
-    if (!file.existsSync()) {
-      return const AppSettings();
-    }
-    try {
-      final raw = await file.readAsString();
-      final map = jsonDecode(raw) as Map<String, dynamic>;
-      return AppSettings.fromJson(map);
-    } catch (_) {
-      return const AppSettings();
-    }
+    await _ensureJsonMigratedIfNeeded(base);
+    final store = _storeFor(base);
+    return _safeRead<AppSettings>(
+      () => store.loadLegacySettings() ?? const AppSettings(),
+      const AppSettings(),
+      path: store.dbPath,
+    );
   }
 
   Future<void> saveSettings(AppSettings settings) async {
     final base = await getBaseDir();
-    final file = File('$base/settings.json');
-    final tmp = File('$base/settings.json.tmp');
-    await _writeJsonAtomically(
-      tmp,
-      file,
-      const JsonEncoder.withIndent('  ').convert(settings.toJson()),
-    );
+    final store = _storeFor(base);
+    _safeWrite(() => store.saveLegacySettings(settings), path: store.dbPath);
   }
 
   Future<String?> loadActiveProfileId() async {
     final base = await getBaseDir();
-    final file = File('$base/active_profile.txt');
-    if (!file.existsSync()) return null;
-    final id = (await file.readAsString()).trim();
-    return id.isEmpty ? null : id;
+    await _ensureJsonMigratedIfNeeded(base);
+    final store = _storeFor(base);
+    final id = _safeRead<String?>(
+      () => store.getMeta(SqliteConfigStore.metaActiveProfileId)?.trim(),
+      null,
+      path: store.dbPath,
+    );
+    return (id == null || id.isEmpty) ? null : id;
   }
 
   Future<void> saveActiveProfileId(String id) async {
     final base = await getBaseDir();
-    final file = File('$base/active_profile.txt');
-    await _writeText(file, id);
+    final store = _storeFor(base);
+    _safeWrite(
+      () => store.setMeta(SqliteConfigStore.metaActiveProfileId, id),
+      path: store.dbPath,
+    );
   }
 
   Future<List<ProfileEntry>> loadProfiles() async {
     final base = await getBaseDir();
-    final indexFile = File('$base/profiles.json');
-    if (!indexFile.existsSync()) {
+    await _ensureJsonMigratedIfNeeded(base);
+    final store = _storeFor(base);
+    final entries = _safeRead<List<ProfileEntry>>(
+      () => store.loadLegacyProfiles(),
+      const <ProfileEntry>[],
+      path: store.dbPath,
+    );
+    if (entries.isEmpty) {
       return _seedStarterProfiles();
     }
-    try {
-      final raw = await indexFile.readAsString();
-      final list = jsonDecode(raw) as List<dynamic>;
-      final entries = list
-          .whereType<Map>()
-          .map((item) => ProfileEntry.fromJson(Map<String, dynamic>.from(item)))
-          .toList();
-      if (entries.isEmpty) {
-        return _seedStarterProfiles();
-      }
-      return entries;
-    } catch (_) {
-      return _seedStarterProfiles();
-    }
+    return entries;
   }
 
   Future<void> saveProfiles(List<ProfileEntry> profiles) async {
     final base = await getBaseDir();
-    final indexFile = File('$base/profiles.json');
-    final tmp = File('$base/profiles.json.tmp');
-    final encoded = const JsonEncoder.withIndent(
-      '  ',
-    ).convert(profiles.map((p) => p.toJson()).toList());
-    await _writeJsonAtomically(tmp, indexFile, encoded);
+    final store = _storeFor(base);
+    _safeWrite(() => store.saveLegacyProfiles(profiles), path: store.dbPath);
   }
 
   Future<List<ProfileEntry>> _seedStarterProfiles() async {
@@ -577,29 +811,22 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
   Future<List<ConfigGeneratorRecipe>> loadGeneratorRecipes() async {
     _recipeReadError = null;
     final base = await getBaseDir();
-    final file = File('$base/generator_recipes.json');
-    if (!file.existsSync()) {
+    await _ensureJsonMigratedIfNeeded(base);
+    if (_recipeReadError != null) {
+      return ConfigGeneratorCatalog.builtIns;
+    }
+    final store = _storeFor(base);
+    final recipes = _safeRead<List<ConfigGeneratorRecipe>>(
+      () => store.loadGeneratorRecipes(),
+      const <ConfigGeneratorRecipe>[],
+      path: store.dbPath,
+    );
+    if (recipes.isEmpty) {
       final builtIns = ConfigGeneratorCatalog.builtIns;
       await saveGeneratorRecipes(builtIns);
       return builtIns;
     }
-    try {
-      final raw = await file.readAsString();
-      final list = jsonDecode(raw) as List<dynamic>;
-      final recipes = list
-          .cast<Map>()
-          .map(
-            (item) => ConfigGeneratorRecipe.fromJson(
-              Map<String, dynamic>.from(item),
-            ),
-          )
-          .toList();
-      if (recipes.isEmpty) return ConfigGeneratorCatalog.builtIns;
-      return _mergeBuiltInRecipes(recipes);
-    } catch (_) {
-      _recipeReadError = '无法读取 generator_recipes.json，已保留原文件。请修复文件后重新载入，当前仅可临时使用内置方案。';
-      return ConfigGeneratorCatalog.builtIns;
-    }
+    return _mergeBuiltInRecipes(recipes);
   }
 
   /// 补齐新增的内置场景预设，同时保留用户对方案的修改与自建方案。
@@ -620,7 +847,7 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
     return merged;
   }
 
-  /// 原子写入配置生成器方案列表。
+  /// 写入配置生成器方案列表至 SQLite。
   Future<void> saveGeneratorRecipes(
     List<ConfigGeneratorRecipe> recipes,
   ) async {
@@ -629,155 +856,178 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
       return;
     }
     final base = await getBaseDir();
-    final file = File('$base/generator_recipes.json');
-    final tmp = File('$base/generator_recipes.json.tmp');
-    final encoded = const JsonEncoder.withIndent(
-      '  ',
-    ).convert(recipes.map((recipe) => recipe.toJson()).toList());
-    await _writeJsonAtomically(tmp, file, encoded);
-  }
-
-  /// 读取 OpenWrt 部署设置；文件不存在或解析失败时返回默认网关地址。
-  Future<OpenWrtDeploySettings> loadDeploySettings() async {
-    final base = await getBaseDir();
-    final file = File('$base/deploy_settings.json');
-    if (!file.existsSync()) {
-      return OpenWrtDeploySettings.fromJson(const <String, dynamic>{
-        'host': '192.168.31.1',
-      });
-    }
-    try {
-      final raw = await file.readAsString();
-      final map = jsonDecode(raw) as Map<String, dynamic>;
-      return OpenWrtDeploySettings.fromJson(map);
-    } catch (_) {
-      return OpenWrtDeploySettings.fromJson(const <String, dynamic>{
-        'host': '192.168.31.1',
-      });
-    }
-  }
-
-  /// 原子写入 OpenWrt 部署设置（密码按调用方要求明文保存在本机）。
-  Future<void> saveDeploySettings(OpenWrtDeploySettings settings) async {
-    final base = await getBaseDir();
-    final file = File('$base/deploy_settings.json');
-    final tmp = File('$base/deploy_settings.json.tmp');
-    await _writeJsonAtomically(
-      tmp,
-      file,
-      const JsonEncoder.withIndent('  ').convert(settings.toJson()),
+    final store = _storeFor(base);
+    _safeWrite(
+      () => store.saveGeneratorRecipes(recipes),
+      path: store.dbPath,
     );
   }
 
-  /// 读取系统代理接管日志；文件不存在或损坏时视为「未接管」。
+  /// 读取 OpenWrt 部署设置；不存在或读取失败时返回默认网关地址。
+  Future<OpenWrtDeploySettings> loadDeploySettings() async {
+    final base = await getBaseDir();
+    await _ensureJsonMigratedIfNeeded(base);
+    final store = _storeFor(base);
+    return _safeRead<OpenWrtDeploySettings>(
+      () =>
+          store.loadDeploySettings() ??
+          OpenWrtDeploySettings.fromJson(const <String, dynamic>{
+            'host': '192.168.31.1',
+          }),
+      OpenWrtDeploySettings.fromJson(const <String, dynamic>{
+        'host': '192.168.31.1',
+      }),
+      path: store.dbPath,
+    );
+  }
+
+  /// 写入 OpenWrt 部署设置至 SQLite（密码按调用方要求明文保存在本机）。
+  Future<void> saveDeploySettings(OpenWrtDeploySettings settings) async {
+    final base = await getBaseDir();
+    final store = _storeFor(base);
+    _safeWrite(() => store.saveDeploySettings(settings), path: store.dbPath);
+  }
+
+  /// 读取系统代理接管日志；不存在或损坏时视为「未接管」。
   ///
   /// 损坏时返回 clean 而不是报错：日志读不出来时最安全的假设是「我们没有
   /// 改过系统代理」，乱恢复反而会覆盖用户当前的设置。
   Future<SystemProxyJournal> loadSystemProxyJournal() async {
     final base = await getBaseDir();
-    final file = File('$base/system_proxy_journal.json');
-    if (!file.existsSync()) return const SystemProxyJournal(dirty: false);
-    try {
-      return SystemProxyJournal.fromJsonString(await file.readAsString());
-    } catch (_) {
-      return const SystemProxyJournal(dirty: false);
-    }
+    await _ensureJsonMigratedIfNeeded(base);
+    final store = _storeFor(base);
+    return _safeRead<SystemProxyJournal>(
+      () =>
+          store.loadSystemProxyJournal() ??
+          const SystemProxyJournal(dirty: false),
+      const SystemProxyJournal(dirty: false),
+      path: store.dbPath,
+    );
   }
 
-  /// 原子写入系统代理接管日志。
+  /// 写入系统代理接管日志至 SQLite。
   ///
   /// 必须在真正改动系统代理**之前**调用并确认成功：这是崩溃后恢复的唯一
   /// 依据，先改系统再落盘等于没有保护。
   Future<void> saveSystemProxyJournal(SystemProxyJournal journal) async {
     final base = await getBaseDir();
-    final file = File('$base/system_proxy_journal.json');
-    final tmp = File('$base/system_proxy_journal.json.tmp');
-    await _writeJsonAtomically(tmp, file, journal.toJsonString());
+    final store = _storeFor(base);
+    _safeWrite(
+      () => store.saveSystemProxyJournal(journal),
+      path: store.dbPath,
+    );
   }
 
   // =========================================================================
-  // 三层解耦持久化 API：subscriptions.json / kernel_configs.json / app_settings.json
+  // 三层解耦持久化 API（SQLite `meridian.db` 存储）
   // =========================================================================
 
-  /// 若检测到存量旧版文件且尚未生成新三层文件，执行一次性无损迁移并落盘。
-  /// 旧文件保持原样不删除，方便必要时回退。
+  /// 若检测到存量旧版 JSON 文件或 SQLite 内尚未迁移的旧表记录，
+  /// 执行一次性无损迁移并落盘至 `meridian.db`。旧 JSON 文件保持原样不删除。
   Future<StorageMigrationResult?> ensureMigratedIfNeeded() async {
     final base = await getBaseDir();
-    final result = await const StorageMigrator().migrateDirectoryIfNeeded(base);
-    if (result == null) return null;
-    await saveSubscriptions(result.subscriptions);
-    await saveKernelConfigs(
-      result.kernelConfigs,
-      activeConfigId: result.activeKernelConfigId,
+    final fromJson = await _ensureJsonMigratedIfNeeded(base);
+    if (fromJson != null) return fromJson;
+
+    final store = _storeFor(base);
+    final hasThreeLayer = _safeRead<bool>(
+      () => store.hasSubscriptions() || store.hasKernelConfigs(),
+      false,
+      path: store.dbPath,
     );
-    await saveAppSettingsBundle(result.settingsBundle);
+    if (hasThreeLayer) return null;
+
+    final legacyProfiles = _safeRead<List<ProfileEntry>>(
+      () => store.loadLegacyProfiles(),
+      const <ProfileEntry>[],
+      path: store.dbPath,
+    );
+    final legacySettings = _safeRead<AppSettings?>(
+      () => store.loadLegacySettings(),
+      null,
+      path: store.dbPath,
+    );
+    final legacyRecipes = _safeRead<List<ConfigGeneratorRecipe>>(
+      () => store.loadGeneratorRecipes(),
+      const <ConfigGeneratorRecipe>[],
+      path: store.dbPath,
+    );
+    final hasLegacyInDb =
+        legacyProfiles.isNotEmpty ||
+        legacySettings != null ||
+        legacyRecipes.isNotEmpty;
+    if (!hasLegacyInDb) return null;
+
+    final legacyActiveId = _safeRead<String?>(
+      () => store.getMeta(SqliteConfigStore.metaActiveProfileId),
+      null,
+      path: store.dbPath,
+    );
+    final result = const StorageMigrator().migrateInMemory(
+      legacySettings: legacySettings ?? const AppSettings(),
+      legacyProfiles: legacyProfiles,
+      legacyActiveProfileId: legacyActiveId,
+      legacyRecipes: legacyRecipes,
+    );
+    _safeWrite(() {
+      store.applyMigrationBatch(
+        SqliteMigrationBatch(
+          appSettingsBundle: result.settingsBundle,
+          subscriptions: result.subscriptions,
+          kernelConfigs: result.kernelConfigs,
+          activeKernelConfigId: result.activeKernelConfigId,
+          markJsonMigrated: false,
+        ),
+      );
+    }, path: store.dbPath);
     return result;
   }
 
   Future<AppSettingsBundle> loadAppSettingsBundle() async {
     await ensureMigratedIfNeeded();
     final base = await getBaseDir();
-    final file = File('$base/${StorageMigrator.appSettingsFileName}');
-    if (!file.existsSync()) {
-      return const AppSettingsBundle();
-    }
-    try {
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is Map) {
-        return AppSettingsBundle.fromJson(Map<String, dynamic>.from(decoded));
-      }
-      return const AppSettingsBundle();
-    } catch (_) {
-      return const AppSettingsBundle();
-    }
+    final store = _storeFor(base);
+    return _safeRead<AppSettingsBundle>(
+      () => store.loadAppSettingsBundle() ?? const AppSettingsBundle(),
+      const AppSettingsBundle(),
+      path: store.dbPath,
+    );
   }
 
   Future<void> saveAppSettingsBundle(AppSettingsBundle bundle) async {
     final base = await getBaseDir();
-    final file = File('$base/${StorageMigrator.appSettingsFileName}');
-    final tmp = File('$base/${StorageMigrator.appSettingsFileName}.tmp');
-    await _writeJsonAtomically(
-      tmp,
-      file,
-      const JsonEncoder.withIndent('  ').convert(bundle.toJson()),
+    final store = _storeFor(base);
+    _safeWrite(
+      () => store.saveAppSettingsBundle(bundle),
+      path: store.dbPath,
     );
   }
 
   Future<List<Subscription>> loadSubscriptions() async {
     await ensureMigratedIfNeeded();
     final base = await getBaseDir();
-    final file = File('$base/${StorageMigrator.subscriptionsFileName}');
-    if (!file.existsSync()) {
+    final store = _storeFor(base);
+    final hasSaved = _safeRead<bool>(
+      () => store.hasSubscriptions(),
+      false,
+      path: store.dbPath,
+    );
+    if (!hasSaved) {
       return _seedStarterSubscriptions();
     }
-    try {
-      final decoded = jsonDecode(await file.readAsString());
-      final list = decoded is Map
-          ? (decoded['subscriptions'] as List? ?? const <dynamic>[])
-          : (decoded is List ? decoded : const <dynamic>[]);
-      return list
-          .whereType<Map>()
-          .map(
-            (item) => Subscription.fromJson(Map<String, dynamic>.from(item)),
-          )
-          .toList();
-    } catch (_) {
-      return _seedStarterSubscriptions();
-    }
+    return _safeRead<List<Subscription>>(
+      () => store.loadSubscriptions(),
+      const <Subscription>[],
+      path: store.dbPath,
+    );
   }
 
   Future<void> saveSubscriptions(List<Subscription> subscriptions) async {
     final base = await getBaseDir();
-    final file = File('$base/${StorageMigrator.subscriptionsFileName}');
-    final tmp = File('$base/${StorageMigrator.subscriptionsFileName}.tmp');
-    final payload = <String, dynamic>{
-      'schemaVersion': 1,
-      'subscriptions': subscriptions.map((s) => s.toJson()).toList(),
-    };
-    await _writeJsonAtomically(
-      tmp,
-      file,
-      const JsonEncoder.withIndent('  ').convert(payload),
+    final store = _storeFor(base);
+    _safeWrite(
+      () => store.saveSubscriptions(subscriptions),
+      path: store.dbPath,
     );
   }
 
@@ -785,42 +1035,26 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
   loadKernelConfigs() async {
     await ensureMigratedIfNeeded();
     final base = await getBaseDir();
-    final file = File('$base/${StorageMigrator.kernelConfigsFileName}');
-    if (!file.existsSync()) {
+    final store = _storeFor(base);
+    final loaded = _safeRead<
+      ({List<KernelConfig> configs, String? activeConfigId})
+    >(
+      () => store.loadKernelConfigs(),
+      (configs: const <KernelConfig>[], activeConfigId: null),
+      path: store.dbPath,
+    );
+    if (loaded.configs.isEmpty) {
       final builtIns = KernelConfigCatalog.builtIns(timestamp: DateTime.now());
       const activeId = KernelConfigCatalog.defaultManagedId;
       await saveKernelConfigs(builtIns, activeConfigId: activeId);
       return (configs: builtIns, activeConfigId: activeId);
     }
-    try {
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is! Map) {
-        final builtIns = KernelConfigCatalog.builtIns(timestamp: DateTime.now());
-        return (
-          configs: builtIns,
-          activeConfigId: KernelConfigCatalog.defaultManagedId,
-        );
-      }
-      final rawList = decoded['configs'] as List? ?? const <dynamic>[];
-      final stored = rawList
-          .whereType<Map>()
-          .map(
-            (item) => KernelConfig.fromJson(Map<String, dynamic>.from(item)),
-          )
-          .toList();
-      final merged = _mergeBuiltInKernelConfigs(stored);
-      final rawActive = (decoded['activeConfigId'] as String?)?.trim() ?? '';
-      final activeId = merged.any((c) => c.id == rawActive)
-          ? rawActive
-          : merged.first.id;
-      return (configs: merged, activeConfigId: activeId);
-    } catch (_) {
-      final builtIns = KernelConfigCatalog.builtIns(timestamp: DateTime.now());
-      return (
-        configs: builtIns,
-        activeConfigId: KernelConfigCatalog.defaultManagedId,
-      );
-    }
+    final merged = _mergeBuiltInKernelConfigs(loaded.configs);
+    final rawActive = loaded.activeConfigId?.trim() ?? '';
+    final activeId = merged.any((c) => c.id == rawActive)
+        ? rawActive
+        : merged.first.id;
+    return (configs: merged, activeConfigId: activeId);
   }
 
   Future<void> saveKernelConfigs(
@@ -828,17 +1062,10 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
     required String activeConfigId,
   }) async {
     final base = await getBaseDir();
-    final file = File('$base/${StorageMigrator.kernelConfigsFileName}');
-    final tmp = File('$base/${StorageMigrator.kernelConfigsFileName}.tmp');
-    final payload = <String, dynamic>{
-      'schemaVersion': 1,
-      'activeConfigId': activeConfigId,
-      'configs': configs.map((c) => c.toJson()).toList(),
-    };
-    await _writeJsonAtomically(
-      tmp,
-      file,
-      const JsonEncoder.withIndent('  ').convert(payload),
+    final store = _storeFor(base);
+    _safeWrite(
+      () => store.saveKernelConfigs(configs, activeConfigId: activeConfigId),
+      path: store.dbPath,
     );
   }
 

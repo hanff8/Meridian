@@ -9,6 +9,7 @@ import 'package:meridian/core/models/profile_entry.dart';
 import 'package:meridian/core/models/proxy_node.dart';
 import 'package:meridian/core/models/strategy_group_config.dart';
 import 'package:meridian/core/models/subscription.dart';
+import 'package:meridian/core/storage/sqlite_config_store.dart';
 import 'package:meridian/core/storage/storage_migrator.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 
@@ -214,10 +215,19 @@ void main() {
       expect(File('${tempDir.path}/profiles.json').existsSync(), isTrue);
       expect(File('${tempDir.path}/settings.json').existsSync(), isTrue);
 
-      // New 3-layer files exist on disk
-      expect(File('${tempDir.path}/subscriptions.json').existsSync(), isTrue);
-      expect(File('${tempDir.path}/kernel_configs.json').existsSync(), isTrue);
-      expect(File('${tempDir.path}/app_settings.json').existsSync(), isTrue);
+      // SQLite database exists on disk and holds the migrated 3-layer rows
+      expect(File('${tempDir.path}/$kDatabaseFileName').existsSync(), isTrue);
+      final store = SqliteConfigStore.inDirectory(tempDir.path);
+      expect(store.hasSubscriptions(), isTrue);
+      expect(store.loadSubscriptions().map((s) => s.id).toList(), ['p1']);
+      expect(store.hasKernelConfigs(), isTrue);
+      expect(
+        store.getMeta(SqliteConfigStore.metaActiveKernelConfigId),
+        KernelConfigCatalog.ruleLiteId,
+      );
+      expect(store.getMeta(SqliteConfigStore.metaJsonMigratedAt), isNotNull);
+      expect(store.loadAppSettingsBundle()?.preferences.darkMode, isTrue);
+      expect(store.loadAppSettingsBundle()?.runtime.mixedPort, 8899);
 
       // Second migration check is a no-op (idempotent)
       final secondRun = await storage.ensureMigratedIfNeeded();
