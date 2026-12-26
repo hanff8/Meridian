@@ -92,6 +92,11 @@ class DnsConnectionRecord {
   bool get isFailure =>
       status == DnsRecordStatus.failed || status == DnsRecordStatus.rejected;
 
+  bool get isActive =>
+      status == DnsRecordStatus.active || status == DnsRecordStatus.querying;
+
+  bool get isClosed => !isActive;
+
   DnsConnectionRecord copyWith({
     String? id,
     DateTime? timestamp,

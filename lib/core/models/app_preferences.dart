@@ -32,6 +32,7 @@ class AppPreferences {
     this.ruleSetDownloadViaProxy = false,
     this.routeRuleSets = const <RouteRuleSetEntry>[],
     this.strategyGroupIcons = const <String, String>{},
+    this.strategyGroupOrder = const <String>[],
     this.dashboardTiles = const <DashboardTileConfig>[],
     this.gridViewModes = const <String, bool>{},
   });
@@ -65,6 +66,9 @@ class AppPreferences {
 
   /// 用户为任意策略组设置的自定义图标 key（groupTag -> iconKey）。
   final Map<String, String> strategyGroupIcons;
+
+  /// 用户自定义策略组显示顺序（空列表表示保留默认顺序）。
+  final List<String> strategyGroupOrder;
 
   /// 用户自定义控制台磁贴布局（空列表表示使用默认 Bento 布局）。
   final List<DashboardTileConfig> dashboardTiles;
@@ -100,6 +104,7 @@ class AppPreferences {
     bool? ruleSetDownloadViaProxy,
     List<RouteRuleSetEntry>? routeRuleSets,
     Map<String, String>? strategyGroupIcons,
+    List<String>? strategyGroupOrder,
     List<DashboardTileConfig>? dashboardTiles,
     Map<String, bool>? gridViewModes,
   }) {
@@ -136,6 +141,7 @@ class AppPreferences {
           ruleSetDownloadViaProxy ?? this.ruleSetDownloadViaProxy,
       routeRuleSets: routeRuleSets ?? this.routeRuleSets,
       strategyGroupIcons: strategyGroupIcons ?? this.strategyGroupIcons,
+      strategyGroupOrder: strategyGroupOrder ?? this.strategyGroupOrder,
       dashboardTiles: dashboardTiles ?? this.dashboardTiles,
       gridViewModes: gridViewModes ?? this.gridViewModes,
     );
@@ -169,6 +175,7 @@ class AppPreferences {
     'ruleSetDownloadViaProxy': ruleSetDownloadViaProxy,
     'routeRuleSets': routeRuleSets.map((e) => e.toJson()).toList(),
     if (strategyGroupIcons.isNotEmpty) 'strategyGroupIcons': strategyGroupIcons,
+    if (strategyGroupOrder.isNotEmpty) 'strategyGroupOrder': strategyGroupOrder,
     if (dashboardTiles.isNotEmpty)
       'dashboardTiles': dashboardTiles.map((e) => e.toJson()).toList(),
     if (gridViewModes.isNotEmpty) 'gridViewModes': gridViewModes,
@@ -203,6 +210,16 @@ class AppPreferences {
         final k = '${entry.key}'.trim();
         final v = '${entry.value}'.trim();
         if (k.isNotEmpty && v.isNotEmpty) groupIcons[k] = v;
+      }
+    }
+    final rawOrder = json['strategyGroupOrder'];
+    final groupOrder = <String>[];
+    if (rawOrder is List) {
+      final seen = <String>{};
+      for (final item in rawOrder) {
+        if (item == null) continue;
+        final tag = '$item'.trim();
+        if (tag.isNotEmpty && seen.add(tag)) groupOrder.add(tag);
       }
     }
     final rawTiles = json['dashboardTiles'];
@@ -262,6 +279,7 @@ class AppPreferences {
           (json['ruleSetDownloadViaProxy'] as bool?) ?? false,
       routeRuleSets: ruleSets,
       strategyGroupIcons: groupIcons,
+      strategyGroupOrder: groupOrder,
       dashboardTiles: parsedTiles,
       gridViewModes: gridModes,
     );

@@ -1,11 +1,31 @@
 import '../../../core/models/telemetry_snapshot.dart';
 
-/// 实时连接视图模式：当前活动会话或最近（含已关闭）的请求。
+/// 「请求」主视图一级页签：连接 / DNS 查询。
+enum RequestsPrimaryTab {
+  connections('连接'),
+  dns('DNS 查询');
+
+  const RequestsPrimaryTab(this.label);
+
+  final String label;
+}
+
+/// 实时连接子页签：当前活动连接或已关闭历史连接。
 enum ConnectionViewMode {
   active('活动连接'),
-  recent('最近的请求');
+  closed('已关闭连接');
 
   const ConnectionViewMode(this.label);
+
+  final String label;
+}
+
+/// DNS 查询子页签：活动 DNS 或已关闭 DNS。
+enum DnsViewMode {
+  active('活动 DNS'),
+  closed('已关闭 DNS');
+
+  const DnsViewMode(this.label);
 
   final String label;
 }

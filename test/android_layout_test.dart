@@ -331,10 +331,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
+      expect(find.text('实时连接'), findsNothing);
+      expect(find.text('DNS 查询'), findsNothing);
       for (final entry in const [
-        '实时连接',
+        '请求',
         '内核日志',
-        'DNS 查询',
         '路由与 DNS',
         'Sub-Store',
         '设置',

@@ -100,8 +100,8 @@ class ToolsScreen extends StatelessWidget {
             children: [
               _ToolTile(
                 icon: Icons.swap_horiz_rounded,
-                title: '实时连接',
-                subtitle: '查看活跃会话、来源进程与快速分流',
+                title: '请求',
+                subtitle: '连接与 DNS 查询监控、历史记录与快速分流',
                 onTap: () => _open(context, MeridianTab.connections),
               ),
               _ToolTile(
@@ -109,12 +109,6 @@ class ToolsScreen extends StatelessWidget {
                 title: '内核日志',
                 subtitle: '运行事件、级别过滤与日志导出',
                 onTap: () => _open(context, MeridianTab.logs),
-              ),
-              _ToolTile(
-                icon: Icons.travel_explore_rounded,
-                title: 'DNS 查询',
-                subtitle: '实时 DNS 解析记录与手动查询',
-                onTap: () => _open(context, MeridianTab.dnsQuery),
               ),
             ],
           ),

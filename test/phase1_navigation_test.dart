@@ -78,6 +78,8 @@ void main() {
         MeridianTab.values.map((tab) => tab.name),
         isNot(contains('coreDownload')),
       );
+      expect(MeridianTab.connections.label, '请求');
+      expect(MeridianTab.values, contains(MeridianTab.dnsQuery));
       expect(MeridianTab.routing.label, '路由与 DNS');
       expect(MeridianTab.tools.label, '工具');
     });
@@ -104,9 +106,8 @@ void main() {
         '诊断与监控',
         '分流与配置',
         '应用与核心',
-        '实时连接',
+        '请求',
         '内核日志',
-        'DNS 查询',
         '路由与 DNS',
         '模板与部署',
         '设置',
@@ -114,6 +115,8 @@ void main() {
       ]) {
         expect(find.text(entry), findsWidgets, reason: '工具页缺少 $entry');
       }
+      expect(find.text('实时连接'), findsNothing);
+      expect(find.text('DNS 查询'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -149,8 +152,24 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(NavigationBar), findsNothing);
+      final sidebar = find.ancestor(
+        of: find.text('运行监控'),
+        matching: find.byType(SingleChildScrollView),
+      );
       expect(find.text('订阅'), findsOneWidget);
       expect(find.text('内核配置'), findsOneWidget);
+      expect(
+        find.descendant(of: sidebar, matching: find.text('请求')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sidebar, matching: find.text('实时连接')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: sidebar, matching: find.text('DNS 查询')),
+        findsNothing,
+      );
       expect(find.text('设置'), findsOneWidget);
       expect(find.text('核心管理'), findsNothing);
       expect(find.text('运行监控'), findsOneWidget);
