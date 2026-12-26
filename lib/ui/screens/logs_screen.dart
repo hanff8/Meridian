@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,12 +8,14 @@ import 'package:intl/intl.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../core/storage/storage_service.dart';
 import '../../core/util/log_level.dart';
+import '../../core/util/structured_log_parser.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/active_listenable_builder.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/structured_log_widgets.dart';
 
 // 行内栅格常量：时间戳 / 级别 / 来源列宽与间距统一，保证纵向对齐轴一致。
 const double _kColGap = 10;
@@ -89,6 +92,9 @@ class _LogsScreenState extends State<LogsScreen> {
 
   _LogLevelFilter _levelFilter = _LogLevelFilter.all;
   String _sourceFilter = 'ALL';
+  String _moduleFilter = 'ALL';
+  String _tagFilter = 'ALL';
+  String _contextIdFilter = '';
 
   final ScrollController _logScroll = ScrollController();
   bool _followLive = true;
@@ -98,14 +104,26 @@ class _LogsScreenState extends State<LogsScreen> {
   List<CoreLogEntry>? _frozenEntries;
   List<CoreLogEntry> _lastFiltered = const [];
 
-  // 活跃态过滤与来源列表缓存：仅在 coreLogs.revision / 筛选条件变化时重算。
+  // 活跃态过滤与来源/模块/标签列表缓存：仅在 coreLogs.revision / 筛选条件变化时重算。
   int _cacheSourcesRevision = -1;
   Set<String> _cachedSourceSet = const {};
   List<String> _cachedAvailableSources = const [];
+  Set<String> _cachedModuleSet = const {};
+  List<String> _cachedAvailableModules = const [];
+  Set<String> _cachedTagSet = const {};
+  List<String> _cachedAvailableTags = const [];
+
+  /// 结构化解析结果按条目身份记忆：每次 revision 变化只解析新增条目，
+  /// 已被裁剪出日志窗口的条目同步淘汰。
+  HashMap<CoreLogEntry, StructuredCoreLog> _parsedByEntry =
+      HashMap<CoreLogEntry, StructuredCoreLog>.identity();
   int _cacheLogsRevision = -1;
   String? _cacheKeyword;
   _LogLevelFilter? _cacheLevelFilter;
   String? _cacheSourceFilter;
+  String? _cacheModuleFilter;
+  String? _cacheTagFilter;
+  String? _cacheContextIdFilter;
   String? _cacheMinLevel;
   List<CoreLogEntry> _cachedLiveEntries = const [];
 
@@ -129,6 +147,7 @@ class _LogsScreenState extends State<LogsScreen> {
       ]);
       _cacheSourcesRevision = -1;
       _cacheLogsRevision = -1;
+      _parsedByEntry = HashMap<CoreLogEntry, StructuredCoreLog>.identity();
     }
   }
 
@@ -145,8 +164,40 @@ class _LogsScreenState extends State<LogsScreen> {
     setState(() {
       _levelFilter = _LogLevelFilter.all;
       _sourceFilter = 'ALL';
+      _moduleFilter = 'ALL';
+      _tagFilter = 'ALL';
+      _contextIdFilter = '';
       _keyword = '';
     });
+  }
+
+  StructuredCoreLog _parsedFor(CoreLogEntry entry) {
+    return _parsedByEntry[entry] ??= StructuredLogParser.parse(entry);
+  }
+
+  /// 仅在日志 revision 变化时执行一次：同步解析缓存并汇总来源 / 模块 / 标签。
+  void _syncStructuredCache(List<CoreLogEntry> logs) {
+    final next = HashMap<CoreLogEntry, StructuredCoreLog>.identity();
+    final sources = <String>{};
+    final modules = <String>{};
+    final tags = <String>{};
+    for (final item in logs) {
+      final parsed = _parsedByEntry[item] ?? StructuredLogParser.parse(item);
+      next[item] = parsed;
+      final source = item.source.trim();
+      if (source.isNotEmpty) sources.add(source);
+      final module = parsed.module;
+      if (module != null && module.isNotEmpty) modules.add(module);
+      final tag = parsed.tag;
+      if (tag != null && tag.isNotEmpty) tags.add(tag);
+    }
+    _parsedByEntry = next;
+    _cachedSourceSet = sources;
+    _cachedAvailableSources = sources.toList()..sort();
+    _cachedModuleSet = modules;
+    _cachedAvailableModules = modules.toList()..sort();
+    _cachedTagSet = tags;
+    _cachedAvailableTags = tags.toList()..sort();
   }
 
   /// 滚动离开顶部实时边缘即冻结列表；手动滚回顶部则自动恢复跟随。
@@ -253,24 +304,21 @@ class _LogsScreenState extends State<LogsScreen> {
     }
   }
 
-  Color _colorForLevel(String level, MeridianColors mc) {
-    final l = level.toLowerCase();
-    if (l.contains('err') || l.contains('fatal') || l.contains('panic')) {
-      return mc.danger;
-    }
-    if (l.contains('warn')) return mc.warning;
-    if (l.contains('debug') || l.contains('trace')) return mc.inkMuted;
-    return mc.signalUp;
-  }
+  Color _colorForLevel(String level, MeridianColors mc) =>
+      logLevelColors(level, mc).fg;
 
-  Color _bgForLevel(String level, MeridianColors mc) {
-    final l = level.toLowerCase();
-    if (l.contains('err') || l.contains('fatal') || l.contains('panic')) {
-      return mc.dangerSoft;
-    }
-    if (l.contains('warn')) return mc.warningSoft;
-    if (l.contains('debug') || l.contains('trace')) return mc.surface;
-    return mc.signalUpSoft;
+  Color _bgForLevel(String level, MeridianColors mc) =>
+      logLevelColors(level, mc).bg;
+
+  void _openDetail(StructuredCoreLog parsed) {
+    showStructuredLogDetailDialog(
+      context,
+      log: parsed,
+      formattedTime: _timeFmt.format(parsed.entry.timestamp),
+      onFilterModule: (value) => setState(() => _moduleFilter = value),
+      onFilterTag: (value) => setState(() => _tagFilter = value),
+      onFilterContextId: (value) => setState(() => _contextIdFilter = value),
+    );
   }
 
   @override
@@ -284,23 +332,29 @@ class _LogsScreenState extends State<LogsScreen> {
       builder: (context, _) {
         final minLevel = ctrl.settings.logLevel;
         final q = _keyword.trim().toLowerCase();
+        final query = StructuredLogQuery.parse(_keyword);
         final isFrozen = !_followLive && _frozenEntries != null;
         final logs = ctrl.logs;
         final logsRevision = ctrl.coreLogs.revision;
 
         if (logsRevision != _cacheSourcesRevision) {
-          final sourceSet = <String>{
-            for (final item in logs)
-              if (item.source.trim().isNotEmpty) item.source.trim(),
-          };
-          _cachedSourceSet = sourceSet;
-          _cachedAvailableSources = sourceSet.toList()..sort();
+          _syncStructuredCache(logs);
           _cacheSourcesRevision = logsRevision;
         }
         final availableSources = _cachedAvailableSources;
+        final availableModules = _cachedAvailableModules;
+        final availableTags = _cachedAvailableTags;
         final effectiveSourceFilter =
             (_sourceFilter == 'ALL' || _cachedSourceSet.contains(_sourceFilter))
                 ? _sourceFilter
+                : 'ALL';
+        final effectiveModuleFilter =
+            (_moduleFilter == 'ALL' || _cachedModuleSet.contains(_moduleFilter))
+                ? _moduleFilter
+                : 'ALL';
+        final effectiveTagFilter =
+            (_tagFilter == 'ALL' || _cachedTagSet.contains(_tagFilter))
+                ? _tagFilter
                 : 'ALL';
 
         final List<CoreLogEntry> entries;
@@ -312,6 +366,9 @@ class _LogsScreenState extends State<LogsScreen> {
               q != _cacheKeyword ||
               _levelFilter != _cacheLevelFilter ||
               effectiveSourceFilter != _cacheSourceFilter ||
+              effectiveModuleFilter != _cacheModuleFilter ||
+              effectiveTagFilter != _cacheTagFilter ||
+              _contextIdFilter != _cacheContextIdFilter ||
               minLevel != _cacheMinLevel;
           if (needsFilter) {
             _cachedLiveEntries = logs.reversed.where((item) {
@@ -323,14 +380,28 @@ class _LogsScreenState extends State<LogsScreen> {
                   item.source.trim() != effectiveSourceFilter) {
                 return false;
               }
-              if (q.isEmpty) return true;
-              return item.message.toLowerCase().contains(q) ||
-                  item.source.toLowerCase().contains(q);
+              final parsed = _parsedFor(item);
+              if (effectiveModuleFilter != 'ALL' &&
+                  parsed.module != effectiveModuleFilter) {
+                return false;
+              }
+              if (effectiveTagFilter != 'ALL' &&
+                  parsed.tag != effectiveTagFilter) {
+                return false;
+              }
+              if (_contextIdFilter.isNotEmpty &&
+                  parsed.contextId != _contextIdFilter) {
+                return false;
+              }
+              return query.isEmpty || query.matches(parsed);
             }).toList();
             _cacheLogsRevision = logsRevision;
             _cacheKeyword = q;
             _cacheLevelFilter = _levelFilter;
             _cacheSourceFilter = effectiveSourceFilter;
+            _cacheModuleFilter = effectiveModuleFilter;
+            _cacheTagFilter = effectiveTagFilter;
+            _cacheContextIdFilter = _contextIdFilter;
             _cacheMinLevel = minLevel;
           }
           entries = _cachedLiveEntries;
@@ -398,6 +469,16 @@ class _LogsScreenState extends State<LogsScreen> {
                 availableSources: availableSources,
                 onSourceFilterChanged: (value) =>
                     setState(() => _sourceFilter = value),
+                moduleFilter: effectiveModuleFilter,
+                availableModules: availableModules,
+                onModuleFilterChanged: (value) =>
+                    setState(() => _moduleFilter = value),
+                tagFilter: effectiveTagFilter,
+                availableTags: availableTags,
+                onTagFilterChanged: (value) =>
+                    setState(() => _tagFilter = value),
+                contextIdFilter: _contextIdFilter,
+                onClearContextId: () => setState(() => _contextIdFilter = ''),
                 kernelLevel: kernelLevel,
                 onKernelLevelChanged: (value) => ctrl.setLogLevel(value),
                 onKeywordChanged: (value) => setState(() => _keyword = value),
@@ -433,8 +514,22 @@ class _LogsScreenState extends State<LogsScreen> {
                                         itemCount: entries.length,
                                         itemBuilder: (context, index) {
                                           final log = entries[index];
+                                          final parsed = _parsedFor(log);
                                           return RepaintBoundary(
                                             child: _LogLine(
+                                              sequence: log.sequence,
+                                              parsed: parsed,
+                                              onModuleTap: (value) => setState(
+                                                () => _moduleFilter = value,
+                                              ),
+                                              onTagTap: (value) => setState(
+                                                () => _tagFilter = value,
+                                              ),
+                                              onContextTap: (value) => setState(
+                                                () => _contextIdFilter = value,
+                                              ),
+                                              onDetailTap: () =>
+                                                  _openDetail(parsed),
                                               time: _timeFmt.format(
                                                 log.timestamp,
                                               ),
@@ -447,7 +542,7 @@ class _LogsScreenState extends State<LogsScreen> {
                                                 log.level,
                                                 mc,
                                               ),
-                                              message: log.message,
+                                              message: parsed.body,
                                               source: log.source,
                                               showSource: showSource,
                                               striped: index.isOdd,
@@ -530,6 +625,14 @@ class _LogToolbar extends StatelessWidget {
     required this.sourceFilter,
     required this.availableSources,
     required this.onSourceFilterChanged,
+    required this.moduleFilter,
+    required this.availableModules,
+    required this.onModuleFilterChanged,
+    required this.tagFilter,
+    required this.availableTags,
+    required this.onTagFilterChanged,
+    required this.contextIdFilter,
+    required this.onClearContextId,
     required this.kernelLevel,
     required this.onKernelLevelChanged,
     required this.onKeywordChanged,
@@ -543,6 +646,14 @@ class _LogToolbar extends StatelessWidget {
   final String sourceFilter;
   final List<String> availableSources;
   final ValueChanged<String> onSourceFilterChanged;
+  final String moduleFilter;
+  final List<String> availableModules;
+  final ValueChanged<String> onModuleFilterChanged;
+  final String tagFilter;
+  final List<String> availableTags;
+  final ValueChanged<String> onTagFilterChanged;
+  final String contextIdFilter;
+  final VoidCallback onClearContextId;
   final String kernelLevel;
   final ValueChanged<String> onKernelLevelChanged;
   final ValueChanged<String> onKeywordChanged;
@@ -568,10 +679,16 @@ class _LogToolbar extends StatelessWidget {
     final activeFilterCount =
         (levelFilter != _LogLevelFilter.all ? 1 : 0) +
         (sourceFilter != 'ALL' ? 1 : 0) +
+        (moduleFilter != 'ALL' ? 1 : 0) +
+        (tagFilter != 'ALL' ? 1 : 0) +
+        (contextIdFilter.isNotEmpty ? 1 : 0) +
         (keyword.trim().isNotEmpty ? 1 : 0);
     final hasAnyFilter =
         levelFilter != _LogLevelFilter.all ||
         sourceFilter != 'ALL' ||
+        moduleFilter != 'ALL' ||
+        tagFilter != 'ALL' ||
+        contextIdFilter.isNotEmpty ||
         keyword.isNotEmpty;
 
     final levelDropdown = _LogFilterDropdown<_LogLevelFilter>(
@@ -600,6 +717,34 @@ class _LogToolbar extends StatelessWidget {
       onChanged: onSourceFilterChanged,
     );
 
+    final moduleDropdown = _LogFilterDropdown<String>(
+      dropdownKey: const ValueKey<String>('logs-filter-module-dropdown'),
+      value: moduleFilter,
+      active: moduleFilter != 'ALL',
+      fillColor: controlFill,
+      borderColor: controlBorder,
+      items: [
+        const ('ALL', '全部模块'),
+        for (final module in availableModules)
+          if (module != 'ALL') (module, module),
+      ],
+      onChanged: onModuleFilterChanged,
+    );
+
+    final tagDropdown = _LogFilterDropdown<String>(
+      dropdownKey: const ValueKey<String>('logs-filter-tag-dropdown'),
+      value: tagFilter,
+      active: tagFilter != 'ALL',
+      fillColor: controlFill,
+      borderColor: controlBorder,
+      items: [
+        const ('ALL', '全部标签'),
+        for (final tag in availableTags)
+          if (tag != 'ALL') (tag, tag),
+      ],
+      onChanged: onTagFilterChanged,
+    );
+
     final levelSwitcher = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -626,7 +771,17 @@ class _LogToolbar extends StatelessWidget {
     );
 
     final activeControls = <Widget>[
-      if (activeFilterCount > 0)
+      if (contextIdFilter.isNotEmpty)
+        LogFieldPill(
+          pillKey: const ValueKey<String>('logs-filter-context-chip'),
+          label: '会话 #$contextIdFilter ×',
+          fg: cs.onPrimaryContainer,
+          bg: cs.primaryContainer,
+          borderColor: cs.primary.withValues(alpha: 0.42),
+          tooltip: '清除会话追踪',
+          maxWidth: 240,
+          onTap: onClearContextId,
+        ),      if (activeFilterCount > 0)
         MeridianPill(
           text: '筛选 $activeFilterCount 项',
           fg: cs.onPrimaryContainer,
@@ -650,7 +805,7 @@ class _LogToolbar extends StatelessWidget {
           style: TextStyle(fontSize: 12.5, color: cs.onSurface),
           cursorHeight: 14,
           decoration: InputDecoration(
-            hintText: '搜索日志内容或来源...',
+            hintText: '搜索内容或 module:dns tag:HK...',
             hintStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
             prefixIcon: Icon(
               Icons.search_rounded,
@@ -736,6 +891,8 @@ class _LogToolbar extends StatelessWidget {
               ),
               levelDropdown,
               sourceDropdown,
+              if (availableModules.isNotEmpty) moduleDropdown,
+              if (availableTags.isNotEmpty) tagDropdown,
               levelSwitcher,
               ...activeControls,
             ],
@@ -923,6 +1080,8 @@ class _BackToLatestButton extends StatelessWidget {
 
 class _LogLine extends StatelessWidget {
   const _LogLine({
+    required this.sequence,
+    required this.parsed,
     required this.time,
     required this.level,
     required this.levelColor,
@@ -931,8 +1090,14 @@ class _LogLine extends StatelessWidget {
     required this.source,
     required this.showSource,
     required this.striped,
+    required this.onModuleTap,
+    required this.onTagTap,
+    required this.onContextTap,
+    required this.onDetailTap,
   });
 
+  final int sequence;
+  final StructuredCoreLog parsed;
   final String time;
   final String level;
   final Color levelColor;
@@ -941,10 +1106,221 @@ class _LogLine extends StatelessWidget {
   final String source;
   final bool showSource;
   final bool striped;
+  final ValueChanged<String> onModuleTap;
+  final ValueChanged<String> onTagTap;
+  final ValueChanged<String> onContextTap;
+  final VoidCallback onDetailTap;
+
+  Widget _timeCell(MeridianColors mc) {
+    return SizedBox(
+      width: _kTimeWidth,
+      child: Text(
+        time,
+        style: MeridianTheme.mono(
+          size: 10.5,
+          weight: FontWeight.w400,
+          color: mc.inkMuted.withValues(alpha: 0.85),
+          height: 1.45,
+        ),
+      ),
+    );
+  }
+
+  Widget _levelCell() {
+    return SizedBox(
+      width: _kLevelWidth,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: levelBg,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            child: Text(
+              level,
+              maxLines: 1,
+              style: MeridianTheme.mono(
+                size: 10.5,
+                weight: FontWeight.w700,
+                color: levelColor,
+                height: 1.45,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _bodyText(MeridianColors mc) {
+    return Text(
+      message,
+      style: MeridianTheme.mono(
+        size: 13,
+        weight: FontWeight.w400,
+        color: mc.inkPrimary,
+        height: 1.45,
+      ),
+    );
+  }
+
+  Widget _sourceCell(MeridianColors mc) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _kSourceMaxWidth),
+      child: Text(
+        source,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.right,
+        style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted, height: 1.45),
+      ),
+    );
+  }
+
+  Widget _detailButton(MeridianColors mc) {
+    return IconButton(
+      key: ValueKey<String>('logs-row-detail-$sequence'),
+      tooltip: '查看结构化字段',
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      icon: Icon(Icons.data_object_rounded, size: 16, color: mc.inkSecondary),
+      onPressed: onDetailTap,
+    );
+  }
+
+  List<Widget> _fieldPills(MeridianColors mc) {
+    final module = parsed.module;
+    final tag = parsed.tag;
+    final contextId = parsed.contextId;
+    final routeTarget = parsed.routeTarget;
+    final moduleColors = module == null ? null : logModuleColors(module, mc);
+    final routeColors = routeTarget == null
+        ? null
+        : logRouteTargetColors(routeTarget, mc);
+    return [
+      if (module != null && module.isNotEmpty && moduleColors != null)
+        LogFieldPill(
+          pillKey: ValueKey<String>('logs-row-module-$sequence'),
+          label: parsed.moduleDisplay,
+          fg: moduleColors.fg,
+          bg: moduleColors.bg,
+          onTap: () => onModuleTap(module),
+        ),
+      if (tag != null && tag.isNotEmpty)
+        LogFieldPill(
+          pillKey: ValueKey<String>('logs-row-tag-$sequence'),
+          label: tag,
+          icon: Icons.sell_outlined,
+          fg: mc.inkSecondary,
+          bg: mc.surfaceRecessed,
+          borderColor: mc.border,
+          maxWidth: 200,
+          onTap: () => onTagTap(tag),
+        ),
+      if (contextId != null && contextId.isNotEmpty)
+        LogFieldPill(
+          pillKey: ValueKey<String>('logs-row-context-$sequence'),
+          label: parsed.elapsed == null
+              ? '#$contextId'
+              : '#$contextId · ${parsed.elapsed}',
+          fg: mc.inkSecondary,
+          bg: mc.surface,
+          borderColor: mc.borderStrong,
+          maxWidth: 200,
+          onTap: () => onContextTap(contextId),
+        ),
+      if (routeTarget != null && routeTarget.isNotEmpty && routeColors != null)
+        LogFieldPill(
+          pillKey: ValueKey<String>('logs-row-route-$sequence'),
+          label: '→ $routeTarget',
+          fg: routeColors.fg,
+          bg: routeColors.bg,
+          maxWidth: 200,
+        ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final structured = parsed.isStructured;
+
+    final Widget content;
+    if (!structured) {
+      content = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _timeCell(mc),
+          const SizedBox(width: _kColGap),
+          _levelCell(),
+          const SizedBox(width: _kColGap),
+          Expanded(child: _bodyText(mc)),
+          if (showSource) ...[
+            const SizedBox(width: _kColGap),
+            _sourceCell(mc),
+          ],
+        ],
+      );
+    } else if (showSource) {
+      // 宽屏：时间 / 级别 / [字段胶囊 + 正文] / 来源 / 详情。
+      content = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _timeCell(mc),
+          const SizedBox(width: _kColGap),
+          _levelCell(),
+          const SizedBox(width: _kColGap),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: _fieldPills(mc),
+                ),
+                const SizedBox(height: 3),
+                _bodyText(mc),
+              ],
+            ),
+          ),
+          const SizedBox(width: _kColGap),
+          _sourceCell(mc),
+          const SizedBox(width: 4),
+          _detailButton(mc),
+        ],
+      );
+    } else {
+      // 窄屏：首行时间 / 级别 / 详情，下面整行铺开胶囊与正文，避免正文被挤成窄条。
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              _timeCell(mc),
+              const SizedBox(width: _kColGap),
+              _levelCell(),
+              const Spacer(),
+              _detailButton(mc),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: _fieldPills(mc),
+          ),
+          const SizedBox(height: 3),
+          _bodyText(mc),
+        ],
+      );
+    }
 
     return Material(
       color: striped ? mc.surface.withValues(alpha: 0.5) : Colors.transparent,
@@ -962,81 +1338,7 @@ class _LogLine extends StatelessWidget {
             horizontal: _kRowInset,
             vertical: 5,
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: _kTimeWidth,
-                child: Text(
-                  time,
-                  style: MeridianTheme.mono(
-                    size: 10.5,
-                    weight: FontWeight.w400,
-                    color: mc.inkMuted.withValues(alpha: 0.85),
-                    height: 1.45,
-                  ),
-                ),
-              ),
-              const SizedBox(width: _kColGap),
-              SizedBox(
-                width: _kLevelWidth,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: levelBg,
-                      borderRadius: BorderRadius.circular(7),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1,
-                      ),
-                      child: Text(
-                        level,
-                        maxLines: 1,
-                        style: MeridianTheme.mono(
-                          size: 10.5,
-                          weight: FontWeight.w700,
-                          color: levelColor,
-                          height: 1.45,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: _kColGap),
-              Expanded(
-                child: Text(
-                  message,
-                  style: MeridianTheme.mono(
-                    size: 13,
-                    weight: FontWeight.w400,
-                    color: mc.inkPrimary,
-                    height: 1.45,
-                  ),
-                ),
-              ),
-              if (showSource) ...[
-                const SizedBox(width: _kColGap),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: _kSourceMaxWidth),
-                  child: Text(
-                    source,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: MeridianTheme.mono(
-                      size: 10.5,
-                      color: mc.inkMuted,
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          child: content,
         ),
       ),
     );
