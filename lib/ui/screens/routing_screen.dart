@@ -7,6 +7,7 @@ import '../../core/models/app_settings.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_glass.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/categorized_outbound_picker.dart';
 import '../widgets/dns_rule_editor_dialog.dart';
 import '../widgets/dns_settings_panel.dart';
 import '../widgets/dynamic_rule_dialog.dart';
@@ -694,12 +695,15 @@ class _RoutingScreenState extends State<RoutingScreen>
     required String title,
     required RouteRule initial,
   }) {
+    final partitions = partitionOutboundsFromController(widget.controller);
     return showDialog<RouteRule>(
       context: context,
       builder: (_) => RouteRuleEditorDialog(
         title: title,
         initial: initial,
         availableOutbounds: _availableOutbounds,
+        strategyGroupOutbounds: partitions.strategyGroups,
+        nodeOutbounds: partitions.proxyNodes,
         availableDnsServers: _availableDnsServers,
         availableInbounds: const ['mixed-in', 'tun-in'],
         availableRuleSets: _availableRuleSets,
