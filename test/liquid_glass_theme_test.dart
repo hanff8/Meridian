@@ -20,6 +20,7 @@ import 'package:meridian/ui/screens/settings_screen.dart';
 import 'package:meridian/ui/screens/theme_gallery_screen.dart';
 import 'package:meridian/ui/theme/meridian_glass.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
+import 'package:meridian/ui/widgets/active_listenable_builder.dart';
 import 'package:meridian/ui/widgets/meridian_components.dart';
 import 'package:meridian/ui/widgets/meridian_dialog.dart';
 
@@ -306,8 +307,9 @@ void main() {
             );
             expect(nearestInherited.avoidsRefraction, isFalse);
 
-            // Rule 1: 预览台下方内容卡片使用 zero-shader 实色卡片。
-            expect(find.byType(MeridianGlassSolidSurface), findsOneWidget);
+            // Rule 1: 默认 MeridianCard 现为 zero-shader 实色卡片（2 张风格卡 + 外观卡 + 预览台内容卡）。
+            expect(find.byType(MeridianGlassSolidSurface), findsNWidgets(4));
+            expect(find.byType(MeridianGlassSurface), findsNothing);
             expect(find.byType(GlassCard), findsNothing);
             expect(tester.takeException(), isNull);
           },
@@ -511,37 +513,70 @@ void main() {
       );
     }
 
-    testWidgets('MeridianCard 在 Liquid Glass 模式下渲染 MeridianGlassSurface 且零异常', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        LiquidGlassWidgets.wrap(
-          child: MeridianThemeStyleScope(
-            visualStyle: AppVisualStyle.liquidGlass,
-            glassBackdrop: LiquidGlassBackdrop.aurora,
-            child: MaterialApp(
-              theme: MeridianTheme.build(dark: false),
-              home: const Scaffold(
-                body: MeridianGlassBackground(
-                  backdrop: LiquidGlassBackdrop.aurora,
-                  dark: false,
-                  child: Center(
-                    child: MeridianCard(child: Text('玻璃卡片内容')),
+    testWidgets(
+      'MeridianCard 默认在 Liquid Glass 模式下使用 solid，显式指定 glass 时渲染 MeridianGlassSurface',
+      (tester) async {
+        await tester.pumpWidget(
+          LiquidGlassWidgets.wrap(
+            child: MeridianThemeStyleScope(
+              visualStyle: AppVisualStyle.liquidGlass,
+              glassBackdrop: LiquidGlassBackdrop.aurora,
+              child: MaterialApp(
+                theme: MeridianTheme.build(dark: false),
+                home: const Scaffold(
+                  body: MeridianGlassBackground(
+                    backdrop: LiquidGlassBackdrop.aurora,
+                    dark: false,
+                    child: Center(
+                      child: MeridianCard(child: Text('默认实色卡片')),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.byType(MeridianGlassSurface), findsOneWidget);
-      expect(find.byType(GlassContainer), findsOneWidget);
-      expect(find.byType(GlassCard), findsNothing);
-      expect(find.text('玻璃卡片内容'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        expect(find.byType(MeridianGlassSolidSurface), findsOneWidget);
+        expect(find.byType(MeridianGlassSurface), findsNothing);
+        expect(find.byType(GlassContainer), findsNothing);
+        expect(find.byType(GlassCard), findsNothing);
+        expect(find.text('默认实色卡片'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(
+          LiquidGlassWidgets.wrap(
+            child: MeridianThemeStyleScope(
+              visualStyle: AppVisualStyle.liquidGlass,
+              glassBackdrop: LiquidGlassBackdrop.aurora,
+              child: MaterialApp(
+                theme: MeridianTheme.build(dark: false),
+                home: const Scaffold(
+                  body: MeridianGlassBackground(
+                    backdrop: LiquidGlassBackdrop.aurora,
+                    dark: false,
+                    child: Center(
+                      child: MeridianCard(
+                        surface: MeridianCardSurface.glass,
+                        child: Text('玻璃卡片内容'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(MeridianGlassSurface), findsOneWidget);
+        expect(find.byType(GlassContainer), findsOneWidget);
+        expect(find.byType(GlassCard), findsNothing);
+        expect(find.text('玻璃卡片内容'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets(
       'MeridianCard(surface: solid) 渲染零着色器 MeridianGlassSolidSurface',
@@ -1308,41 +1343,45 @@ void main() {
         var cardBuildCount = 0;
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: MeridianTheme.build(dark: true, liquidGlass: true),
-            home: Scaffold(
-              body: MeridianGlassLightHost(
-                child: Stack(
-                  children: [
-                    Positioned(
-                      left: 100,
-                      top: 100,
-                      width: 240,
-                      height: 120,
-                      child: Builder(
-                        builder: (context) {
-                          lightCtrl = MeridianGlassLightScope.maybeOf(context);
-                          cardBuildCount++;
-                          return const MeridianSpecularRim(
-                            key: ValueKey('rim-card-near'),
-                            dark: true,
-                            child: SizedBox.expand(child: Text('动态追光卡片')),
-                          );
-                        },
+          MeridianThemeStyleScope(
+            visualStyle: AppVisualStyle.liquidGlass,
+            glassBackdrop: LiquidGlassBackdrop.aurora,
+            child: MaterialApp(
+              theme: MeridianTheme.build(dark: true, liquidGlass: true),
+              home: Scaffold(
+                body: MeridianGlassLightHost(
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 100,
+                        top: 100,
+                        width: 240,
+                        height: 120,
+                        child: Builder(
+                          builder: (context) {
+                            lightCtrl = MeridianGlassLightScope.maybeOf(context);
+                            cardBuildCount++;
+                            return const MeridianSpecularRim(
+                              key: ValueKey('rim-card-near'),
+                              dark: true,
+                              child: SizedBox.expand(child: Text('动态追光卡片')),
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                    const Positioned(
-                      left: 800,
-                      top: 600,
-                      width: 200,
-                      height: 100,
-                      child: MeridianSpecularRim(
-                        key: ValueKey('rim-card-far'),
-                        dark: true,
-                        child: SizedBox.expand(child: Text('远端静态卡片')),
+                      const Positioned(
+                        left: 800,
+                        top: 600,
+                        width: 200,
+                        height: 100,
+                        child: MeridianSpecularRim(
+                          key: ValueKey('rim-card-far'),
+                          dark: true,
+                          child: SizedBox.expand(child: Text('远端静态卡片')),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1402,6 +1441,141 @@ void main() {
         expect(lightCtrl!.strength, 0.0);
         expect(cardBuildCount, 1);
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'MeridianGlassLightHost 在 Material 3 模式下直接透传 child 且无监听',
+      (tester) async {
+        MeridianGlassLightController? lightCtrl;
+        await tester.pumpWidget(
+          MeridianThemeStyleScope(
+            visualStyle: AppVisualStyle.material3,
+            glassBackdrop: LiquidGlassBackdrop.aurora,
+            child: MaterialApp(
+              theme: MeridianTheme.build(dark: false),
+              home: Scaffold(
+                body: MeridianGlassLightHost(
+                  child: Builder(
+                    builder: (context) {
+                      lightCtrl = MeridianGlassLightScope.maybeOf(context);
+                      return const Text('M3内容');
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(lightCtrl, isNull);
+        expect(
+          find.descendant(
+            of: find.byType(MeridianGlassLightHost),
+            matching: find.byType(MouseRegion),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(MeridianGlassLightHost),
+            matching: find.byType(Listener),
+          ),
+          findsNothing,
+        );
+        expect(find.text('M3内容'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test('MeridianGlassLightController.updatePointer 忽略小于 2.5px 的抖动位移', () {
+      final ctrl = MeridianGlassLightController();
+      addTearDown(ctrl.dispose);
+      var notifications = 0;
+      ctrl.addListener(() => notifications++);
+
+      ctrl.updatePointer(const Offset(100, 100), pressed: false, strength: 1.0);
+      expect(notifications, 1);
+      expect(ctrl.pointerPosition, const Offset(100, 100));
+
+      // 2.0px 位移（distanceSquared = 4.0 < 6.25），应忽略。
+      ctrl.updatePointer(const Offset(102, 100), pressed: false, strength: 1.0);
+      expect(notifications, 1);
+      expect(ctrl.pointerPosition, const Offset(100, 100));
+
+      // 再移动 1.0px，相对上次基准位移为 3.0px（distanceSquared = 9.0 >= 6.25），应触发。
+      ctrl.updatePointer(const Offset(103, 100), pressed: false, strength: 1.0);
+      expect(notifications, 2);
+      expect(ctrl.pointerPosition, const Offset(103, 100));
+
+      // 按压态变化即使位移为 0 也立即通知。
+      ctrl.updatePointer(const Offset(103, 100), pressed: true, strength: 1.0);
+      expect(notifications, 3);
+      expect(ctrl.isPressed, isTrue);
+    });
+
+    testWidgets(
+      'ActiveListenableBuilder 仅在 TickerMode 激活时订阅并同步状态',
+      (tester) async {
+        final counter = ValueNotifier<int>(0);
+        final other = ValueNotifier<int>(10);
+        addTearDown(counter.dispose);
+        addTearDown(other.dispose);
+        var buildCount = 0;
+
+        Widget buildHost({
+          required bool active,
+          required ValueNotifier<int> target,
+        }) {
+          return MaterialApp(
+            home: TickerMode(
+              enabled: active,
+              child: ActiveListenableBuilder(
+                listenable: target,
+                builder: (context, _) {
+                  buildCount++;
+                  return Text('val=${target.value}');
+                },
+              ),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildHost(active: true, target: counter));
+        expect(buildCount, 1);
+        expect(find.text('val=0'), findsOneWidget);
+
+        counter.value = 1;
+        await tester.pump();
+        expect(buildCount, 2);
+        expect(find.text('val=1'), findsOneWidget);
+
+        // 切到后台：立即取消订阅，后续更新零重建。
+        await tester.pumpWidget(buildHost(active: false, target: counter));
+        final pausedBuilds = buildCount;
+        counter.value = 2;
+        counter.value = 3;
+        await tester.pump();
+        expect(buildCount, pausedBuilds);
+        expect(find.text('val=1'), findsOneWidget);
+
+        // 切回前台：重新订阅并触发单次重建同步最新值。
+        await tester.pumpWidget(buildHost(active: true, target: counter));
+        expect(buildCount, pausedBuilds + 1);
+        expect(find.text('val=3'), findsOneWidget);
+
+        // 切换 listenable 实例：旧实例不再触发，新实例正常触发。
+        await tester.pumpWidget(buildHost(active: true, target: other));
+        final swappedBuilds = buildCount;
+        expect(find.text('val=10'), findsOneWidget);
+        counter.value = 99;
+        await tester.pump();
+        expect(buildCount, swappedBuilds);
+        other.value = 11;
+        await tester.pump();
+        expect(buildCount, swappedBuilds + 1);
+        expect(find.text('val=11'), findsOneWidget);
       },
     );
   });

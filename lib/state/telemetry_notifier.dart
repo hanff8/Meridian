@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
@@ -17,10 +18,12 @@ import '../core/models/telemetry_snapshot.dart';
 class TelemetryNotifier extends ChangeNotifier {
   TelemetryNotifier() {
     _seedZeroTraffic();
+    _syncChannelNotifiers();
   }
 
   static const int maxTrafficSamples = 60;
   static const int _maxTrackedIds = 10000;
+  static const Duration _dnsCoalesceWindow = Duration(milliseconds: 120);
 
   /// DNS 记录环形上限。DNS 解析远高于连接数，但界面只需要近期样本；
   /// 500 条足够覆盖一次排障会话，又不会无限增长。
@@ -42,6 +45,85 @@ class TelemetryNotifier extends ChangeNotifier {
 
   int _dnsRevision = 0;
   int get dnsRevision => _dnsRevision;
+
+  int _metricsRevision = 0;
+  int get metricsRevision => _metricsRevision;
+
+  final ValueNotifier<int> _trafficTickNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> _connectionsRevisionNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> _closedConnectionsRevisionNotifier =
+      ValueNotifier<int>(0);
+  final ValueNotifier<int> _dnsRevisionNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> _metricsRevisionNotifier = ValueNotifier<int>(0);
+
+  ValueListenable<int> get trafficTickListenable => _trafficTickNotifier;
+  ValueListenable<int> get connectionsRevisionListenable =>
+      _connectionsRevisionNotifier;
+  ValueListenable<int> get closedConnectionsRevisionListenable =>
+      _closedConnectionsRevisionNotifier;
+  ValueListenable<int> get dnsRevisionListenable => _dnsRevisionNotifier;
+  ValueListenable<int> get metricsRevisionListenable => _metricsRevisionNotifier;
+
+  Timer? _dnsCoalesceTimer;
+  bool _pendingDnsNotify = false;
+  bool _disposed = false;
+
+  void _syncChannelNotifiers() {
+    if (_disposed) return;
+    if (_trafficTickNotifier.value != _trafficRevision) {
+      _trafficTickNotifier.value = _trafficRevision;
+    }
+    if (_connectionsRevisionNotifier.value != _connectionsRevision) {
+      _connectionsRevisionNotifier.value = _connectionsRevision;
+    }
+    if (_closedConnectionsRevisionNotifier.value !=
+        _closedConnectionsRevision) {
+      _closedConnectionsRevisionNotifier.value = _closedConnectionsRevision;
+    }
+    if (_dnsRevisionNotifier.value != _dnsRevision) {
+      _dnsRevisionNotifier.value = _dnsRevision;
+    }
+    if (_metricsRevisionNotifier.value != _metricsRevision) {
+      _metricsRevisionNotifier.value = _metricsRevision;
+    }
+  }
+
+  void _scheduleDnsNotify() {
+    if (_disposed) return;
+    if (_dnsCoalesceTimer == null) {
+      notifyListeners();
+      _dnsCoalesceTimer = Timer(_dnsCoalesceWindow, () {
+        _dnsCoalesceTimer = null;
+        if (_disposed) return;
+        if (_pendingDnsNotify) {
+          _pendingDnsNotify = false;
+          notifyListeners();
+        }
+      });
+    } else {
+      _pendingDnsNotify = true;
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    _syncChannelNotifiers();
+    super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _dnsCoalesceTimer?.cancel();
+    _dnsCoalesceTimer = null;
+    _trafficTickNotifier.dispose();
+    _connectionsRevisionNotifier.dispose();
+    _closedConnectionsRevisionNotifier.dispose();
+    _dnsRevisionNotifier.dispose();
+    _metricsRevisionNotifier.dispose();
+    super.dispose();
+  }
 
   int _currentUpBps = 0;
   int get currentUpBps => _currentUpBps;
@@ -113,16 +195,22 @@ class TelemetryNotifier extends ChangeNotifier {
       _activeDnsRecordsCache = const [];
       _closedDnsRecordsCache = const [];
     } else {
-      final all = _dnsRecords.values
-          .toList(growable: false)
-          .reversed
-          .toList(growable: false);
-      _dnsRecordsCache = List<DnsConnectionRecord>.unmodifiable(all);
-      _activeDnsRecordsCache = List<DnsConnectionRecord>.unmodifiable(
-        all.where((r) => r.isActive),
+      final values = _dnsRecords.values.toList(growable: false);
+      final all = <DnsConnectionRecord>[];
+      final active = <DnsConnectionRecord>[];
+      final closed = <DnsConnectionRecord>[];
+      for (var i = values.length - 1; i >= 0; i--) {
+        final record = values[i];
+        all.add(record);
+        if (record.isActive) active.add(record);
+        if (record.isClosed) closed.add(record);
+      }
+      _dnsRecordsCache = UnmodifiableListView<DnsConnectionRecord>(all);
+      _activeDnsRecordsCache = UnmodifiableListView<DnsConnectionRecord>(
+        active,
       );
-      _closedDnsRecordsCache = List<DnsConnectionRecord>.unmodifiable(
-        all.where((r) => r.isClosed),
+      _closedDnsRecordsCache = UnmodifiableListView<DnsConnectionRecord>(
+        closed,
       );
     }
     _dnsRecordsDirty = false;
@@ -177,6 +265,7 @@ class TelemetryNotifier extends ChangeNotifier {
     _sessionUploadBytes = 0;
     _sessionDownloadBytes = 0;
     _seedZeroTraffic();
+    _metricsRevision++;
     notifyListeners();
   }
 
@@ -186,6 +275,7 @@ class TelemetryNotifier extends ChangeNotifier {
     _archiveVanishedConnections(const []);
     _settleActiveDnsRecords();
     _resetLiveData();
+    _metricsRevision++;
     notifyListeners();
   }
 
@@ -257,10 +347,12 @@ class TelemetryNotifier extends ChangeNotifier {
   }
 
   /// 记录一次采样。值未变化（含峰值）时仍追加样本，但不触发通知。
-  void recordTrafficSample(int upBps, int downBps) {
+  void recordTrafficSample(int upBps, int downBps, {bool notify = true}) {
     final now = DateTime.now();
     _lastTrafficWsTick = now;
-    if (_appendTrafficSample(upBps, downBps, now)) notifyListeners();
+    if (_appendTrafficSample(upBps, downBps, now) && notify) {
+      notifyListeners();
+    }
   }
 
   bool _appendTrafficSample(int upBps, int downBps, DateTime now) {
@@ -317,6 +409,7 @@ class TelemetryNotifier extends ChangeNotifier {
     _sessionDownloadBytes = sessionDownloadBytes;
     _coreMemoryBytes = coreMemoryBytes;
     _appMemoryBytes = appMemoryBytes;
+    _metricsRevision++;
     notifyListeners();
   }
 
@@ -381,9 +474,10 @@ class TelemetryNotifier extends ChangeNotifier {
   ];
 
   /// 引擎日志与 Clash WS 可能送来同一事件，共用会话内的有界去重集合。
-  void ingestLog(String message) {
+  /// 返回本次是否变更了 DNS 记录。
+  bool ingestLog(String message, {bool notify = true}) {
     final text = message.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty) return false;
     final lower = text.toLowerCase();
     final contextId = _logContextIdPattern.firstMatch(text)?.group(1);
 
@@ -416,7 +510,25 @@ class TelemetryNotifier extends ChangeNotifier {
     // 域名、类型与解析结果。
     final dnsEvent = DnsLogParser.parse(text);
     if (dnsEvent != null) {
-      recordDnsEvent(dnsEvent);
+      final changed = _recordDnsEventInternal(dnsEvent);
+      if (changed && notify) {
+        _scheduleDnsNotify();
+      }
+      return changed;
+    }
+    return false;
+  }
+
+  /// 批量消费引擎日志：内部逐行禁用通知，仅在 DNS 记录发生变更时合并触发一次通知。
+  void ingestLogsBatch(Iterable<String> messages) {
+    var dnsChanged = false;
+    for (final message in messages) {
+      if (ingestLog(message, notify: false)) {
+        dnsChanged = true;
+      }
+    }
+    if (dnsChanged) {
+      _scheduleDnsNotify();
     }
   }
 
@@ -424,6 +536,7 @@ class TelemetryNotifier extends ChangeNotifier {
   bool noteRequest(String contextId) {
     if (!_seenConnectionIds.add(contextId)) return false;
     _totalRequests++;
+    _metricsRevision++;
     _trim(_seenConnectionIds);
     return true;
   }
@@ -431,12 +544,14 @@ class TelemetryNotifier extends ChangeNotifier {
   /// 没有上下文 id 的请求日志（只数 `connection from` 的一行）。
   void incrementRequest() {
     _totalRequests++;
+    _metricsRevision++;
   }
 
   /// DNS 查询去重：同一上下文 id 的 A/AAAA 多条记录只计一次。
   bool noteDnsContext(String contextId) {
     if (!_seenDnsContexts.add(contextId)) return false;
     _totalDnsQueries++;
+    _metricsRevision++;
     _trim(_seenDnsContexts);
     return true;
   }
@@ -444,6 +559,7 @@ class TelemetryNotifier extends ChangeNotifier {
   /// 没有上下文 id 的 DNS 日志逐条计数。
   void incrementDnsQuery() {
     _totalDnsQueries++;
+    _metricsRevision++;
   }
 
   /// 记录一条由内核日志解析出的 DNS 事件。
@@ -451,14 +567,19 @@ class TelemetryNotifier extends ChangeNotifier {
   /// 有上下文 id 的事件按 id 合并（一次解析的 match / exchanged /
   /// lookup succeed 多行归一）；没有 id 的日志（应用自身或旧格式）各自
   /// 生成独立 id，避免不同查询互相覆盖。
-  void recordDnsEvent(DnsConnectionRecord event) {
+  void recordDnsEvent(DnsConnectionRecord event, {bool notify = true}) {
+    if (!_recordDnsEventInternal(event)) return;
+    if (notify) _scheduleDnsNotify();
+  }
+
+  bool _recordDnsEventInternal(DnsConnectionRecord event) {
     var record = event;
     if (record.id.trim().isEmpty) {
       record = record.copyWith(id: 'log-${++_dnsEventSeq}');
     }
-    if (!_mergeDnsRecord(record)) return;
+    if (!_mergeDnsRecord(record)) return false;
     _trimDnsRecords();
-    notifyListeners();
+    return true;
   }
 
   /// 把 Clash API `/connections` 里的 DNS 连接并入记录列表。

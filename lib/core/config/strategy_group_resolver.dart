@@ -11,9 +11,59 @@ class StrategyGroupResolver {
   List<ProxyGroup>? _cached;
   String _cacheKey = '';
 
+  String? _lastKcId;
+  KernelConfigMode? _lastKcMode;
+  DateTime? _lastKcUpdatedAt;
+  Map<String, String>? _lastKcSelections;
+  StrategyGroupSpec? _lastKcStrategyGroups;
+  List<String>? _lastKcActiveNodeTags;
+
   void invalidate() {
     _cached = null;
     _cacheKey = '';
+    _lastKcId = null;
+    _lastKcMode = null;
+    _lastKcUpdatedAt = null;
+    _lastKcSelections = null;
+    _lastKcStrategyGroups = null;
+    _lastKcActiveNodeTags = null;
+  }
+
+  bool _matchesFastKernelConfig(
+    KernelConfig config,
+    List<ProxyNode> activeNodes,
+  ) {
+    if (_cached == null) return false;
+    if (_lastKcId != config.id ||
+        _lastKcMode != config.mode ||
+        _lastKcUpdatedAt != config.updatedAt ||
+        !identical(_lastKcStrategyGroups, config.managed.strategyGroups)) {
+      return false;
+    }
+    final prevSel = _lastKcSelections;
+    final nextSel = config.selectedOutboundsByGroup;
+    if (prevSel == null || prevSel.length != nextSel.length) return false;
+    for (final entry in nextSel.entries) {
+      if (prevSel[entry.key] != entry.value) return false;
+    }
+    final prevTags = _lastKcActiveNodeTags;
+    if (prevTags == null || prevTags.length != activeNodes.length) return false;
+    for (var i = 0; i < activeNodes.length; i++) {
+      if (prevTags[i] != activeNodes[i].tag) return false;
+    }
+    return true;
+  }
+
+  void _rememberFastKernelConfig(
+    KernelConfig config,
+    List<ProxyNode> activeNodes,
+  ) {
+    _lastKcId = config.id;
+    _lastKcMode = config.mode;
+    _lastKcUpdatedAt = config.updatedAt;
+    _lastKcSelections = Map<String, String>.of(config.selectedOutboundsByGroup);
+    _lastKcStrategyGroups = config.managed.strategyGroups;
+    _lastKcActiveNodeTags = [for (final n in activeNodes) n.tag];
   }
 
   /// 基于新版 [KernelConfig] 与编译产物解析离线策略组。
@@ -31,9 +81,16 @@ class StrategyGroupResolver {
     }
     if (config == null) return const [];
 
+    if (_matchesFastKernelConfig(config, activeNodes)) {
+      return _cached!;
+    }
+
     final key = _keyForKernelConfig(config, activeNodes);
     final cached = _cached;
-    if (cached != null && _cacheKey == key) return cached;
+    if (cached != null && _cacheKey == key) {
+      _rememberFastKernelConfig(config, activeNodes);
+      return cached;
+    }
 
     List<ProxyGroup> parsed = const [];
     try {
@@ -67,6 +124,7 @@ class StrategyGroupResolver {
         ? _fallbackForNodes(config, activeNodes)
         : parsed;
     _cached = resolved;
+    _rememberFastKernelConfig(config, activeNodes);
     return resolved;
   }
 
@@ -76,11 +134,30 @@ class StrategyGroupResolver {
   ) {
     final selectedByGroup = config.selectedOutboundsByGroup.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
-    return 'kc|${config.id}|${config.mode.id}'
-        '|${config.updatedAt.millisecondsSinceEpoch}'
-        '|${jsonEncode([for (final e in selectedByGroup) [e.key, e.value]])}'
-        '|${jsonEncode(config.managed.strategyGroups.toJson())}'
-        '|${activeNodes.map((n) => n.tag).join(',')}';
+    final buf = StringBuffer('kc|')
+      ..write(config.id)
+      ..write('|')
+      ..write(config.mode.id)
+      ..write('|')
+      ..write(config.updatedAt.millisecondsSinceEpoch)
+      ..write('|');
+    for (final entry in selectedByGroup) {
+      buf
+        ..write(entry.key)
+        ..write('=')
+        ..write(entry.value)
+        ..write(';');
+    }
+    buf
+      ..write('|')
+      ..write(jsonEncode(config.managed.strategyGroups.toJson()))
+      ..write('|');
+    for (final node in activeNodes) {
+      buf
+        ..write(node.tag)
+        ..write(',');
+    }
+    return buf.toString();
   }
 
   List<ProxyGroup> _fallbackForNodes(
