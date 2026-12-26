@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/config/node_badge.dart';
 import '../../core/models/proxy_node.dart';
@@ -220,6 +221,12 @@ class _NodesScreenState extends State<NodesScreen> {
     widget.controller.setGridView('nodes', value);
   }
 
+  void _enterReorderMode() {
+    if (_reordering) return;
+    HapticFeedback.mediumImpact();
+    setState(() => _reordering = true);
+  }
+
   void _moveGroup(List<ProxyGroup> groups, int fromIndex, int toIndex) {
     if (fromIndex < 0 ||
         toIndex < 0 ||
@@ -253,110 +260,117 @@ class _NodesScreenState extends State<NodesScreen> {
         return Padding(
           key: ValueKey('reorder-group-${group.name}'),
           padding: const EdgeInsets.only(bottom: 10),
-          child: MeridianCard(
-            surface: MeridianCardSurface.solid,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            radius: MeridianTheme.radiusCard,
-            child: Row(
-              children: [
-                ReorderableDragStartListener(
-                  index: index,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.grab,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Icon(
-                        Icons.drag_indicator_rounded,
-                        size: 20,
-                        color: mc.inkMuted,
+          child: ReorderableDelayedDragStartListener(
+            index: index,
+            child: MeridianCard(
+              surface: MeridianCardSurface.solid,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              radius: MeridianTheme.radiusCard,
+              child: Row(
+                children: [
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.grab,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Icon(
+                          Icons.drag_indicator_rounded,
+                          size: 20,
+                          color: mc.inkMuted,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                StrategyGroupAvatar(
-                  tag: group.name,
-                  customIconKey: ctrl.strategyGroupIconKey(group.name),
-                  groupType: group.type,
-                  size: 34,
-                  borderRadius: 10,
-                  backgroundColor: mc.accentSoft,
-                  iconColor: mc.accent,
-                  borderColor: mc.accent.withValues(alpha: 0.22),
-                  useTagFallback: false,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        group.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: mc.inkPrimary,
+                  StrategyGroupAvatar(
+                    tag: group.name,
+                    customIconKey: ctrl.strategyGroupIconKey(group.name),
+                    groupType: group.type,
+                    size: 34,
+                    borderRadius: 10,
+                    backgroundColor: mc.accentSoft,
+                    iconColor: mc.accent,
+                    borderColor: mc.accent.withValues(alpha: 0.22),
+                    useTagFallback: false,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          group.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: mc.inkPrimary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: mc.surfaceRecessed,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: mc.borderSubtle),
-                            ),
-                            child: Text(
-                              group.type,
-                              style: MeridianTheme.tabular(
-                                size: 11,
-                                weight: FontWeight.w600,
-                                color: mc.inkSecondary,
+                        const SizedBox(height: 3),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: mc.surfaceRecessed,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: mc.borderSubtle),
+                              ),
+                              child: Text(
+                                group.type,
+                                style: MeridianTheme.tabular(
+                                  size: 11,
+                                  weight: FontWeight.w600,
+                                  color: mc.inkSecondary,
+                                ),
                               ),
                             ),
-                          ),
-                          Text(
-                            '${group.all.length} 个成员',
-                            style: MeridianTheme.tabular(
-                              size: 11.5,
-                              color: mc.inkMuted,
+                            Text(
+                              '${group.all.length} 个成员',
+                              style: MeridianTheme.tabular(
+                                size: 11.5,
+                                color: mc.inkMuted,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                _CardActionIcon(
-                  key: ValueKey('move-group-up-${group.name}'),
-                  icon: Icons.arrow_upward_rounded,
-                  tooltip: '上移',
-                  color: index == 0 ? mc.inkMuted.withValues(alpha: 0.4) : mc.inkSecondary,
-                  onTap: index == 0 ? null : () => _moveGroup(groups, index, index - 1),
-                ),
-                const SizedBox(width: 2),
-                _CardActionIcon(
-                  key: ValueKey('move-group-down-${group.name}'),
-                  icon: Icons.arrow_downward_rounded,
-                  tooltip: '下移',
-                  color: index == groups.length - 1
-                      ? mc.inkMuted.withValues(alpha: 0.4)
-                      : mc.inkSecondary,
-                  onTap: index == groups.length - 1
-                      ? null
-                      : () => _moveGroup(groups, index, index + 1),
-                ),
-              ],
+                  _CardActionIcon(
+                    key: ValueKey('move-group-up-${group.name}'),
+                    icon: Icons.arrow_upward_rounded,
+                    tooltip: '上移',
+                    color: index == 0
+                        ? mc.inkMuted.withValues(alpha: 0.4)
+                        : mc.inkSecondary,
+                    onTap: index == 0
+                        ? null
+                        : () => _moveGroup(groups, index, index - 1),
+                  ),
+                  const SizedBox(width: 2),
+                  _CardActionIcon(
+                    key: ValueKey('move-group-down-${group.name}'),
+                    icon: Icons.arrow_downward_rounded,
+                    tooltip: '下移',
+                    color: index == groups.length - 1
+                        ? mc.inkMuted.withValues(alpha: 0.4)
+                        : mc.inkSecondary,
+                    onTap: index == groups.length - 1
+                        ? null
+                        : () => _moveGroup(groups, index, index + 1),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -386,6 +400,7 @@ class _NodesScreenState extends State<NodesScreen> {
         onDelete: custom == null ? null : () => _confirmDeleteGroup(custom),
         expanded: query.isNotEmpty || _expandedGroups.contains(entry.group.name),
         onToggle: () => _toggleGroup(entry.group.name),
+        onEnterReorder: _enterReorderMode,
       ),
     );
   }
@@ -723,107 +738,95 @@ class _NodesScreenState extends State<NodesScreen> {
                   : '${visibleGroups.length}/${groups.length} 组命中',
             ),
             actions: [
-              Builder(
-                builder: (context) {
-                  final compactHeader = MediaQuery.sizeOf(context).width < 480;
-                  final resetAction = _reordering &&
-                          ctrl.strategyGroupOrder.isNotEmpty
-                      ? (compactHeader
-                            ? IconButton(
-                                key: const ValueKey('nodes-reorder-reset'),
-                                tooltip: '恢复默认',
-                                onPressed: ctrl.resetStrategyGroupOrder,
-                                icon: const Icon(
-                                  Icons.restore_rounded,
-                                  size: 18,
-                                ),
-                                color: mc.inkSecondary,
-                                style: IconButton.styleFrom(
-                                  minimumSize: const Size(36, 36),
-                                  padding: EdgeInsets.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              )
-                            : TextButton.icon(
-                                key: const ValueKey('nodes-reorder-reset'),
-                                onPressed: ctrl.resetStrategyGroupOrder,
-                                icon: const Icon(
-                                  Icons.restore_rounded,
-                                  size: 16,
-                                ),
-                                label: const Text('恢复默认'),
-                                style: TextButton.styleFrom(
-                                  minimumSize: const Size(0, 40),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
+              if (_reordering)
+                Builder(
+                  builder: (context) {
+                    final compactHeader = MediaQuery.sizeOf(context).width < 480;
+                    final resetAction = ctrl.strategyGroupOrder.isNotEmpty
+                        ? (compactHeader
+                              ? IconButton(
+                                  key: const ValueKey('nodes-reorder-reset'),
+                                  tooltip: '恢复默认',
+                                  onPressed: ctrl.resetStrategyGroupOrder,
+                                  icon: const Icon(
+                                    Icons.restore_rounded,
+                                    size: 18,
                                   ),
-                                ),
-                              ))
-                      : null;
-                  final toggleAction = compactHeader
-                      ? IconButton(
-                          key: const ValueKey('nodes-reorder-toggle'),
-                          tooltip: _reordering ? '完成排序' : '调整顺序',
-                          onPressed: () =>
-                              setState(() => _reordering = !_reordering),
-                          icon: Icon(
-                            _reordering
-                                ? Icons.check_rounded
-                                : Icons.swap_vert_rounded,
-                            size: 18,
-                          ),
-                          color: _reordering ? mc.accent : mc.inkSecondary,
-                          style: IconButton.styleFrom(
-                            backgroundColor: _reordering
-                                ? mc.accentSoft
-                                : mc.surface,
-                            side: BorderSide(
-                              color: _reordering
-                                  ? mc.accent.withValues(alpha: 0.4)
-                                  : mc.border,
+                                  color: mc.inkSecondary,
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size(36, 36),
+                                    padding: EdgeInsets.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                )
+                              : TextButton.icon(
+                                  key: const ValueKey('nodes-reorder-reset'),
+                                  onPressed: ctrl.resetStrategyGroupOrder,
+                                  icon: const Icon(
+                                    Icons.restore_rounded,
+                                    size: 16,
+                                  ),
+                                  label: const Text('恢复默认'),
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(0, 40),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                  ),
+                                ))
+                        : null;
+                    final doneAction = compactHeader
+                        ? IconButton(
+                            key: const ValueKey('nodes-reorder-done'),
+                            tooltip: '完成排序',
+                            onPressed: () =>
+                                setState(() => _reordering = false),
+                            icon: const Icon(Icons.check_rounded, size: 18),
+                            color: mc.accent,
+                            style: IconButton.styleFrom(
+                              backgroundColor: mc.accentSoft,
+                              side: BorderSide(
+                                color: mc.accent.withValues(alpha: 0.4),
+                              ),
+                              minimumSize: const Size(36, 36),
+                              padding: EdgeInsets.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
                             ),
-                            minimumSize: const Size(36, 36),
-                            padding: EdgeInsets.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        )
-                      : OutlinedButton.icon(
-                          key: const ValueKey('nodes-reorder-toggle'),
-                          onPressed: () =>
-                              setState(() => _reordering = !_reordering),
-                          icon: Icon(
-                            _reordering
-                                ? Icons.check_rounded
-                                : Icons.swap_vert_rounded,
-                            size: 16,
-                          ),
-                          label: Text(
-                            _reordering ? '完成排序' : '调整顺序',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                          )
+                        : OutlinedButton.icon(
+                            key: const ValueKey('nodes-reorder-done'),
+                            onPressed: () =>
+                                setState(() => _reordering = false),
+                            icon: const Icon(Icons.check_rounded, size: 16),
+                            label: const Text(
+                              '完成排序',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 40),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                          ),
-                        );
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (resetAction != null) ...[
-                        resetAction,
-                        const SizedBox(width: 6),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 40),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                            ),
+                          );
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (resetAction != null) ...[
+                          resetAction,
+                          const SizedBox(width: 6),
+                        ],
+                        doneAction,
                       ],
-                      toggleAction,
-                    ],
-                  );
-                },
-              ),
+                    );
+                  },
+                ),
               FilledButton.icon(
                 key: const ValueKey('add-strategy-group'),
                 onPressed: _openCreateGroup,
@@ -1332,6 +1335,7 @@ class _GroupCard extends StatelessWidget {
     required this.nodeByTag,
     required this.expanded,
     required this.onToggle,
+    this.onEnterReorder,
     this.customGroup,
     this.onEdit,
     this.onDelete,
@@ -1344,6 +1348,7 @@ class _GroupCard extends StatelessWidget {
   final Map<String, ProxyNode> nodeByTag;
   final bool expanded;
   final VoidCallback onToggle;
+  final VoidCallback? onEnterReorder;
 
   /// 非空表示这是用户在 App 内创建的策略组，卡片显示「自定义」徽章
   /// 与编辑 / 删除入口；订阅自带的组只读。
@@ -1421,6 +1426,7 @@ class _GroupCard extends StatelessWidget {
           bottom: expanded ? Radius.zero : const Radius.circular(16),
         ),
         onTap: onToggle,
+        onLongPress: onEnterReorder,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
           child: LayoutBuilder(

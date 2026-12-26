@@ -262,11 +262,18 @@ void main() {
   });
 
   group('控制台磁贴自定义编辑模式', () {
-    testWidgets('隐藏、恢复、调整尺寸与恢复默认', (tester) async {
+    testWidgets('常态隐藏编辑按钮，长按磁贴进入编辑模式并支持隐藏、恢复、调整尺寸与恢复默认', (tester) async {
       await showDashboard(tester, 1280, height: 900);
 
-      await tester.tap(find.byKey(const ValueKey('dashboard-edit-tiles')));
+      // 常态不渲染「编辑磁贴」按钮
+      expect(find.text('编辑磁贴'), findsNothing);
+      expect(find.byKey(const ValueKey('dashboard-edit-tiles')), findsNothing);
+      expect(find.byKey(const ValueKey('dashboard-edit-done')), findsNothing);
+
+      // 长按任意磁贴进入编辑模式
+      await tester.longPress(find.text('当前出口'));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('dashboard-edit-done')), findsOneWidget);
       expect(find.text('完成'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
@@ -325,6 +332,21 @@ void main() {
         DashboardTileSize.compact,
       );
 
+      // 自定义布局下退出编辑后再长按仍能重新进入编辑模式
+      final doneBeforeRelong = find.byKey(const ValueKey('dashboard-edit-done'));
+      await tester.ensureVisible(doneBeforeRelong);
+      await tester.pumpAndSettle();
+      await tester.tap(doneBeforeRelong);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('dashboard-edit-done')), findsNothing);
+      expect(find.text('编辑磁贴'), findsNothing);
+      final metricsTile = find.text('内存占用');
+      await tester.ensureVisible(metricsTile);
+      await tester.pumpAndSettle();
+      await tester.longPress(metricsTile);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('dashboard-edit-done')), findsOneWidget);
+
       // 恢复默认
       final resetBtn = find.byKey(const ValueKey('dashboard-reset-tiles'));
       await tester.ensureVisible(resetBtn);
@@ -333,13 +355,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.hasCustomDashboardLayout, isFalse);
       expect(controller.dashboardTiles, kDefaultDashboardLayout);
+
+      // 完成退出编辑模式后头部恢复精简
+      final doneAfterReset = find.byKey(const ValueKey('dashboard-edit-done'));
+      await tester.ensureVisible(doneAfterReset);
+      await tester.pumpAndSettle();
+      await tester.tap(doneAfterReset);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('dashboard-edit-done')), findsNothing);
+      expect(find.text('编辑磁贴'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('拖拽重排磁贴顺序', (tester) async {
       await showDashboard(tester, 1280, height: 960);
 
-      await tester.tap(find.byKey(const ValueKey('dashboard-edit-tiles')));
+      await tester.longPress(find.text('当前出口'));
       await tester.pumpAndSettle();
 
       final initialOrder = controller.dashboardTiles.map((t) => t.id).toList();
@@ -367,8 +398,9 @@ void main() {
     for (final width in [360.0, 768.0, 1280.0]) {
       testWidgets('编辑模式在宽度 $width 下零溢出', (tester) async {
         await showDashboard(tester, width, height: 900);
-        await tester.tap(find.byKey(const ValueKey('dashboard-edit-tiles')));
+        await tester.longPress(find.text('当前出口'));
         await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('dashboard-edit-done')), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
