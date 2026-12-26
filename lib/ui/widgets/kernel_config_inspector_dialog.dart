@@ -2,15 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../../core/compiler/singbox_compile_result.dart';
 import '../../core/config/kernel_config_inspector_model.dart';
+import '../../core/models/dns_route_options.dart';
 import '../../core/models/kernel_config.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
+import 'categorized_outbound_picker.dart';
 import 'json_code_viewer.dart';
 import 'kernel_config_item_dialogs.dart';
 import 'kernel_config_section_cards.dart';
 import 'meridian_components.dart';
 import 'meridian_dialog.dart';
+import 'rule_set_picker.dart';
 
 /// 卡片化内核配置检视与可视化编辑器弹窗。
 ///
@@ -330,6 +333,14 @@ class _KernelConfigInspectorDialogState
     }
   }
 
+  Map<String, dynamic>? _ruleSetEntryToSingBoxMap(RouteRuleSetEntry entry) {
+    return buildRouteRuleSetEntry(
+      entry,
+      outboundTags: _draft.outboundTags.toSet(),
+      requireExistingTags: true,
+    );
+  }
+
   List<Map<String, dynamic>> _extractMapList(dynamic raw) {
     if (raw is! List) return const <Map<String, dynamic>>[];
     return [
@@ -340,6 +351,13 @@ class _KernelConfigInspectorDialogState
 
   Widget _buildSectionCard(String key, Map<String, dynamic> map) {
     final value = map[key];
+    final outboundPartitions = partitionOutboundsFromConfigList(
+      _extractMapList(map['outbounds']),
+    );
+    final combinedRuleSetTags = <String>{
+      ..._draft.ruleSetTags,
+      ...widget.controller.availableRuleSetTags,
+    }.toList(growable: false);
     switch (key) {
       case 'log':
         return KernelConfigLogCard(
@@ -430,8 +448,10 @@ class _KernelConfigInspectorDialogState
               context,
               isDns: true,
               outboundTags: _draft.outboundTags,
+              strategyGroupTags: outboundPartitions.strategyGroups,
+              nodeTags: outboundPartitions.proxyNodes,
               dnsTags: _draft.dnsServerTags,
-              ruleSetTags: _draft.ruleSetTags,
+              ruleSetTags: combinedRuleSetTags,
             );
             if (added == null || !mounted) return;
             _mutate(() => _draft.upsertDnsRule(null, added));
@@ -442,8 +462,10 @@ class _KernelConfigInspectorDialogState
               initial: rules[index],
               isDns: true,
               outboundTags: _draft.outboundTags,
+              strategyGroupTags: outboundPartitions.strategyGroups,
+              nodeTags: outboundPartitions.proxyNodes,
               dnsTags: _draft.dnsServerTags,
-              ruleSetTags: _draft.ruleSetTags,
+              ruleSetTags: combinedRuleSetTags,
             );
             if (updated == null || !mounted) return;
             _mutate(() => _draft.upsertDnsRule(index, updated));
@@ -508,12 +530,21 @@ class _KernelConfigInspectorDialogState
             );
           }),
           onAddRuleSet: () async {
-            final added = await showRuleSetItemEditorDialog(
+            final picked = await showRuleSetStorePickerDialog(
               context,
-              outboundTags: _draft.outboundTags,
+              storeEntries: widget.controller.settings.routeRuleSets,
+              existingTags: _draft.ruleSetTags.toSet(),
             );
-            if (added == null || !mounted) return;
-            _mutate(() => _draft.upsertRuleSet(null, added));
+            if (picked == null || !mounted) return;
+            final entryMap = _ruleSetEntryToSingBoxMap(picked);
+            if (entryMap == null) {
+              setState(() {
+                _statusMessage = '规则集「${picked.tag}」缺少 URL 或本地路径，无法引用';
+                _statusIsError = true;
+              });
+              return;
+            }
+            _mutate(() => _draft.upsertRuleSet(null, entryMap));
           },
           onEditRuleSet: (index) async {
             final updated = await showRuleSetItemEditorDialog(
@@ -531,8 +562,10 @@ class _KernelConfigInspectorDialogState
               context,
               isDns: false,
               outboundTags: _draft.outboundTags,
+              strategyGroupTags: outboundPartitions.strategyGroups,
+              nodeTags: outboundPartitions.proxyNodes,
               dnsTags: _draft.dnsServerTags,
-              ruleSetTags: _draft.ruleSetTags,
+              ruleSetTags: combinedRuleSetTags,
             );
             if (added == null || !mounted) return;
             _mutate(() => _draft.upsertRouteRule(null, added));
@@ -543,8 +576,10 @@ class _KernelConfigInspectorDialogState
               initial: rules[index],
               isDns: false,
               outboundTags: _draft.outboundTags,
+              strategyGroupTags: outboundPartitions.strategyGroups,
+              nodeTags: outboundPartitions.proxyNodes,
               dnsTags: _draft.dnsServerTags,
-              ruleSetTags: _draft.ruleSetTags,
+              ruleSetTags: combinedRuleSetTags,
             );
             if (updated == null || !mounted) return;
             _mutate(() => _draft.upsertRouteRule(index, updated));

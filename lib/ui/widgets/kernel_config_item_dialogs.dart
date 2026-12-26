@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
+import 'categorized_outbound_picker.dart';
 import 'meridian_dialog.dart';
+import 'rule_set_picker.dart';
 
 const JsonEncoder _prettyJsonEncoder = JsonEncoder.withIndent('  ');
 
@@ -128,6 +130,8 @@ Future<Map<String, dynamic>?> showSingBoxRuleEditorDialog(
   Map<String, dynamic>? initial,
   required bool isDns,
   List<String> outboundTags = const <String>[],
+  List<String>? strategyGroupTags,
+  List<String>? nodeTags,
   List<String> dnsTags = const <String>[],
   List<String> ruleSetTags = const <String>[],
 }) {
@@ -137,6 +141,8 @@ Future<Map<String, dynamic>?> showSingBoxRuleEditorDialog(
       initial: initial,
       isDns: isDns,
       outboundTags: outboundTags,
+      strategyGroupTags: strategyGroupTags,
+      nodeTags: nodeTags,
       dnsTags: dnsTags,
       ruleSetTags: ruleSetTags,
     ),
@@ -1368,6 +1374,8 @@ class _SingBoxRuleEditorDialog extends StatefulWidget {
     this.initial,
     required this.isDns,
     required this.outboundTags,
+    this.strategyGroupTags,
+    this.nodeTags,
     required this.dnsTags,
     required this.ruleSetTags,
   });
@@ -1375,6 +1383,8 @@ class _SingBoxRuleEditorDialog extends StatefulWidget {
   final Map<String, dynamic>? initial;
   final bool isDns;
   final List<String> outboundTags;
+  final List<String>? strategyGroupTags;
+  final List<String>? nodeTags;
   final List<String> dnsTags;
   final List<String> ruleSetTags;
 
@@ -1607,6 +1617,9 @@ class _SingBoxRuleEditorDialogState extends State<_SingBoxRuleEditorDialog> {
         (widget.isDns && _action == 'route') ||
         (!widget.isDns && _action == 'resolve');
 
+    final strategyGroups = widget.strategyGroupTags ?? widget.outboundTags;
+    final proxyNodes = widget.nodeTags ?? const <String>[];
+
     return MeridianDialog(
       title: widget.isDns
           ? (isNew ? '添加 DNS 规则' : '编辑 DNS 规则')
@@ -1617,8 +1630,32 @@ class _SingBoxRuleEditorDialogState extends State<_SingBoxRuleEditorDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ResponsivePair(
-            first: _TagDropdownField(
+          if (showServerTarget)
+            _ResponsivePair(
+              first: _TagDropdownField(
+                key: const ValueKey('rule-action-dropdown'),
+                label: '动作 (action)',
+                value: _action,
+                options: actionOptions,
+                allowEmpty: false,
+                onChanged: (v) => setState(() {
+                  _action = v;
+                  _syncRawFromForm();
+                }),
+              ),
+              second: _TagDropdownField(
+                key: const ValueKey('rule-server-dropdown'),
+                label: '目标 DNS (server)',
+                value: _server,
+                options: widget.dnsTags,
+                onChanged: (v) => setState(() {
+                  _server = v;
+                  _syncRawFromForm();
+                }),
+              ),
+            )
+          else
+            _TagDropdownField(
               key: const ValueKey('rule-action-dropdown'),
               label: '动作 (action)',
               value: _action,
@@ -1629,36 +1666,28 @@ class _SingBoxRuleEditorDialogState extends State<_SingBoxRuleEditorDialog> {
                 _syncRawFromForm();
               }),
             ),
-            second: showOutboundTarget
-                ? _TagDropdownField(
-                    key: const ValueKey('rule-outbound-dropdown'),
-                    label: '目标出站 (outbound)',
-                    value: _outbound,
-                    options: widget.outboundTags,
-                    onChanged: (v) => setState(() {
-                      _outbound = v;
-                      _syncRawFromForm();
-                    }),
-                  )
-                : (showServerTarget
-                      ? _TagDropdownField(
-                          key: const ValueKey('rule-server-dropdown'),
-                          label: '目标 DNS (server)',
-                          value: _server,
-                          options: widget.dnsTags,
-                          onChanged: (v) => setState(() {
-                            _server = v;
-                            _syncRawFromForm();
-                          }),
-                        )
-                      : const SizedBox.shrink()),
-          ),
+          if (showOutboundTarget) ...[
+            const SizedBox(height: 12),
+            CategorizedOutboundPicker(
+              key: const ValueKey('rule-outbound-picker'),
+              label: '目标出站 (outbound)',
+              value: _outbound.isEmpty ? null : _outbound,
+              strategyGroups: strategyGroups,
+              proxyNodes: proxyNodes,
+              allowEmpty: true,
+              onChanged: (v) => setState(() {
+                _outbound = v ?? '';
+                _syncRawFromForm();
+              }),
+            ),
+          ],
           const SizedBox(height: 12),
-          _TagMultiSelector(
-            label: '规则集 (rule_set)',
+          const _SectionTitle('规则集 (rule_set)'),
+          const SizedBox(height: 6),
+          MultiRuleSetDropdown(
+            key: const ValueKey('rule-ruleset-dropdown'),
             availableTags: widget.ruleSetTags,
             selectedTags: _ruleSets,
-            customHint: '输入规则集标签后添加',
             onChanged: (next) => setState(() {
               _ruleSets = next;
               _syncRawFromForm();

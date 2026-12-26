@@ -4,6 +4,7 @@ import '../../core/config/dns_route_builder.dart';
 import '../../core/config/dynamic_rule_parser.dart';
 import '../../state/app_controller.dart';
 import '../theme/meridian_theme.dart';
+import 'categorized_outbound_picker.dart';
 import 'meridian_dialog.dart';
 import 'route_rule_editor_dialog.dart';
 import 'rule_set_picker.dart';
@@ -123,19 +124,24 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
     return tags.toList(growable: false);
   }
 
-  List<String> get _availableOutbounds {
-    final s = widget.controller.settings;
-    final tags = <String>{
-      'proxy',
-      'direct',
-      s.effectiveRouteProxyOutboundTag,
-      for (final group in widget.controller.displayGroups)
-        if (group.name.trim().isNotEmpty) group.name.trim(),
-      for (final node in widget.controller.activeProfile?.nodes ?? const [])
-        if (node.tag.trim().isNotEmpty) node.tag.trim(),
-    }..removeWhere((tag) => tag.trim().isEmpty);
-    return tags.toList(growable: false);
+  OutboundChoicePartitions get _outboundPartitions =>
+      partitionOutboundsFromController(widget.controller);
+
+  String? get _selectedCategorizedOutbound {
+    final upper = _policy.trim().toUpperCase();
+    if (upper == 'REJECT' || upper == 'REJECT-DROP') return null;
+    if (upper == 'PROXY') return _proxyTag;
+    if (upper == 'DIRECT') return 'direct';
+    final trimmed = _policy.trim();
+    return trimmed.isEmpty ? null : trimmed;
   }
+
+  List<(String, String)> get _quickPolicyOptions => const <(String, String)>[
+    ('PROXY', 'PROXY'),
+    ('DIRECT', 'DIRECT'),
+    ('REJECT', 'REJECT'),
+    ('REJECT-DROP', 'REJECT-DROP'),
+  ];
 
   @override
   void initState() {
@@ -167,20 +173,6 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
     } on DynamicRuleParseException {
       return null;
     }
-  }
-
-  List<(String, String)> get _policyOptions {
-    final options = <(String, String)>[
-      ('PROXY', 'PROXY'),
-      ('DIRECT', 'DIRECT'),
-      ('REJECT', 'REJECT'),
-      ('REJECT-DROP', 'REJECT-DROP'),
-    ];
-    final seen = <String>{_proxyTag, 'direct', 'reject'};
-    for (final tag in widget.controller.availableRoutePolicyTags) {
-      if (seen.add(tag)) options.add((tag, tag));
-    }
-    return options;
   }
 
   void _onTypeChanged(String value) {
@@ -442,7 +434,7 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
           spacing: 6,
           runSpacing: 6,
           children: [
-            for (final option in _policyOptions)
+            for (final option in _quickPolicyOptions)
               _PickChip(
                 label: option.$2,
                 selected: _policy == option.$1,
@@ -452,6 +444,32 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
                 }),
               ),
           ],
+        ),
+        const SizedBox(height: 10),
+        Builder(
+          builder: (_) {
+            final partitions = _outboundPartitions;
+            return CategorizedOutboundPicker(
+              label: '选择策略组或纯节点',
+              value: _selectedCategorizedOutbound,
+              strategyGroups: partitions.strategyGroups,
+              proxyNodes: partitions.proxyNodes,
+              onChanged: (picked) {
+                if (picked == null || picked.trim().isEmpty) return;
+                setState(() {
+                  final trimmed = picked.trim();
+                  if (trimmed == 'direct') {
+                    _policy = 'DIRECT';
+                  } else if (trimmed == _proxyTag) {
+                    _policy = 'PROXY';
+                  } else {
+                    _policy = trimmed;
+                  }
+                  _error = null;
+                });
+              },
+            );
+          },
         ),
         const SizedBox(height: 12),
         _PreviewPill(
@@ -538,6 +556,7 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
   }
 
   Widget _buildAdvancedEditor() {
+    final partitions = _outboundPartitions;
     return RouteRuleFormBody(
       key: _advancedFormKey,
       initial: RouteRule(
@@ -546,7 +565,12 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
         outbound: _proxyTag,
         enabled: true,
       ),
-      availableOutbounds: _availableOutbounds,
+      availableOutbounds: <String>[
+        ...partitions.strategyGroups,
+        ...partitions.proxyNodes,
+      ],
+      strategyGroupOutbounds: partitions.strategyGroups,
+      nodeOutbounds: partitions.proxyNodes,
       availableDnsServers: _availableDnsServers,
       availableInbounds: const ['mixed-in', 'tun-in'],
       availableRuleSets: _availableRuleSets,

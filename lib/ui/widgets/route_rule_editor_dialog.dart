@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/config/dns_route_builder.dart';
 import '../theme/meridian_theme.dart';
+import 'categorized_outbound_picker.dart';
 import 'meridian_dialog.dart';
 import 'rule_set_picker.dart';
 
@@ -17,6 +18,8 @@ class RouteRuleEditorDialog extends StatefulWidget {
     required this.title,
     required this.initial,
     this.availableOutbounds = const ['proxy', 'direct'],
+    this.strategyGroupOutbounds,
+    this.nodeOutbounds,
     this.availableDnsServers = const ['dns-remote', 'dns-direct', 'dns-local'],
     this.availableInbounds = const ['mixed-in', 'tun-in'],
     this.availableRuleSets = const [],
@@ -27,6 +30,12 @@ class RouteRuleEditorDialog extends StatefulWidget {
 
   /// 出站候选：逻辑出口 proxy / direct 与当前配置的真实出站 tag。
   final List<String> availableOutbounds;
+
+  /// 可选分类后的策略组出站候选；未传时回退使用 [availableOutbounds]。
+  final List<String>? strategyGroupOutbounds;
+
+  /// 可选分类后的纯节点出站候选；未传时为空。
+  final List<String>? nodeOutbounds;
   final List<String> availableDnsServers;
   final List<String> availableInbounds;
 
@@ -63,6 +72,8 @@ class _RouteRuleEditorDialogState extends State<RouteRuleEditorDialog> {
         key: _formKey,
         initial: widget.initial,
         availableOutbounds: widget.availableOutbounds,
+        strategyGroupOutbounds: widget.strategyGroupOutbounds,
+        nodeOutbounds: widget.nodeOutbounds,
         availableDnsServers: widget.availableDnsServers,
         availableInbounds: widget.availableInbounds,
         availableRuleSets: widget.availableRuleSets,
@@ -85,6 +96,8 @@ class RouteRuleFormBody extends StatefulWidget {
     super.key,
     required this.initial,
     this.availableOutbounds = const ['proxy', 'direct'],
+    this.strategyGroupOutbounds,
+    this.nodeOutbounds,
     this.availableDnsServers = const ['dns-remote', 'dns-direct', 'dns-local'],
     this.availableInbounds = const ['mixed-in', 'tun-in'],
     this.availableRuleSets = const [],
@@ -92,6 +105,8 @@ class RouteRuleFormBody extends StatefulWidget {
 
   final RouteRule initial;
   final List<String> availableOutbounds;
+  final List<String>? strategyGroupOutbounds;
+  final List<String>? nodeOutbounds;
   final List<String> availableDnsServers;
   final List<String> availableInbounds;
   final List<String> availableRuleSets;
@@ -583,35 +598,19 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
   }
 
   Widget _outboundSelector(MeridianColors mc, String label) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(label, style: _labelStyle(mc)),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final outbound in widget.availableOutbounds)
-              ChoiceChip(
-                label: Text(outbound, style: const TextStyle(fontSize: 12.5)),
-                selected: _outboundController.text.trim() == outbound,
-                onSelected: (_) => setState(() {
-                  _outboundController.text = outbound;
-                }),
-              ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        TextField(
-          controller: _outboundController,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            labelText: '自定义 outbound tag',
-            hintText: 'proxy / direct / 当前配置中的出站',
-          ),
-        ),
-      ],
+    final strategyGroups =
+        widget.strategyGroupOutbounds ?? widget.availableOutbounds;
+    final proxyNodes = widget.nodeOutbounds ?? const <String>[];
+    final current = _outboundController.text.trim();
+    return CategorizedOutboundPicker(
+      label: label,
+      value: current.isEmpty ? null : current,
+      strategyGroups: strategyGroups,
+      proxyNodes: proxyNodes,
+      allowEmpty: _action == RouteRuleAction.bypass,
+      onChanged: (picked) => setState(() {
+        _outboundController.text = picked ?? '';
+      }),
     );
   }
 
