@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:http/http.dart' as http;
 
@@ -66,6 +67,37 @@ enum ClashPingStatus {
 
   /// 连不上（端口未监听 / 超时 / 连接被拒）。
   unreachable,
+}
+
+ConnectionsSnapshot _decodeConnectionsPayload(List<int> bytes) {
+  final decoded = jsonDecode(utf8.decode(bytes));
+  if (decoded is! Map) {
+    return const ConnectionsSnapshot(
+      uploadTotalBytes: 0,
+      downloadTotalBytes: 0,
+      connections: [],
+    );
+  }
+
+  final upTotal = (decoded['uploadTotal'] as num?)?.toInt() ?? 0;
+  final downTotal = (decoded['downloadTotal'] as num?)?.toInt() ?? 0;
+  final memory = (decoded['memory'] as num?)?.toInt() ?? 0;
+  final listRaw = decoded['connections'];
+  final connections = <ActiveConnection>[];
+  if (listRaw is List) {
+    for (final item in listRaw.whereType<Map>()) {
+      connections.add(
+        ActiveConnection.fromClashJson(Map<String, dynamic>.from(item)),
+      );
+    }
+  }
+
+  return ConnectionsSnapshot(
+    uploadTotalBytes: upTotal,
+    downloadTotalBytes: downTotal,
+    connections: connections,
+    memoryBytes: memory,
+  );
 }
 
 class ClashApiClient {
@@ -401,34 +433,11 @@ class ClashApiClient {
       );
     }
 
-    final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
-    if (decoded is! Map) {
-      return const ConnectionsSnapshot(
-        uploadTotalBytes: 0,
-        downloadTotalBytes: 0,
-        connections: [],
-      );
+    final bytes = resp.bodyBytes;
+    if (bytes.length > 16384) {
+      return Isolate.run(() => _decodeConnectionsPayload(bytes));
     }
-
-    final upTotal = (decoded['uploadTotal'] as num?)?.toInt() ?? 0;
-    final downTotal = (decoded['downloadTotal'] as num?)?.toInt() ?? 0;
-    final memory = (decoded['memory'] as num?)?.toInt() ?? 0;
-    final listRaw = decoded['connections'];
-    final connections = <ActiveConnection>[];
-    if (listRaw is List) {
-      for (final item in listRaw.whereType<Map>()) {
-        connections.add(
-          ActiveConnection.fromClashJson(Map<String, dynamic>.from(item)),
-        );
-      }
-    }
-
-    return ConnectionsSnapshot(
-      uploadTotalBytes: upTotal,
-      downloadTotalBytes: downTotal,
-      connections: connections,
-      memoryBytes: memory,
-    );
+    return _decodeConnectionsPayload(bytes);
   }
 
   /// 通过 Clash API `/dns/query` 让内核真正解析一次域名。

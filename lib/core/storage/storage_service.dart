@@ -411,6 +411,16 @@ class StorageService {
   String? lastWriteError;
   String? _recipeReadError;
   String? get recipeReadError => _recipeReadError;
+  Future<void> _writeQueue = Future<void>.value();
+
+  Future<void> _enqueueWrite(Future<void> Function() action) {
+    final next = _writeQueue.then(
+      (_) => action(),
+      onError: (_) => action(),
+    );
+    _writeQueue = next.catchError((_) {});
+    return next;
+  }
 
   /// 释放存储资源（当前 SQLite 存储按操作开关句柄，此方法为兼容清理钩子）。
   void close() {}
@@ -724,10 +734,12 @@ class StorageService {
     );
   }
 
-  Future<void> saveSettings(AppSettings settings) async {
-    final base = await getBaseDir();
-    final store = _storeFor(base);
-    _safeWrite(() => store.saveLegacySettings(settings), path: store.dbPath);
+  Future<void> saveSettings(AppSettings settings) {
+    return _enqueueWrite(() async {
+      final base = await getBaseDir();
+      final store = _storeFor(base);
+      _safeWrite(() => store.saveLegacySettings(settings), path: store.dbPath);
+    });
   }
 
   Future<String?> loadActiveProfileId() async {
@@ -742,13 +754,15 @@ class StorageService {
     return (id == null || id.isEmpty) ? null : id;
   }
 
-  Future<void> saveActiveProfileId(String id) async {
-    final base = await getBaseDir();
-    final store = _storeFor(base);
-    _safeWrite(
-      () => store.setMeta(SqliteConfigStore.metaActiveProfileId, id),
-      path: store.dbPath,
-    );
+  Future<void> saveActiveProfileId(String id) {
+    return _enqueueWrite(() async {
+      final base = await getBaseDir();
+      final store = _storeFor(base);
+      _safeWrite(
+        () => store.setMeta(SqliteConfigStore.metaActiveProfileId, id),
+        path: store.dbPath,
+      );
+    });
   }
 
   Future<List<ProfileEntry>> loadProfiles() async {
@@ -766,10 +780,12 @@ class StorageService {
     return entries;
   }
 
-  Future<void> saveProfiles(List<ProfileEntry> profiles) async {
-    final base = await getBaseDir();
-    final store = _storeFor(base);
-    _safeWrite(() => store.saveLegacyProfiles(profiles), path: store.dbPath);
+  Future<void> saveProfiles(List<ProfileEntry> profiles) {
+    return _enqueueWrite(() async {
+      final base = await getBaseDir();
+      final store = _storeFor(base);
+      _safeWrite(() => store.saveLegacyProfiles(profiles), path: store.dbPath);
+    });
   }
 
   Future<List<ProfileEntry>> _seedStarterProfiles() async {
@@ -850,17 +866,19 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
   /// 写入配置生成器方案列表至 SQLite。
   Future<void> saveGeneratorRecipes(
     List<ConfigGeneratorRecipe> recipes,
-  ) async {
+  ) {
     if (_recipeReadError != null) {
       lastWriteError = _recipeReadError;
-      return;
+      return Future<void>.value();
     }
-    final base = await getBaseDir();
-    final store = _storeFor(base);
-    _safeWrite(
-      () => store.saveGeneratorRecipes(recipes),
-      path: store.dbPath,
-    );
+    return _enqueueWrite(() async {
+      final base = await getBaseDir();
+      final store = _storeFor(base);
+      _safeWrite(
+        () => store.saveGeneratorRecipes(recipes),
+        path: store.dbPath,
+      );
+    });
   }
 
   /// 读取 OpenWrt 部署设置；不存在或读取失败时返回默认网关地址。
@@ -882,10 +900,12 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
   }
 
   /// 写入 OpenWrt 部署设置至 SQLite（密码按调用方要求明文保存在本机）。
-  Future<void> saveDeploySettings(OpenWrtDeploySettings settings) async {
-    final base = await getBaseDir();
-    final store = _storeFor(base);
-    _safeWrite(() => store.saveDeploySettings(settings), path: store.dbPath);
+  Future<void> saveDeploySettings(OpenWrtDeploySettings settings) {
+    return _enqueueWrite(() async {
+      final base = await getBaseDir();
+      final store = _storeFor(base);
+      _safeWrite(() => store.saveDeploySettings(settings), path: store.dbPath);
+    });
   }
 
   /// 读取系统代理接管日志；不存在或损坏时视为「未接管」。
@@ -909,13 +929,15 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
   ///
   /// 必须在真正改动系统代理**之前**调用并确认成功：这是崩溃后恢复的唯一
   /// 依据，先改系统再落盘等于没有保护。
-  Future<void> saveSystemProxyJournal(SystemProxyJournal journal) async {
-    final base = await getBaseDir();
-    final store = _storeFor(base);
-    _safeWrite(
-      () => store.saveSystemProxyJournal(journal),
-      path: store.dbPath,
-    );
+  Future<void> saveSystemProxyJournal(SystemProxyJournal journal) {
+    return _enqueueWrite(() async {
+      final base = await getBaseDir();
+      final store = _storeFor(base);
+      _safeWrite(
+        () => store.saveSystemProxyJournal(journal),
+        path: store.dbPath,
+      );
+    });
   }
 
   // =========================================================================
@@ -994,13 +1016,15 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
     );
   }
 
-  Future<void> saveAppSettingsBundle(AppSettingsBundle bundle) async {
-    final base = await getBaseDir();
-    final store = _storeFor(base);
-    _safeWrite(
-      () => store.saveAppSettingsBundle(bundle),
-      path: store.dbPath,
-    );
+  Future<void> saveAppSettingsBundle(AppSettingsBundle bundle) {
+    return _enqueueWrite(() async {
+      final base = await getBaseDir();
+      final store = _storeFor(base);
+      _safeWrite(
+        () => store.saveAppSettingsBundle(bundle),
+        path: store.dbPath,
+      );
+    });
   }
 
   Future<List<Subscription>> loadSubscriptions() async {
@@ -1022,13 +1046,15 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
     );
   }
 
-  Future<void> saveSubscriptions(List<Subscription> subscriptions) async {
-    final base = await getBaseDir();
-    final store = _storeFor(base);
-    _safeWrite(
-      () => store.saveSubscriptions(subscriptions),
-      path: store.dbPath,
-    );
+  Future<void> saveSubscriptions(List<Subscription> subscriptions) {
+    return _enqueueWrite(() async {
+      final base = await getBaseDir();
+      final store = _storeFor(base);
+      _safeWrite(
+        () => store.saveSubscriptions(subscriptions),
+        path: store.dbPath,
+      );
+    });
   }
 
   Future<({List<KernelConfig> configs, String activeConfigId})>
@@ -1060,13 +1086,15 @@ vless://3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c@fra-decix-01.merdian.example:443?en
   Future<void> saveKernelConfigs(
     List<KernelConfig> configs, {
     required String activeConfigId,
-  }) async {
-    final base = await getBaseDir();
-    final store = _storeFor(base);
-    _safeWrite(
-      () => store.saveKernelConfigs(configs, activeConfigId: activeConfigId),
-      path: store.dbPath,
-    );
+  }) {
+    return _enqueueWrite(() async {
+      final base = await getBaseDir();
+      final store = _storeFor(base);
+      _safeWrite(
+        () => store.saveKernelConfigs(configs, activeConfigId: activeConfigId),
+        path: store.dbPath,
+      );
+    });
   }
 
   List<KernelConfig> _mergeBuiltInKernelConfigs(List<KernelConfig> stored) {

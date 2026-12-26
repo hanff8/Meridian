@@ -101,6 +101,7 @@ class AppController extends ChangeNotifier {
        _engineOverride = engineOverride,
        _macosTunHelper = macosTunHelper ?? MacosTunHelper() {
     _kernelConfigs = KernelConfigCatalog.builtIns();
+    _kernelConfigsVersion++;
     _activeKernelConfigId = KernelConfigCatalog.ruleLiteId;
     _syncProjectedSettings();
   }
@@ -305,17 +306,22 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _persistSubscriptions() async {
-    _groupResolver.invalidate();
+    _invalidateGroupCaches();
     await _storage.saveSubscriptions(_subscriptions);
   }
 
   Future<void> _persistKernelConfigs() async {
-    _groupResolver.invalidate();
+    _invalidateGroupCaches();
     _syncProjectedSettings();
     await _storage.saveKernelConfigs(
       _kernelConfigs,
       activeConfigId: _activeKernelConfigId,
     );
+  }
+
+  void _invalidateGroupCaches() {
+    _groupResolver.invalidate();
+    _hasDisplayGroupsCache = false;
   }
 
   /// 仅承载主题明暗的 [ValueListenable]。
@@ -432,12 +438,50 @@ class AppController extends ChangeNotifier {
 
   List<Subscription> _subscriptions = const <Subscription>[];
   List<Subscription> get subscriptions => List.unmodifiable(_subscriptions);
+  int _subscriptionsVersion = 0;
 
   List<Subscription> get enabledSubscriptions =>
       List.unmodifiable(_subscriptions.where((s) => s.enabled));
 
   List<KernelConfig> _kernelConfigs = const <KernelConfig>[];
   List<KernelConfig> get kernelConfigs => List.unmodifiable(_kernelConfigs);
+  int _kernelConfigsVersion = 0;
+  int _runtimeGroupsVersion = 0;
+  int _strategyOrderVersion = 0;
+  int _selectionVersion = 0;
+
+  // Active nodes cache
+  bool _hasActiveNodesCache = false;
+  List<ProxyNode> _cachedActiveNodes = const [];
+  Map<String, ProxyNode> _cachedActiveNodeByTag = const {};
+  String? _cachedNodesConfigId;
+  KernelConfigMode? _cachedNodesConfigMode;
+  DateTime? _cachedNodesConfigUpdatedAt;
+  String? _cachedNodesRawJson;
+  int _cachedNodesSubscriptionsVersion = -1;
+
+  // Display groups cache
+  bool _hasDisplayGroupsCache = false;
+  List<ProxyGroup> _cachedDisplayGroups = const [];
+  Map<String, ProxyGroup> _cachedDisplayGroupByName = const {};
+  Map<String, String> _cachedEffectiveLeafByGroup = const {};
+  bool _cachedGroupsConnected = false;
+  int _cachedGroupsRuntimeVersion = -1;
+  String? _cachedGroupsConfigId;
+  DateTime? _cachedGroupsConfigUpdatedAt;
+  Map<String, String>? _cachedGroupsSelectionSnapshot;
+  int _cachedGroupsSelectionVersion = -1;
+  int _cachedGroupsSubscriptionsVersion = -1;
+  int _cachedGroupsStrategyOrderVersion = -1;
+  int _cachedGroupsKernelConfigsVersion = -1;
+
+  // Visibility-aware telemetry state
+  bool _windowVisible = true;
+  bool _windowMinimized = false;
+  String _activeTabName = 'dashboard';
+  int _telemetryTickCount = 0;
+  SingBoxEngine? _pollingEngine;
+  bool _telemetryPollInFlight = false;
 
   String _activeKernelConfigId = '';
   String get activeKernelConfigId => _activeKernelConfigId;
@@ -1214,8 +1258,10 @@ class AppController extends ChangeNotifier {
     _preferences = bundle.preferences;
     _runtimeSettings = bundle.runtime;
     _subscriptions = await _storage.loadSubscriptions();
+    _subscriptionsVersion++;
     final loadedConfigs = await _storage.loadKernelConfigs();
     _kernelConfigs = loadedConfigs.configs;
+    _kernelConfigsVersion++;
     _activeKernelConfigId = loadedConfigs.activeConfigId;
     _syncProjectedSettings();
     _coreLogs.setMinLevel(_runtimeSettings.logLevel);
@@ -1601,22 +1647,77 @@ class AppController extends ChangeNotifier {
     return config == null ? '{}' : compileKernelConfig(config).configJson;
   }
 
+  void _ensureActiveNodesCache() {
+    final config = activeKernelConfig;
+    if (config == null) {
+      if (!_hasActiveNodesCache || _cachedNodesConfigId != null) {
+        _cachedActiveNodes = const [];
+        _cachedActiveNodeByTag = const {};
+        _cachedNodesConfigId = null;
+        _cachedNodesConfigMode = null;
+        _cachedNodesConfigUpdatedAt = null;
+        _cachedNodesRawJson = null;
+        _cachedNodesSubscriptionsVersion = _subscriptionsVersion;
+        _hasActiveNodesCache = true;
+      }
+      return;
+    }
+
+    final rawJson = config.isRawPassthrough ? config.raw.rawJson : null;
+    final rawMatches =
+        identical(rawJson, _cachedNodesRawJson) ||
+        rawJson == _cachedNodesRawJson;
+    if (_hasActiveNodesCache &&
+        _cachedNodesConfigId == config.id &&
+        _cachedNodesConfigMode == config.mode &&
+        _cachedNodesConfigUpdatedAt == config.updatedAt &&
+        _cachedNodesSubscriptionsVersion == _subscriptionsVersion &&
+        rawMatches) {
+      return;
+    }
+
+    final List<ProxyNode> nodes;
+    if (config.isRawPassthrough) {
+      nodes = List<ProxyNode>.unmodifiable(
+        ShareUriParser.parseNodesOnly(rawJson!),
+      );
+    } else {
+      final sourceSpec = config.managed.nodeSource;
+      final bound = sourceSpec.bindingMode == SubscriptionBindingMode.allEnabled
+          ? _subscriptions.where((s) => s.enabled)
+          : _subscriptions.where(
+              (s) => sourceSpec.subscriptionIds.contains(s.id),
+            );
+      nodes = List<ProxyNode>.unmodifiable(<ProxyNode>[
+        for (final sub in bound) ...sub.nodes,
+      ]);
+    }
+
+    final byTag = <String, ProxyNode>{};
+    for (final node in nodes) {
+      byTag.putIfAbsent(node.tag, () => node);
+    }
+
+    _cachedActiveNodes = nodes;
+    _cachedActiveNodeByTag = Map<String, ProxyNode>.unmodifiable(byTag);
+    _cachedNodesConfigId = config.id;
+    _cachedNodesConfigMode = config.mode;
+    _cachedNodesConfigUpdatedAt = config.updatedAt;
+    _cachedNodesRawJson = rawJson;
+    _cachedNodesSubscriptionsVersion = _subscriptionsVersion;
+    _hasActiveNodesCache = true;
+  }
+
   /// 当前激活内核配置所绑定的全部代理节点。
   List<ProxyNode> get activeNodes {
-    final config = activeKernelConfig;
-    if (config == null) return const [];
-    if (config.isRawPassthrough) {
-      return ShareUriParser.parseNodesOnly(config.raw.rawJson);
-    }
-    final sourceSpec = config.managed.nodeSource;
-    final bound = sourceSpec.bindingMode == SubscriptionBindingMode.allEnabled
-        ? _subscriptions.where((s) => s.enabled)
-        : _subscriptions.where(
-            (s) => sourceSpec.subscriptionIds.contains(s.id),
-          );
-    return <ProxyNode>[
-      for (final sub in bound) ...sub.nodes,
-    ];
+    _ensureActiveNodesCache();
+    return _cachedActiveNodes;
+  }
+
+  /// 当前激活节点按 tag 索引的只读映射（O(1) 查找）。
+  Map<String, ProxyNode> get activeNodeByTag {
+    _ensureActiveNodesCache();
+    return _cachedActiveNodeByTag;
   }
 
   int? latencyForTag(String tag) {
@@ -1642,17 +1743,10 @@ class AppController extends ChangeNotifier {
     return false;
   }
 
-  /// 解析策略组/出站 tag 当前实际指向的叶子节点 tag（带环路保护）。
-  ///
-  /// 沿 `group.now`（为空时回退首个非空成员）递归向下直到命中非策略组节点。
-  String resolveEffectiveLeafTag(
-    String tag, {
-    Map<String, ProxyGroup>? groupsByName,
-  }) {
-    final map = groupsByName ??
-        <String, ProxyGroup>{
-          for (final g in displayGroups) g.name: g,
-        };
+  String _resolveEffectiveLeafWithMap(
+    String tag,
+    Map<String, ProxyGroup> map,
+  ) {
     var current = tag.trim();
     if (current.isEmpty) return tag;
     final visited = <String>{};
@@ -1675,15 +1769,31 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// 解析策略组/出站 tag 当前实际指向的叶子节点 tag（带环路保护）。
+  ///
+  /// 沿 `group.now`（为空时回退首个非空成员）递归向下直到命中非策略组节点。
+  String resolveEffectiveLeafTag(
+    String tag, {
+    Map<String, ProxyGroup>? groupsByName,
+  }) {
+    if (groupsByName != null) {
+      return _resolveEffectiveLeafWithMap(tag, groupsByName);
+    }
+    final trimmed = tag.trim();
+    if (trimmed.isEmpty) return tag;
+    _ensureDisplayGroupsCache();
+    return _cachedEffectiveLeafByGroup[trimmed] ?? trimmed;
+  }
+
   int? _effectiveLatencyForGroup(
     ProxyGroup group, {
     Map<String, ProxyGroup>? groupsByName,
   }) {
-    final map = groupsByName ??
-        <String, ProxyGroup>{
-          for (final g in displayGroups) g.name: g,
-        };
-    final leaf = resolveEffectiveLeafTag(group.name, groupsByName: map);
+    final map = groupsByName ?? displayGroupByName;
+    final leaf = resolveEffectiveLeafTag(
+      group.name,
+      groupsByName: groupsByName,
+    );
     if (leaf != group.name) {
       final leafDelay = _nodeLatency.latencyForTag(leaf);
       if (leafDelay != null && leafDelay > 0) return leafDelay;
@@ -1707,10 +1817,7 @@ class AppController extends ChangeNotifier {
     ProxyGroup root, {
     Map<String, ProxyGroup>? groupsByName,
   }) {
-    final map = groupsByName ??
-        <String, ProxyGroup>{
-          for (final g in displayGroups) g.name: g,
-        };
+    final map = groupsByName ?? displayGroupByName;
     final visited = <String>{};
     void sync(ProxyGroup group) {
       if (!visited.add(group.name)) return;
@@ -1732,9 +1839,8 @@ class AppController extends ChangeNotifier {
   }
 
   ProxyNode? findNodeByTag(String tag) {
-    for (final node in activeNodes) {
-      if (node.tag == tag) return node;
-    }
+    final found = activeNodeByTag[tag];
+    if (found != null) return found;
     if (tag == 'direct') {
       return const ProxyNode(tag: 'direct', protocol: 'direct');
     }
@@ -1744,14 +1850,73 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
-  List<ProxyGroup> get displayGroups {
+  void _ensureDisplayGroupsCache() {
+    final connected = isConnected;
+    final config = activeKernelConfig;
+    final configId = config?.id;
+    final configUpdatedAt = config?.updatedAt;
+    final selection = config?.selectedOutboundsByGroup;
+    final hit =
+        _hasDisplayGroupsCache &&
+        _cachedGroupsConnected == connected &&
+        _cachedGroupsRuntimeVersion == _runtimeGroupsVersion &&
+        _cachedGroupsConfigId == configId &&
+        _cachedGroupsConfigUpdatedAt == configUpdatedAt &&
+        _cachedGroupsSelectionVersion == _selectionVersion &&
+        _cachedGroupsSubscriptionsVersion == _subscriptionsVersion &&
+        _cachedGroupsStrategyOrderVersion == _strategyOrderVersion &&
+        _cachedGroupsKernelConfigsVersion == _kernelConfigsVersion &&
+        mapEquals(_cachedGroupsSelectionSnapshot, selection);
+    if (hit) return;
+
     final resolved = _groupResolver.resolveForKernelConfig(
-      runtimeGroups: isConnected ? _runtimeGroups : const [],
-      config: activeKernelConfig,
+      runtimeGroups: connected ? _runtimeGroups : const [],
+      config: config,
       activeNodes: activeNodes,
-      compile: (config) => compileKernelConfig(config).configJson,
+      compile: (cfg) => compileKernelConfig(cfg).configJson,
     );
-    return applyStrategyGroupOrder(resolved, _preferences.strategyGroupOrder);
+    final ordered = List<ProxyGroup>.unmodifiable(
+      applyStrategyGroupOrder(resolved, _preferences.strategyGroupOrder),
+    );
+    final byName = <String, ProxyGroup>{};
+    for (final group in ordered) {
+      byName.putIfAbsent(group.name, () => group);
+    }
+    final leafByGroup = <String, String>{};
+    for (final group in ordered) {
+      leafByGroup[group.name] = _resolveEffectiveLeafWithMap(
+        group.name,
+        byName,
+      );
+    }
+
+    _cachedDisplayGroups = ordered;
+    _cachedDisplayGroupByName = Map<String, ProxyGroup>.unmodifiable(byName);
+    _cachedEffectiveLeafByGroup = Map<String, String>.unmodifiable(
+      leafByGroup,
+    );
+    _cachedGroupsConnected = connected;
+    _cachedGroupsRuntimeVersion = _runtimeGroupsVersion;
+    _cachedGroupsConfigId = configId;
+    _cachedGroupsConfigUpdatedAt = configUpdatedAt;
+    _cachedGroupsSelectionSnapshot =
+        selection == null ? null : Map<String, String>.of(selection);
+    _cachedGroupsSelectionVersion = _selectionVersion;
+    _cachedGroupsSubscriptionsVersion = _subscriptionsVersion;
+    _cachedGroupsStrategyOrderVersion = _strategyOrderVersion;
+    _cachedGroupsKernelConfigsVersion = _kernelConfigsVersion;
+    _hasDisplayGroupsCache = true;
+  }
+
+  List<ProxyGroup> get displayGroups {
+    _ensureDisplayGroupsCache();
+    return _cachedDisplayGroups;
+  }
+
+  /// 当前可见策略组按名称索引的只读映射（O(1) 查找）。
+  Map<String, ProxyGroup> get displayGroupByName {
+    _ensureDisplayGroupsCache();
+    return _cachedDisplayGroupByName;
   }
 
   /// 当前保存的策略组自定义显示顺序。
@@ -1767,6 +1932,7 @@ class AppController extends ChangeNotifier {
     }
     if (listEquals(cleaned, _preferences.strategyGroupOrder)) return;
     _preferences = _preferences.copyWith(strategyGroupOrder: cleaned);
+    _strategyOrderVersion++;
     notifyListeners();
     await _persistAppSettingsBundle();
   }
@@ -1777,6 +1943,7 @@ class AppController extends ChangeNotifier {
     _preferences = _preferences.copyWith(
       strategyGroupOrder: const <String>[],
     );
+    _strategyOrderVersion++;
     notifyListeners();
     await _persistAppSettingsBundle();
   }
@@ -1785,10 +1952,7 @@ class AppController extends ChangeNotifier {
   ProxyGroup? findDisplayGroupByTag(String tag) {
     final wanted = tag.trim();
     if (wanted.isEmpty) return null;
-    for (final group in displayGroups) {
-      if (group.name == wanted) return group;
-    }
-    return null;
+    return displayGroupByName[wanted];
   }
 
   // ---------------------------------------------------------------------------
@@ -2171,6 +2335,7 @@ class AppController extends ChangeNotifier {
       }
       _endSessionTelemetry();
       _runtimeGroups = const [];
+      _runtimeGroupsVersion++;
       _clearPortFallback();
       _lifecycleState = TunnelLifecycleState.disconnected;
       _pushAppLog('info', '隧道已断开，系统网络状态已恢复');
@@ -2378,13 +2543,53 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _bindRealtimeStreams(ClashApiClient api) async {
-    await api.startTrafficStream(onTraffic: _telemetry.recordTrafficSample);
+    await api.startTrafficStream(
+      onTraffic: (upBps, downBps) {
+        final notify = _windowVisible && !_windowMinimized;
+        _telemetry.recordTrafficSample(upBps, downBps, notify: notify);
+      },
+    );
     await api.startLogStream(
       level: _settings.logLevel,
       onLog: (level, payload) {
         _pushAppLog(level, payload, source: 'clash-ws');
       },
     );
+  }
+
+  bool _isHotTelemetryTab(String tabName) =>
+      tabName == 'connections' || tabName == 'dashboard';
+
+  /// 通知窗口可见性变化：隐藏或最小化时暂停 `/connections` 轮询与流量 WS 通知
+  /// （看门狗继续保活）；恢复后立即补拉一次并恢复正常频率。
+  void setWindowVisibility({required bool visible, bool minimized = false}) {
+    final wasHidden = !_windowVisible || _windowMinimized;
+    if (_windowVisible == visible && _windowMinimized == minimized) return;
+    _windowVisible = visible;
+    _windowMinimized = minimized;
+    final isNowVisible = visible && !minimized;
+    if (wasHidden && isNowVisible && isConnected) {
+      _telemetryTickCount = 0;
+      unawaited(
+        _pollTelemetryOnce(_pollingEngine, generation: _telemetryGeneration),
+      );
+    }
+  }
+
+  /// 通知当前激活的页签名称：在非 `connections`/`dashboard` 页签下将
+  /// `/connections` 轮询降频为每 3 拍一次（约 3.6s）；切回热点页签立即拉取。
+  void setActiveTabName(String tabName) {
+    final next = tabName.trim().toLowerCase();
+    if (_activeTabName == next) return;
+    final wasHot = _isHotTelemetryTab(_activeTabName);
+    _activeTabName = next;
+    final isHot = _isHotTelemetryTab(next);
+    if (!wasHot && isHot && isConnected && _windowVisible && !_windowMinimized) {
+      _telemetryTickCount = 0;
+      unawaited(
+        _pollTelemetryOnce(_pollingEngine, generation: _telemetryGeneration),
+      );
+    }
   }
 
   /// 遥测轮询代号。每次启动/停止自增；回调闭包持有启动时的代号，代号不
@@ -2395,6 +2600,67 @@ class AppController extends ChangeNotifier {
     _telemetryGeneration++;
     _telemetryTimer?.cancel();
     _telemetryTimer = null;
+    _pollingEngine = null;
+    _telemetryTickCount = 0;
+  }
+
+  Future<void> _pollTelemetryOnce(
+    SingBoxEngine? engine, {
+    required int generation,
+  }) async {
+    bool isCurrent() => generation == _telemetryGeneration && isConnected;
+    if (!isCurrent()) return;
+    // 单次轮询可能超过 1.2s（内核繁忙 / 连接数多）。没有守卫时回调会重叠，
+    // 后完成的旧请求会覆盖新结果，连接速度差分也会算错。
+    if (_telemetryPollInFlight) return;
+    _telemetryPollInFlight = true;
+    try {
+      if (engine != null && !_tunHelperActive) {
+        await _pullEngineLogs(engine, generation: generation);
+        if (!isCurrent()) return;
+        final status = await engine.getStatus();
+        if (!isCurrent()) return;
+        _engineStatus = status;
+      }
+
+      final api = _clashApi;
+      if (api != null) {
+        final ConnectionsSnapshot connSnap;
+        try {
+          connSnap = await api.fetchConnections();
+        } on ClashUnauthorizedException {
+          if (!isCurrent()) return;
+          // 凭据不再匹配：继续轮询只会每 1.2 秒拿一次 401。停掉轮询并把
+          // 原因挂到告警条，让用户去重新生成凭据。
+          _stopTelemetryPolling();
+          _stopWatchdog();
+          _errorBanner =
+              'Clash API 鉴权失败，已停止遥测轮询；'
+              '请在「核心设置」里重新生成控制面凭据后重连';
+          _pushAppLog('error', _errorBanner!);
+          notifyListeners();
+          return;
+        } catch (_) {
+          // 控制面暂时不可达（内核刚重启、端口被占用或看门狗即将介入）：
+          // 本轮跳过即可。未捕获异常会打断测试与后续轮询，不能外抛。
+          return;
+        }
+        // 停止或重载后的旧响应不能改写新会话的计数、速率基线和 DNS 记录。
+        if (!isCurrent()) return;
+        _sampleAppMemory();
+        _telemetry.applyPollingSnapshot(
+          connections: connSnap.connections,
+          sessionUploadBytes: connSnap.uploadTotalBytes,
+          sessionDownloadBytes: connSnap.downloadTotalBytes,
+          coreMemoryBytes: connSnap.memoryBytes > 0
+              ? connSnap.memoryBytes
+              : _engineStatus.memoryBytes,
+          appMemoryBytes: _telemetry.appMemoryBytes,
+        );
+      }
+    } finally {
+      _telemetryPollInFlight = false;
+    }
   }
 
   void _startTelemetryPolling(SingBoxEngine? engine) {
@@ -2402,64 +2668,19 @@ class AppController extends ChangeNotifier {
     // 连接差分互相覆盖，实时速率会抖动，看门狗也会被反复重建。
     if (_telemetryTimer != null) return;
     final generation = ++_telemetryGeneration;
-    bool isCurrent() => generation == _telemetryGeneration && isConnected;
-    var polling = false;
+    _pollingEngine = engine;
+    _telemetryTickCount = 0;
     _startWatchdog();
     _telemetryTimer = Timer.periodic(const Duration(milliseconds: 1200), (
       _,
     ) async {
-      if (!isCurrent()) return;
-      // 单次轮询可能超过 1.2s（内核繁忙 / 连接数多）。没有守卫时回调会重叠，
-      // 后完成的旧请求会覆盖新结果，连接速度差分也会算错。
-      if (polling) return;
-      polling = true;
-      try {
-        if (engine != null && !_tunHelperActive) {
-          await _pullEngineLogs(engine, generation: generation);
-          if (!isCurrent()) return;
-          final status = await engine.getStatus();
-          if (!isCurrent()) return;
-          _engineStatus = status;
-        }
-
-        final api = _clashApi;
-        if (api != null) {
-          final ConnectionsSnapshot connSnap;
-          try {
-            connSnap = await api.fetchConnections();
-          } on ClashUnauthorizedException {
-            if (!isCurrent()) return;
-            // 凭据不再匹配：继续轮询只会每 1.2 秒拿一次 401。停掉轮询并把
-            // 原因挂到告警条，让用户去重新生成凭据。
-            _stopTelemetryPolling();
-            _stopWatchdog();
-            _errorBanner =
-                'Clash API 鉴权失败，已停止遥测轮询；'
-                '请在「核心设置」里重新生成控制面凭据后重连';
-            _pushAppLog('error', _errorBanner!);
-            notifyListeners();
-            return;
-          } catch (_) {
-            // 控制面暂时不可达（内核刚重启、端口被占用或看门狗即将介入）：
-            // 本轮跳过即可。未捕获异常会打断测试与后续轮询，不能外抛。
-            return;
-          }
-          // 停止或重载后的旧响应不能改写新会话的计数、速率基线和 DNS 记录。
-          if (!isCurrent()) return;
-          _sampleAppMemory();
-          _telemetry.applyPollingSnapshot(
-            connections: connSnap.connections,
-            sessionUploadBytes: connSnap.uploadTotalBytes,
-            sessionDownloadBytes: connSnap.downloadTotalBytes,
-            coreMemoryBytes: connSnap.memoryBytes > 0
-                ? connSnap.memoryBytes
-                : _engineStatus.memoryBytes,
-            appMemoryBytes: _telemetry.appMemoryBytes,
-          );
-        }
-      } finally {
-        polling = false;
+      if (generation != _telemetryGeneration || !isConnected) return;
+      if (!_windowVisible || _windowMinimized) return;
+      if (!_isHotTelemetryTab(_activeTabName)) {
+        final tick = _telemetryTickCount++;
+        if (tick % 3 != 0) return;
       }
+      await _pollTelemetryOnce(engine, generation: generation);
     });
   }
 
@@ -2467,8 +2688,30 @@ class AppController extends ChangeNotifier {
     final entries = await engine.drainEngineLogs();
     if (generation != null && generation != _telemetryGeneration) return;
     if (entries.isEmpty) return;
+    final telemetryMessages = <String>[];
+    final visibleLogs = <CoreLogEntry>[];
+    final minLevel = _settings.logLevel;
     for (final entry in entries) {
-      _appendLog(entry);
+      final clean = sanitizeLogText(entry.message);
+      if (clean.isEmpty) continue;
+      // 先提取遥测计数（连接数 / DNS 查询数），避免展示级过滤影响统计。
+      telemetryMessages.add(clean);
+      if (!shouldIncludeLogLevel(entry.level, minLevel: minLevel)) continue;
+      visibleLogs.add(
+        CoreLogEntry(
+          sequence: entry.sequence,
+          timestamp: entry.timestamp,
+          level: normalizeLogLevel(entry.level),
+          message: clean,
+          source: entry.source,
+        ),
+      );
+    }
+    if (telemetryMessages.isNotEmpty) {
+      _telemetry.ingestLogsBatch(telemetryMessages);
+    }
+    if (visibleLogs.isNotEmpty) {
+      _coreLogs.addAll(visibleLogs);
     }
   }
 
@@ -2521,6 +2764,7 @@ class AppController extends ChangeNotifier {
     try {
       final snap = await api.fetchProxies();
       _runtimeGroups = snap.groups;
+      _runtimeGroupsVersion++;
       _nodeLatency.mergeDelays(snap.delaysMs, notify: false);
     } catch (_) {}
   }
@@ -2673,16 +2917,18 @@ class AppController extends ChangeNotifier {
           timeoutMs: _settings.latencyTimeoutMs,
           concurrency: 8,
         );
+        final batchResults = <String, int?>{};
+        final persisted = <String, int>{};
         for (final tag in tags) {
           final measured = results[tag];
-          if (measured != null) {
-            _nodeLatency.setDelay(tag, measured, notify: false);
-            await _persistNodeLatency(tag, measured);
-          } else {
-            // 未返回（失败/超时/被跳过）→ 清除旧值，避免残留"假在线"延迟
-            _nodeLatency.clearDelay(tag, notify: false);
+          batchResults[tag] = measured;
+          if (measured != null && measured > 0) {
+            persisted[tag] = measured;
           }
         }
+        // 未返回（失败/超时/被跳过）→ 清除旧值并标记失败，避免残留"假在线"延迟
+        _nodeLatency.applyBatchResults(batchResults, notify: false);
+        await _persistNodeLatenciesBatch(persisted);
         await _refreshProxiesFromApi();
       } else {
         // 未连接内核时退化为逐节点 TCP 探测（保持原行为）。
@@ -2708,10 +2954,7 @@ class AppController extends ChangeNotifier {
     ProxyGroup group, {
     Map<String, ProxyGroup>? groupsByName,
   }) {
-    final map = groupsByName ??
-        <String, ProxyGroup>{
-          for (final g in displayGroups) g.name: g,
-        };
+    final map = groupsByName ?? displayGroupByName;
     final visited = <String>{group.name};
     final targets = <String>{};
 
@@ -2750,15 +2993,17 @@ class AppController extends ChangeNotifier {
           timeoutMs: _settings.latencyTimeoutMs,
           concurrency: 8,
         );
+        final batchResults = <String, int?>{};
+        final persisted = <String, int>{};
         for (final tag in tags) {
           final measured = results[tag];
-          if (measured != null) {
-            _nodeLatency.setDelay(tag, measured, notify: false);
-            await _persistNodeLatency(tag, measured);
-          } else {
-            _nodeLatency.clearDelay(tag, notify: false);
+          batchResults[tag] = measured;
+          if (measured != null && measured > 0) {
+            persisted[tag] = measured;
           }
         }
+        _nodeLatency.applyBatchResults(batchResults, notify: false);
+        await _persistNodeLatenciesBatch(persisted);
         await _refreshProxiesFromApi();
       } else {
         const concurrency = 5;
@@ -2845,6 +3090,7 @@ class AppController extends ChangeNotifier {
             else
               _subscriptions[i],
         ];
+        _subscriptionsVersion++;
         await _persistSubscriptions();
         notifyListeners();
       }
@@ -2870,25 +3116,25 @@ class AppController extends ChangeNotifier {
         final end = (i + concurrency) < sub.nodes.length
             ? i + concurrency
             : sub.nodes.length;
-        final batch = <Future<void>>[];
-        for (var idx = i; idx < end; idx++) {
-          final node = sub.nodes[idx];
-          batch.add(() async {
-            _nodeLatency.beginTest(node.tag);
-            try {
-              final ms = await _measureSubscriptionNode(sub, node);
-              measuredByIndex[idx] = ms;
-              if (ms != null) {
-                _nodeLatency.setDelay(node.tag, ms, notify: false);
-              } else {
-                _nodeLatency.clearDelay(node.tag, notify: false);
-              }
-            } finally {
-              _nodeLatency.endTest(node.tag);
-            }
-          }());
+        final chunkNodes = sub.nodes.sublist(i, end);
+        final chunkTags = [for (final node in chunkNodes) node.tag];
+        final chunkResults = <String, int?>{};
+        _nodeLatency.beginTestBatch(chunkTags);
+        try {
+          await Future.wait([
+            for (var offset = 0; offset < chunkNodes.length; offset++)
+              () async {
+                final idx = i + offset;
+                final node = chunkNodes[offset];
+                final ms = await _measureSubscriptionNode(sub, node);
+                measuredByIndex[idx] = ms;
+                chunkResults[node.tag] = ms;
+              }(),
+          ]);
+          _nodeLatency.applyBatchResults(chunkResults, notify: false);
+        } finally {
+          _nodeLatency.endTestBatch(chunkTags);
         }
-        await Future.wait(batch);
       }
 
       final currentIdx = _subscriptions.indexWhere(
@@ -2915,6 +3161,7 @@ class AppController extends ChangeNotifier {
             else
               _subscriptions[i],
         ];
+        _subscriptionsVersion++;
         await _persistSubscriptions();
         notifyListeners();
       }
@@ -2943,23 +3190,32 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _persistNodeLatency(String tag, int ms) async {
+  Future<void> _persistNodeLatency(String tag, int ms) {
+    return _persistNodeLatenciesBatch(<String, int>{tag: ms});
+  }
+
+  Future<void> _persistNodeLatenciesBatch(Map<String, int> delays) async {
+    if (delays.isEmpty) return;
     var changed = false;
     final updatedSubs = <Subscription>[];
     for (final sub in _subscriptions) {
       var subChanged = false;
-      final updatedNodes = sub.nodes.map((node) {
-        if (node.tag == tag) {
+      final updatedNodes = <ProxyNode>[];
+      for (final node in sub.nodes) {
+        final ms = delays[node.tag];
+        if (ms != null && ms > 0) {
           subChanged = true;
           changed = true;
-          return node.copyWith(latencyMs: ms);
+          updatedNodes.add(node.copyWith(latencyMs: ms));
+        } else {
+          updatedNodes.add(node);
         }
-        return node;
-      }).toList();
+      }
       updatedSubs.add(subChanged ? sub.copyWith(nodes: updatedNodes) : sub);
     }
     if (changed) {
       _subscriptions = updatedSubs;
+      _subscriptionsVersion++;
       await _persistSubscriptions();
     }
   }
@@ -3400,10 +3656,11 @@ class AppController extends ChangeNotifier {
       _kernelConfigs = _kernelConfigs
           .map((item) => item.id == updatedActive.id ? updatedActive : item)
           .toList();
+      _kernelConfigsVersion++;
       await _persistKernelConfigs();
     }
 
-    _groupResolver.invalidate();
+    _invalidateGroupCaches();
     await _persistAppSettingsBundle();
     _syncEnginePaths();
     final engine = await _resolveEngine();
@@ -3459,6 +3716,7 @@ class AppController extends ChangeNotifier {
     );
 
     _subscriptions = [..._subscriptions, sub];
+    _subscriptionsVersion++;
     await _persistSubscriptions();
     _pushAppLog('info', '已添加订阅「${sub.name}」(${sub.nodes.length} 个代理节点)');
     notifyListeners();
@@ -3483,6 +3741,7 @@ class AppController extends ChangeNotifier {
       nodes: nodes,
     );
     _subscriptions = [..._subscriptions, sub];
+    _subscriptionsVersion++;
     await _persistSubscriptions();
     _pushAppLog('info', '已导入本地节点组「${sub.name}」(${sub.nodes.length} 个节点)');
     notifyListeners();
@@ -3497,6 +3756,7 @@ class AppController extends ChangeNotifier {
       for (final sub in _subscriptions)
         if (sub.id == id) sub.copyWith(enabled: enabled) else sub,
     ];
+    _subscriptionsVersion++;
     await _persistSubscriptions();
     notifyListeners();
     await _reloadIfSubscriptionAffectsActiveConfig(id);
@@ -3511,6 +3771,7 @@ class AppController extends ChangeNotifier {
       for (final sub in _subscriptions)
         if (sub.id == id) sub.copyWith(name: clean) else sub,
     ];
+    _subscriptionsVersion++;
     await _persistSubscriptions();
     notifyListeners();
   }
@@ -3537,6 +3798,7 @@ class AppController extends ChangeNotifier {
     _subscriptions = [
       for (final sub in _subscriptions) if (sub.id == id) updated else sub,
     ];
+    _subscriptionsVersion++;
     await _persistSubscriptions();
     _infoBanner = '订阅「${updated.name}」已更新 (${updated.nodes.length} 个节点)';
     _pushAppLog('info', _infoBanner!);
@@ -3600,6 +3862,7 @@ class AppController extends ChangeNotifier {
     _subscriptions = [
       for (final sub in _subscriptions) if (sub.id == id) updated else sub,
     ];
+    _subscriptionsVersion++;
     await _persistSubscriptions();
     notifyListeners();
   }
@@ -3609,6 +3872,7 @@ class AppController extends ChangeNotifier {
     if (!exists) return;
     final affected = _subscriptionAffectsActiveConfig(id);
     _subscriptions = _subscriptions.where((s) => s.id != id).toList();
+    _subscriptionsVersion++;
     await _persistSubscriptions();
     notifyListeners();
     if (affected && isConnected) {
@@ -3640,6 +3904,7 @@ class AppController extends ChangeNotifier {
     if (_activeKernelConfigId == id) return;
     if (!_kernelConfigs.any((c) => c.id == id)) return;
     _activeKernelConfigId = id;
+    _kernelConfigsVersion++;
     await _persistKernelConfigs();
     await refreshRuleSetStatuses();
     notifyListeners();
@@ -3661,6 +3926,7 @@ class AppController extends ChangeNotifier {
               if (item.id == stamped.id) stamped else item,
           ]
         : [..._kernelConfigs, stamped];
+    _kernelConfigsVersion++;
     if (activate || _activeKernelConfigId.isEmpty) {
       _activeKernelConfigId = stamped.id;
     }
@@ -3857,6 +4123,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     _kernelConfigs = _kernelConfigs.where((c) => c.id != configId).toList();
+    _kernelConfigsVersion++;
     final wasActive = _activeKernelConfigId == configId;
     if (wasActive) {
       _activeKernelConfigId = _kernelConfigs.first.id;
@@ -3877,6 +4144,8 @@ class AppController extends ChangeNotifier {
       for (final item in _kernelConfigs)
         if (item.id == updated.id) updated else item,
     ];
+    _kernelConfigsVersion++;
+    _selectionVersion++;
     await _persistKernelConfigs();
     if (!silent) {
       notifyListeners();
@@ -4013,6 +4282,7 @@ class AppController extends ChangeNotifier {
           for (final sub in _subscriptions)
             if (sub.id == target.id) updated else sub,
         ];
+        _subscriptionsVersion++;
         refreshed++;
       } catch (_) {
         // 离线 / 订阅端错误一律静默：启动期不打扰用户。
@@ -4287,7 +4557,9 @@ class AppController extends ChangeNotifier {
   @visibleForTesting
   void debugClearKernelConfigs() {
     _kernelConfigs = const <KernelConfig>[];
+    _kernelConfigsVersion++;
     _activeKernelConfigId = '';
+    _invalidateGroupCaches();
     _syncProjectedSettings();
   }
 
