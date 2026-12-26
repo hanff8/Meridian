@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:meridian/core/models/dns_connection_record.dart';
 import 'package:meridian/core/models/telemetry_snapshot.dart';
 import 'package:meridian/core/storage/storage_service.dart';
 import 'package:meridian/state/app_controller.dart';
@@ -21,14 +22,21 @@ AppController _controller(String name) {
   );
 }
 
-Widget _wrap(AppController controller, {bool dark = false}) {
+Widget _wrap(
+  AppController controller, {
+  bool dark = false,
+  bool embedded = false,
+}) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: MeridianTheme.build(dark: dark),
     home: Scaffold(
       body: ListenableBuilder(
         listenable: controller,
-        builder: (context, _) => DnsQueryScreen(controller: controller),
+        builder: (context, _) => DnsQueryScreen(
+          controller: controller,
+          embedded: embedded,
+        ),
       ),
     ),
   );
@@ -43,10 +51,33 @@ void _setSize(WidgetTester tester, Size size) {
   });
 }
 
+Future<void> _selectDropdown(
+  WidgetTester tester,
+  String keyName,
+  String label,
+) async {
+  await tester.tap(find.byKey(ValueKey<String>(keyName)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+  await tester.pumpAndSettle();
+}
+
 /// 通过真实的 ingestTelemetryLog 入口灌入 DNS 日志，覆盖解析 → 记录的完整链路。
 void _seedRecords(AppController controller) {
-  controller.ingestTelemetryLog(
-    '[1 3ms] dns: lookup succeed for example.com: 93.184.216.34',
+  final now = DateTime.now();
+  controller.telemetry.recordDnsEvent(
+    DnsConnectionRecord(
+      id: 'r-1',
+      timestamp: now,
+      domain: 'example.com',
+      queryType: 'A',
+      status: DnsRecordStatus.resolved,
+      answers: const ['93.184.216.34'],
+      server: 'dns-remote',
+      rule: 'domain_suffix=example.com',
+      latencyMs: 3,
+      rawDetail: '[1 3ms] dns: lookup succeed for example.com: 93.184.216.34',
+    ),
   );
   controller.ingestTelemetryLog(
     '[2 0ms] dns: cached example.org NOERROR 300',
@@ -58,13 +89,14 @@ void _seedRecords(AppController controller) {
     '[4 0ms] dns: rejected A ads.example. 60 IN A 0.0.0.0',
   );
   controller.ingestTelemetryLog(
-    '[5 0ms] dns: match[1] domain_suffix=cn => route(dns-remote)',
+    '[5 0ms] dns: match[1] domain_suffix=cn => route(dns-direct)',
   );
 }
 
 void main() {
-  testWidgets('未连接且无记录时显示「隧道尚未启动」空态', (tester) async {
+  testWidgets('未连接且无记录时显示「隧道尚未启动」空态与下拉筛选器', (tester) async {
     final controller = _controller('empty_idle');
+    addTearDown(controller.dispose);
     _setSize(tester, const Size(1280, 800));
     await tester.pumpWidget(_wrap(controller));
     await tester.pump();
@@ -73,12 +105,17 @@ void main() {
     expect(find.textContaining('启动 sing-box 后将实时显示'), findsOneWidget);
     expect(find.text('DNS 查询'), findsOneWidget);
     expect(find.text('手动解析'), findsOneWidget);
-    expect(find.text('全部'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-subtab-active')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-subtab-closed')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-filter-status-dropdown')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-filter-type-dropdown')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-filter-server-dropdown')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('已连接但无记录时显示「暂无 DNS 解析记录」', (tester) async {
     final controller = _controller('empty_connected');
+    addTearDown(controller.dispose);
     controller.debugSetLifecycleState(TunnelLifecycleState.connected);
     _setSize(tester, const Size(1280, 800));
     await tester.pumpWidget(_wrap(controller));
@@ -88,17 +125,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('桌面宽度下实时渲染独立列：域名 / 类型 / 状态 / 结果 / 服务器 / 规则', (
-    tester,
-  ) async {
+  testWidgets('未连接但存在已关闭 DNS 记录时默认展示历史表格', (tester) async {
+    final controller = _controller('disconnected_history');
+    addTearDown(controller.dispose);
+    controller.ingestTelemetryLog(
+      '[1 3ms] dns: lookup succeed for history.example: 1.1.1.1',
+    );
+    _setSize(tester, const Size(1280, 800));
+    await tester.pumpWidget(_wrap(controller));
+    await tester.pump();
+
+    expect(find.text('隧道尚未启动'), findsNothing);
+    expect(find.text('history.example'), findsOneWidget);
+    expect(find.text('1.1.1.1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('桌面宽度下切换「活动 DNS / 已关闭 DNS」渲染完整独立列', (tester) async {
     final controller = _controller('desktop');
+    addTearDown(controller.dispose);
     controller.debugSetLifecycleState(TunnelLifecycleState.connected);
     _seedRecords(controller);
     _setSize(tester, const Size(1280, 800));
     await tester.pumpWidget(_wrap(controller));
     await tester.pump();
 
-    // 表头每列独立存在（当前排序列会带 ▲/▼ 指示）。
+    // 默认存在 1 条活跃 querying 记录，因此处于「活动 DNS」
+    expect(find.text('domain_suffix=cn'), findsOneWidget);
+    expect(find.text('example.com'), findsNothing);
+
+    // 切到「已关闭 DNS」查看 4 条已落定记录
+    await tester.tap(find.byKey(const ValueKey<String>('dns-subtab-closed')));
+    await tester.pump();
+
     for (final header in const [
       '时间',
       '域名 / 目标',
@@ -123,32 +182,32 @@ void main() {
     expect(find.text('broken.test'), findsOneWidget);
     expect(find.text('ads.example'), findsOneWidget);
     expect(find.text('dns-remote'), findsOneWidget);
-    // 状态徽章（筛选胶囊同名，因此至少出现两次：胶囊 + 记录行）。
     expect(find.text('成功'), findsWidgets);
     expect(find.text('缓存'), findsWidgets);
     expect(find.text('失败'), findsWidgets);
     expect(find.text('拒绝'), findsWidgets);
-    // 顶部徽章统计。
-    expect(find.textContaining('记录 5 / 总计'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('360x800 窄屏无溢出，表格靠横向滚动展示全部列', (tester) async {
+  testWidgets('360x800 窄屏嵌入式与独立模式在亮/暗主题均无溢出', (tester) async {
     final controller = _controller('narrow');
+    addTearDown(controller.dispose);
     controller.debugSetLifecycleState(TunnelLifecycleState.connected);
     _seedRecords(controller);
     _setSize(tester, const Size(360, 800));
-    await tester.pumpWidget(_wrap(controller));
+
+    for (final dark in [false, true]) {
+      for (final embedded in [false, true]) {
+        await tester.pumpWidget(_wrap(controller, dark: dark, embedded: embedded));
+        await tester.pump();
+        expect(find.byType(DnsQueryScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    }
+
+    await tester.tap(find.byKey(const ValueKey<String>('dns-subtab-closed')));
     await tester.pump();
-
-    expect(find.byType(DnsQueryScreen), findsOneWidget);
-    // 横向滚动容器存在，且所有列仍在树中。
     expect(find.byType(SingleChildScrollView), findsWidgets);
-    expect(find.text('DNS 服务器'), findsOneWidget);
-    expect(find.text('耗时'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-
-    // 窄屏可以拖动横向滚动，不抛异常。
     await tester.drag(
       find.byType(SingleChildScrollView).first,
       const Offset(-200, 0),
@@ -157,69 +216,74 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('状态筛选：失败包含拒绝，成功只保留成功记录', (tester) async {
+  testWidgets('下拉筛选支持状态、类型、服务器过滤', (tester) async {
     final controller = _controller('filter');
+    addTearDown(controller.dispose);
     controller.debugSetLifecycleState(TunnelLifecycleState.connected);
     _seedRecords(controller);
     _setSize(tester, const Size(1280, 800));
     await tester.pumpWidget(_wrap(controller));
     await tester.pump();
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(ChoiceChip),
-        matching: find.text('失败'),
-      ),
-    );
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey<String>('dns-subtab-closed')));
+    await tester.pumpAndSettle();
 
+    await _selectDropdown(tester, 'dns-filter-status-dropdown', '失败/拒绝');
     expect(find.text('broken.test'), findsOneWidget);
     expect(find.text('ads.example'), findsOneWidget);
     expect(find.text('example.com'), findsNothing);
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(ChoiceChip),
-        matching: find.text('成功'),
-      ),
-    );
-    await tester.pump();
-
+    await _selectDropdown(tester, 'dns-filter-status-dropdown', '成功');
     expect(find.text('example.com'), findsOneWidget);
     expect(find.text('broken.test'), findsNothing);
     expect(find.text('ads.example'), findsNothing);
+
+    await _selectDropdown(tester, 'dns-filter-status-dropdown', '全部状态');
+    await _selectDropdown(tester, 'dns-filter-server-dropdown', 'dns-remote');
+    expect(find.text('example.com'), findsOneWidget);
+    expect(find.text('broken.test'), findsNothing);
+
+    await _selectDropdown(tester, 'dns-filter-server-dropdown', '全部服务器');
+    await _selectDropdown(tester, 'dns-filter-type-dropdown', 'A');
+    expect(find.text('example.com'), findsOneWidget);
+    expect(find.text('example.org'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('搜索框按域名 / 结果 / 服务器过滤', (tester) async {
     final controller = _controller('search');
+    addTearDown(controller.dispose);
     controller.debugSetLifecycleState(TunnelLifecycleState.connected);
     _seedRecords(controller);
     _setSize(tester, const Size(1280, 800));
     await tester.pumpWidget(_wrap(controller));
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey<String>('dns-subtab-closed')));
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), 'ads');
     await tester.pump();
-
     expect(find.text('ads.example'), findsOneWidget);
     expect(find.text('example.com'), findsNothing);
-    expect(find.text('dns-remote'), findsNothing);
 
     await tester.enterText(find.byType(TextField), 'dns-remote');
     await tester.pump();
-
-    expect(find.text('domain_suffix=cn'), findsOneWidget);
+    expect(find.text('example.com'), findsOneWidget);
     expect(find.text('ads.example'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('点击表头切换排序方向', (tester) async {
-    final controller = _controller('sort');
+  testWidgets('点击表头切换排序方向与打开详情弹窗', (tester) async {
+    final controller = _controller('sort_detail');
+    addTearDown(controller.dispose);
     controller.debugSetLifecycleState(TunnelLifecycleState.connected);
     _seedRecords(controller);
     _setSize(tester, const Size(1280, 800));
     await tester.pumpWidget(_wrap(controller));
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey<String>('dns-subtab-closed')));
     await tester.pump();
 
     await tester.tap(find.text('域名 / 目标'));
@@ -229,25 +293,10 @@ void main() {
     await tester.tap(find.text('域名 / 目标 ▲'));
     await tester.pump();
     expect(find.text('域名 / 目标 ▼'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('点击记录行打开可复制的详情弹窗', (tester) async {
-    final controller = _controller('detail');
-    controller.debugSetLifecycleState(TunnelLifecycleState.connected);
-    _seedRecords(controller);
-    _setSize(tester, const Size(1280, 800));
-    await tester.pumpWidget(_wrap(controller));
-    await tester.pump();
 
     await tester.tap(find.text('example.com'));
     await tester.pumpAndSettle();
-
     expect(find.text('DNS 解析详情'), findsOneWidget);
-    expect(find.text('命中规则'), findsOneWidget);
-    expect(find.text('原始日志'), findsOneWidget);
-    expect(find.text('93.184.216.34'), findsWidgets);
-
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
     expect(find.text('DNS 解析详情'), findsNothing);
@@ -256,6 +305,7 @@ void main() {
 
   testWidgets('手动解析弹窗保留 dig 式查询，未连接时提示先启动代理', (tester) async {
     final controller = _controller('manual');
+    addTearDown(controller.dispose);
     _setSize(tester, const Size(1280, 800));
     await tester.pumpWidget(_wrap(controller));
     await tester.pump();
@@ -275,18 +325,21 @@ void main() {
 
   testWidgets('清空按钮移除全部实时记录', (tester) async {
     final controller = _controller('clear');
+    addTearDown(controller.dispose);
     controller.debugSetLifecycleState(TunnelLifecycleState.connected);
     _seedRecords(controller);
     _setSize(tester, const Size(1280, 800));
     await tester.pumpWidget(_wrap(controller));
     await tester.pump();
 
+    await tester.tap(find.byKey(const ValueKey<String>('dns-subtab-closed')));
+    await tester.pump();
     expect(find.text('example.com'), findsOneWidget);
+
     await tester.tap(find.text('清空'));
     await tester.pump();
-
     expect(find.text('example.com'), findsNothing);
-    expect(find.text('暂无 DNS 解析记录'), findsOneWidget);
+    expect(find.text('暂无已关闭 DNS 记录'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

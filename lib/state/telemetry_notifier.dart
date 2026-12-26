@@ -26,6 +26,9 @@ class TelemetryNotifier extends ChangeNotifier {
   /// 500 条足够覆盖一次排障会话，又不会无限增长。
   static const int maxDnsRecords = 500;
 
+  /// 已关闭连接历史上限，按最近关闭顺序保留，供断开后回溯。
+  static const int maxClosedConnections = 500;
+
   final List<TrafficSample> _trafficHistory = [];
   late final UnmodifiableListView<TrafficSample> _trafficHistoryView =
       UnmodifiableListView<TrafficSample>(_trafficHistory);
@@ -78,6 +81,14 @@ class TelemetryNotifier extends ChangeNotifier {
   List<ActiveConnection> _connections = const [];
   List<ActiveConnection> get connections => _connections;
 
+  final List<ActiveConnection> _closedConnections = [];
+  late final UnmodifiableListView<ActiveConnection> _closedConnectionsView =
+      UnmodifiableListView<ActiveConnection>(_closedConnections);
+  List<ActiveConnection> get closedConnections => _closedConnectionsView;
+
+  int _closedConnectionsRevision = 0;
+  int get closedConnectionsRevision => _closedConnectionsRevision;
+
   int get activeConnectionsCount => _connections.length;
 
   DateTime? _lastTrafficWsTick;
@@ -92,17 +103,44 @@ class TelemetryNotifier extends ChangeNotifier {
   int _dnsEventSeq = 0;
   bool _dnsRecordsDirty = false;
   List<DnsConnectionRecord> _dnsRecordsCache = const [];
+  List<DnsConnectionRecord> _activeDnsRecordsCache = const [];
+  List<DnsConnectionRecord> _closedDnsRecordsCache = const [];
+
+  void _ensureDnsCaches() {
+    if (!_dnsRecordsDirty) return;
+    if (_dnsRecords.isEmpty) {
+      _dnsRecordsCache = const [];
+      _activeDnsRecordsCache = const [];
+      _closedDnsRecordsCache = const [];
+    } else {
+      final all = _dnsRecords.values
+          .toList(growable: false)
+          .reversed
+          .toList(growable: false);
+      _dnsRecordsCache = List<DnsConnectionRecord>.unmodifiable(all);
+      _activeDnsRecordsCache = List<DnsConnectionRecord>.unmodifiable(
+        all.where((r) => r.isActive),
+      );
+      _closedDnsRecordsCache = List<DnsConnectionRecord>.unmodifiable(
+        all.where((r) => r.isClosed),
+      );
+    }
+    _dnsRecordsDirty = false;
+  }
 
   List<DnsConnectionRecord> get dnsRecords {
-    if (_dnsRecordsDirty) {
-      _dnsRecordsCache = _dnsRecords.isEmpty
-          ? const []
-          : List<DnsConnectionRecord>.unmodifiable(
-              _dnsRecords.values.toList(growable: false).reversed,
-            );
-      _dnsRecordsDirty = false;
-    }
+    _ensureDnsCaches();
     return _dnsRecordsCache;
+  }
+
+  List<DnsConnectionRecord> get activeDnsRecords {
+    _ensureDnsCaches();
+    return _activeDnsRecordsCache;
+  }
+
+  List<DnsConnectionRecord> get closedDnsRecords {
+    _ensureDnsCaches();
+    return _closedDnsRecordsCache;
   }
 
   void _seedZeroTraffic() {
@@ -129,6 +167,8 @@ class TelemetryNotifier extends ChangeNotifier {
     if (_dnsRecords.isNotEmpty) {
       _dnsRecords.clear();
       _dnsRecordsCache = const [];
+      _activeDnsRecordsCache = const [];
+      _closedDnsRecordsCache = const [];
       _dnsRecordsDirty = false;
       _dnsRevision++;
     }
@@ -140,9 +180,65 @@ class TelemetryNotifier extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 断开连接：清掉只对运行中内核有意义的峰值、速度、内存与连接列表。
+  /// 断开连接：归档剩余活动连接与进行中的 DNS 记录，清掉运行态峰值/速度/内存。
+  /// 保留 [_closedConnections] 与 [_dnsRecords] 供断开后回溯。
   void endSession() {
+    _archiveVanishedConnections(const []);
+    _settleActiveDnsRecords();
     _resetLiveData();
+    notifyListeners();
+  }
+
+  void _archiveVanishedConnections(List<ActiveConnection> nextConnections) {
+    if (_connections.isEmpty) return;
+    final nextIds = <String>{for (final conn in nextConnections) conn.id};
+    var changed = false;
+    for (final prev in _connections) {
+      if (!nextIds.contains(prev.id)) {
+        _archiveClosedConnection(prev);
+        changed = true;
+      }
+    }
+    if (changed) {
+      _closedConnectionsRevision++;
+    }
+  }
+
+  void _archiveClosedConnection(ActiveConnection conn) {
+    final archived = conn.copyWith(uploadSpeed: 0, downloadSpeed: 0);
+    if (archived.id.isNotEmpty) {
+      _closedConnections.removeWhere((item) => item.id == archived.id);
+    }
+    _closedConnections.insert(0, archived);
+    if (_closedConnections.length > maxClosedConnections) {
+      _closedConnections.removeRange(
+        maxClosedConnections,
+        _closedConnections.length,
+      );
+    }
+  }
+
+  void _settleActiveDnsRecords() {
+    var changed = false;
+    for (final key in _dnsRecords.keys.toList(growable: false)) {
+      final record = _dnsRecords[key]!;
+      if (!record.isActive) continue;
+      final nextStatus = record.answers.isNotEmpty
+          ? DnsRecordStatus.resolved
+          : DnsRecordStatus.failed;
+      _dnsRecords[key] = record.copyWith(status: nextStatus);
+      changed = true;
+    }
+    if (changed) {
+      _dnsRecordsDirty = true;
+      _dnsRevision++;
+    }
+  }
+
+  void clearClosedConnections() {
+    if (_closedConnections.isEmpty) return;
+    _closedConnections.clear();
+    _closedConnectionsRevision++;
     notifyListeners();
   }
 
@@ -206,6 +302,7 @@ class TelemetryNotifier extends ChangeNotifier {
       // 流量流中断时补零，复用本轮快照的通知。
       _appendTrafficSample(0, 0, now);
     }
+    _archiveVanishedConnections(connections);
     final hadConnections = _connections.isNotEmpty;
     _connections = connections.isEmpty
         ? const []
@@ -253,8 +350,9 @@ class TelemetryNotifier extends ChangeNotifier {
     return enriched;
   }
 
-  /// 关闭连接后直接从本地列表移除，不等下一次轮询。
+  /// 关闭连接后直接从本地列表移除并归档，不等下一次轮询。
   void replaceConnections(List<ActiveConnection> connections) {
+    _archiveVanishedConnections(connections);
     final hadConnections = _connections.isNotEmpty;
     _connections = connections.isEmpty
         ? const []
@@ -387,6 +485,8 @@ class TelemetryNotifier extends ChangeNotifier {
     if (_dnsRecords.isEmpty) return;
     _dnsRecords.clear();
     _dnsRecordsCache = const [];
+    _activeDnsRecordsCache = const [];
+    _closedDnsRecordsCache = const [];
     _dnsRecordsDirty = false;
     _dnsRevision++;
     notifyListeners();

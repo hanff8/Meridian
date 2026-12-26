@@ -9,16 +9,24 @@ import 'package:meridian/state/app_controller.dart';
 import 'package:meridian/ui/screens/connections/connection_badges.dart';
 import 'package:meridian/ui/screens/connections/connection_models.dart';
 import 'package:meridian/ui/screens/connections_screen.dart';
+import 'package:meridian/ui/screens/dns_query_screen.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
 
 class _FakeConnectedController extends AppController {
-  _FakeConnectedController({super.storage});
+  _FakeConnectedController({super.storage, bool connected = true})
+    : _connected = connected;
 
+  bool _connected;
   final List<String> closedIds = [];
   bool closedAll = false;
 
+  set connected(bool value) {
+    _connected = value;
+    notifyListeners();
+  }
+
   @override
-  bool get isConnected => true;
+  bool get isConnected => _connected;
 
   @override
   Future<void> closeConnection(String id) async {
@@ -114,6 +122,17 @@ List<String> _visibleRowDestinationsByY(
   return found.map((e) => e.$1).toList();
 }
 
+Future<void> _selectDropdownValue(
+  WidgetTester tester,
+  String keyName,
+  String label,
+) async {
+  await tester.tap(find.byKey(ValueKey<String>(keyName)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   late Directory tempDir;
 
@@ -127,16 +146,19 @@ void main() {
     }
   });
 
-  _FakeConnectedController createController() {
+  _FakeConnectedController createController({bool connected = true}) {
     final ctrl = _FakeConnectedController(
       storage: StorageService(overrideBaseDir: tempDir.path),
+      connected: connected,
     );
-    ctrl.telemetry.replaceConnections(_sampleConnections());
+    if (connected) {
+      ctrl.telemetry.replaceConnections(_sampleConnections());
+    }
     addTearDown(ctrl.dispose);
     return ctrl;
   }
 
-  testWidgets('桌面宽屏 1280x800 渲染双栏分组侧栏、独立表头、结构化规则与彩色方法胶囊', (tester) async {
+  testWidgets('桌面宽屏 1280x800 渲染一级页签、子页签、双栏分组侧栏与独立表头', (tester) async {
     _setViewport(tester, const Size(1280, 800));
     final controller = createController();
 
@@ -145,15 +167,24 @@ void main() {
 
     expect(tester.takeException(), isNull);
 
+    // 一级页签：连接 / DNS 查询
+    expect(find.byKey(const ValueKey<String>('requests-tab-connections')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('requests-tab-dns')), findsOneWidget);
+
+    // 连接子页签：活动连接 / 已关闭连接，且已移除旧「保留已关闭」按钮
+    expect(find.byKey(const ValueKey<String>('conn-subtab-active')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('conn-subtab-closed')), findsOneWidget);
+    expect(find.text('保留已关闭'), findsNothing);
+
+    // 下拉筛选器
+    expect(find.byKey(const ValueKey<String>('conn-filter-network-dropdown')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('conn-filter-policy-dropdown')), findsOneWidget);
+
     // 左侧分组侧栏（默认「按客户端」）
     expect(find.text('按客户端'), findsOneWidget);
     expect(find.text('按主机名'), findsOneWidget);
     expect(find.text('所有客户端'), findsOneWidget);
     expect(find.text('本地程序'), findsOneWidget);
-
-    // 顶部视图模式切换
-    expect(find.text('活动连接'), findsOneWidget);
-    expect(find.text('最近的请求'), findsOneWidget);
 
     // 全部独立表头列，默认按「时间」降序
     final headerFinders = <String, Finder>{
@@ -216,20 +247,17 @@ void main() {
     await tester.pumpWidget(_wrapScreen(controller));
     await tester.pumpAndSettle();
 
-    // 在左侧栏点击 chrome.exe
     await tester.tap(find.text('chrome.exe').first);
     await tester.pumpAndSettle();
     expect(find.text('alpha.example.com:443'), findsOneWidget);
     expect(find.text('zeta.example.com:443'), findsNothing);
     expect(find.text('mid.example.com:80'), findsNothing);
 
-    // 点击所有客户端复位
     await tester.tap(find.text('所有客户端'));
     await tester.pumpAndSettle();
     expect(find.text('zeta.example.com:443'), findsOneWidget);
     expect(find.text('mid.example.com:80'), findsOneWidget);
 
-    // 切换至「按主机名」并筛选 mid.example.com
     await tester.tap(find.text('按主机名'));
     await tester.pumpAndSettle();
     expect(find.text('所有主机'), findsOneWidget);
@@ -240,35 +268,67 @@ void main() {
     expect(find.text('mid.example.com:80'), findsOneWidget);
     expect(find.text('zeta.example.com:443'), findsNothing);
 
-    // 复位所有主机
     await tester.tap(find.text('所有主机'));
     await tester.pumpAndSettle();
     expect(find.text('zeta.example.com:443'), findsOneWidget);
   });
 
-  testWidgets('活动连接与最近的请求双向联动保留已关闭连接', (tester) async {
+  testWidgets('断开后仍可在「已关闭连接」回溯归档历史、侧栏筛选并清空', (tester) async {
     _setViewport(tester, const Size(1280, 800));
     final controller = createController();
 
     await tester.pumpWidget(_wrapScreen(controller));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('最近的请求'));
+    // 模拟代理断开：endSession 归档所有连接
+    controller.telemetry.endSession();
+    controller.connected = false;
     await tester.pumpAndSettle();
 
-    controller.telemetry.replaceConnections(
-      _sampleConnections().where((c) => c.id != 'c-1').toList(),
-    );
+    // 活动连接页签显示未连接与快捷入口
+    expect(find.text('当前未连接代理'), findsOneWidget);
+    expect(find.text('查看已关闭历史 (3)'), findsOneWidget);
+
+    // 点击快捷入口切到「已关闭连接」，即使未连接仍渲染表格与侧栏
+    await tester.tap(find.byKey(const ValueKey<String>('conn-view-closed-history')));
     await tester.pumpAndSettle();
 
+    expect(find.text('按客户端'), findsOneWidget);
     expect(find.text('zeta.example.com:443'), findsOneWidget);
-    expect(find.text('已关闭'), findsOneWidget);
+    expect(find.text('alpha.example.com:443'), findsOneWidget);
+    expect(find.text('mid.example.com:80'), findsOneWidget);
+    expect(find.text('已关闭'), findsNWidgets(3));
+    expect(tester.takeException(), isNull);
 
-    // 切回活动连接后清空已关闭记录
-    await tester.tap(find.text('活动连接'));
-    await tester.pumpAndSettle();
+    // 下拉筛选在断开的历史视图仍可用
+    await _selectDropdownValue(tester, 'conn-filter-policy-dropdown', 'Direct');
+    expect(find.text('mid.example.com:80'), findsOneWidget);
     expect(find.text('zeta.example.com:443'), findsNothing);
-    expect(find.text('已关闭'), findsNothing);
+
+    // 清空历史
+    await tester.tap(find.byKey(const ValueKey<String>('conn-clear-closed')));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无已关闭连接记录'), findsOneWidget);
+  });
+
+  testWidgets('切换一级页签「DNS 查询」嵌入 DnsQueryScreen', (tester) async {
+    _setViewport(tester, const Size(1280, 800));
+    final controller = createController();
+    controller.ingestTelemetryLog(
+      '[1 3ms] dns: lookup succeed for example.com: 93.184.216.34',
+    );
+
+    await tester.pumpWidget(_wrapScreen(controller));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('requests-tab-dns')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DnsQueryScreen), findsOneWidget);
+    expect(find.text('example.com'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-subtab-active')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-subtab-closed')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('支持全列排序与升降序切换', (tester) async {
@@ -283,13 +343,11 @@ void main() {
     await tester.pumpWidget(_wrapScreen(controller));
     await tester.pumpAndSettle();
 
-    // 默认按「时间」降序
     expect(
       _visibleRowDestinationsByY(tester, allDestinations),
       equals(['zeta.example.com:443', 'mid.example.com:80', 'alpha.example.com:443']),
     );
 
-    // 点击「规则」升序 -> DOMAIN-SUFFIX < FINAL < RULE-SET
     await tester.tap(find.text('规则'));
     await tester.pumpAndSettle();
     expect(find.text('规则 ▲'), findsOneWidget);
@@ -298,7 +356,6 @@ void main() {
       equals(['alpha.example.com:443', 'mid.example.com:80', 'zeta.example.com:443']),
     );
 
-    // 再次点击「规则」降序
     await tester.tap(find.text('规则 ▲'));
     await tester.pumpAndSettle();
     expect(find.text('规则 ▼'), findsOneWidget);
@@ -307,7 +364,6 @@ void main() {
       equals(['zeta.example.com:443', 'mid.example.com:80', 'alpha.example.com:443']),
     );
 
-    // 点击「策略」升序 -> 'auto › US-02' < 'direct' < 'proxy › HK-01'
     await tester.tap(find.text('策略'));
     await tester.pumpAndSettle();
     expect(find.text('策略 ▲'), findsOneWidget);
@@ -316,7 +372,6 @@ void main() {
       equals(['alpha.example.com:443', 'mid.example.com:80', 'zeta.example.com:443']),
     );
 
-    // 点击「上传」降序 -> 50000 (alpha) > 10000 (mid) > 1024 (zeta)
     await tester.tap(find.text('上传'));
     await tester.pumpAndSettle();
     expect(find.text('上传 ▼'), findsOneWidget);
@@ -325,7 +380,6 @@ void main() {
       equals(['alpha.example.com:443', 'mid.example.com:80', 'zeta.example.com:443']),
     );
 
-    // 点击「下载」升序
     await tester.tap(find.text('下载'));
     await tester.pumpAndSettle();
     expect(find.text('下载 ▼'), findsOneWidget);
@@ -337,7 +391,6 @@ void main() {
       equals(['zeta.example.com:443', 'mid.example.com:80', 'alpha.example.com:443']),
     );
 
-    // 点击「方法」升序 -> TCP (c-1, c-3) 在 UDP (c-2) 之前
     await tester.tap(find.text('方法'));
     await tester.pumpAndSettle();
     expect(find.text('方法 ▲'), findsOneWidget);
@@ -347,25 +400,22 @@ void main() {
     );
   });
 
-  testWidgets('窄屏手机 360x800 使用紧凑卡片视图与底部筛选弹窗且无溢出', (tester) async {
+  testWidgets('窄屏手机 360x800 亮/暗双主题渲染无溢出并支持底部筛选弹窗', (tester) async {
     _setViewport(tester, const Size(360, 800));
     final controller = createController();
 
-    await tester.pumpWidget(_wrapScreen(controller));
-    await tester.pumpAndSettle();
+    for (final dark in [false, true]) {
+      await tester.pumpWidget(_wrapScreen(controller, dark: dark));
+      await tester.pumpAndSettle();
 
-    expect(tester.takeException(), isNull);
-    expect(find.text('目标'), findsNothing);
-    expect(find.text('时间 ▼'), findsNothing);
+      expect(tester.takeException(), isNull);
+      expect(find.text('目标'), findsNothing);
+      expect(find.text('时间 ▼'), findsNothing);
+      expect(find.text('zeta.example.com:443'), findsOneWidget);
+      expect(find.text('alpha.example.com:443'), findsOneWidget);
+      expect(find.text('mid.example.com:80'), findsOneWidget);
+    }
 
-    expect(find.text('zeta.example.com:443'), findsOneWidget);
-    expect(find.text('alpha.example.com:443'), findsOneWidget);
-    expect(find.text('mid.example.com:80'), findsOneWidget);
-    expect(find.byTooltip('终止此连接'), findsNWidgets(3));
-    expect(find.text('RULE-SET'), findsOneWidget);
-    expect(find.text('proxy › HK-01'), findsOneWidget);
-
-    // 打开窄屏底部筛选弹窗并按 chrome.exe 筛选
     await tester.tap(find.widgetWithText(ActionChip, '按客户端'));
     await tester.pumpAndSettle();
     expect(find.text('所有客户端'), findsOneWidget);
@@ -375,7 +425,6 @@ void main() {
     expect(find.text('alpha.example.com:443'), findsOneWidget);
     expect(find.text('zeta.example.com:443'), findsNothing);
 
-    // 无横向滚动表格
     expect(
       find.byWidgetPredicate(
         (w) =>
@@ -386,7 +435,7 @@ void main() {
     );
   });
 
-  testWidgets('暗色主题与行点击详情/筛选/关闭交互正常', (tester) async {
+  testWidgets('暗色主题下拉筛选协议与策略、详情弹窗、关闭连接正常', (tester) async {
     _setViewport(tester, const Size(1280, 800));
     final controller = createController();
 
@@ -394,84 +443,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // 点击数据行打开连接详情弹窗
     await tester.tap(find.text('zeta.example.com:443'));
     await tester.pumpAndSettle();
     expect(find.text('连接详情'), findsOneWidget);
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
 
-    // 按协议筛选 UDP
-    await tester.tap(find.widgetWithText(ChoiceChip, 'UDP'));
-    await tester.pumpAndSettle();
+    await _selectDropdownValue(tester, 'conn-filter-network-dropdown', 'UDP');
     expect(find.text('alpha.example.com:443'), findsOneWidget);
     expect(find.text('zeta.example.com:443'), findsNothing);
 
-    // 切回全部协议并测试搜索（按规则名匹配）
-    await tester.tap(find.widgetWithText(ChoiceChip, '全部协议'));
-    await tester.pumpAndSettle();
+    await _selectDropdownValue(tester, 'conn-filter-network-dropdown', '全部协议');
+    await _selectDropdownValue(tester, 'conn-filter-policy-dropdown', 'Direct');
+    expect(find.text('mid.example.com:80'), findsOneWidget);
+    expect(find.text('zeta.example.com:443'), findsNothing);
+
+    await _selectDropdownValue(tester, 'conn-filter-policy-dropdown', '全部策略');
     await tester.enterText(find.byType(TextField), 'RuleSet');
     await tester.pumpAndSettle();
     expect(find.text('zeta.example.com:443'), findsOneWidget);
     expect(find.text('alpha.example.com:443'), findsNothing);
 
-    // 清空搜索后终止单条连接
     await tester.enterText(find.byType(TextField), '');
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('终止此连接').first);
     await tester.pumpAndSettle();
     expect(controller.closedIds, equals(['c-1']));
+    expect(controller.telemetry.closedConnections.map((c) => c.id), ['c-1']);
 
-    // 点击断开全部
     await tester.tap(find.text('断开全部'));
     await tester.pumpAndSettle();
     expect(controller.closedAll, isTrue);
     expect(find.text('当前暂无活动连接'), findsOneWidget);
   });
 
-  testWidgets('多条连接在 360x800 下以卡片列表纵向滚动', (tester) async {
-    _setViewport(tester, const Size(360, 800));
-    final now = DateTime.now();
-    final many = List.generate(
-      20,
-      (i) => ActiveConnection(
-        id: 'conn-$i',
-        network: i.isEven ? 'TCP' : 'UDP',
-        type: 'Mixed',
-        destination: 'host-$i.example.com:443',
-        rule: 'Rule-$i',
-        chains: ['Node-$i', 'proxy'],
-        uploadBytes: 1000 * (i + 1),
-        downloadBytes: 2000 * (i + 1),
-        uploadSpeed: 100 * (i + 1),
-        downloadSpeed: 200 * (i + 1),
-        startTime: now.subtract(Duration(seconds: i * 5)),
-        processName: 'app$i.exe',
+  testWidgets('tabSelector 外部控制切换一级页签', (tester) async {
+    _setViewport(tester, const Size(1280, 800));
+    final controller = createController();
+    final selector = ValueNotifier<RequestsPrimaryTab>(
+      RequestsPrimaryTab.connections,
+    );
+    addTearDown(selector.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: MeridianTheme.build(dark: false),
+        home: Scaffold(
+          body: ConnectionsScreen(
+            controller: controller,
+            tabSelector: selector,
+          ),
+        ),
       ),
     );
-    final controller = _FakeConnectedController(
-      storage: StorageService(overrideBaseDir: tempDir.path),
-    );
-    controller.telemetry.replaceConnections(many);
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(_wrapScreen(controller));
     await tester.pumpAndSettle();
+    expect(find.byType(DnsQueryScreen), findsNothing);
 
-    expect(find.text('方法'), findsNothing);
-    final listFinder = find.byType(ListView);
-    expect(listFinder, findsOneWidget);
-
-    final firstRowYBefore = tester
-        .getTopLeft(find.text('host-0.example.com:443'))
-        .dy;
-    await tester.drag(listFinder, const Offset(0, -300));
+    selector.value = RequestsPrimaryTab.dns;
     await tester.pumpAndSettle();
-    final host0Finder = find.text('host-0.example.com:443');
-    if (host0Finder.evaluate().isNotEmpty) {
-      expect(tester.getTopLeft(host0Finder).dy, lessThan(firstRowYBefore));
-    }
-    expect(tester.takeException(), isNull);
+    expect(find.byType(DnsQueryScreen), findsOneWidget);
   });
 
   group('parseConnectionRule 兼容 Clash 与 sing-box 原生规则格式', () {

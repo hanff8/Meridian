@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/models/telemetry_snapshot.dart';
@@ -11,6 +12,7 @@ import 'connections/connection_detail_dialog.dart';
 import 'connections/connection_facet_sidebar.dart';
 import 'connections/connection_models.dart';
 import 'connections/connection_table.dart';
+import 'dns_query_screen.dart';
 
 /// 兼容导出：供测试与外部调用方从连接目标字符串提取主机名。
 String destinationHost(String destination) =>
@@ -19,20 +21,29 @@ String destinationHost(String destination) =>
 /// 宽屏双栏 Master-Detail 断点：左侧显示「按客户端 / 按主机名」分组侧栏。
 const double _kSidebarBreakpoint = 960;
 
-/// 实时连接监控页（参考 macOS Surge / Loon 风格 + Material 3 规范）。
+/// 统一「请求」监控页：顶部一级页签切换「连接 / DNS 查询」。
 ///
-/// 桌面宽屏采用「左侧分组筛选栏 + 右侧高密度斑马纹表格」双栏布局；
-/// 窄屏/移动端将分组筛选收敛进底部弹出面板，表格切换为紧凑 M3 卡片列表。
+/// 连接视图支持「活动连接 / 已关闭连接」子页签，关闭历史始终由
+/// `TelemetryNotifier.closedConnections` 持久化于会话内存，断开后仍可回溯。
 class ConnectionsScreen extends StatefulWidget {
-  const ConnectionsScreen({super.key, required this.controller});
+  const ConnectionsScreen({
+    super.key,
+    required this.controller,
+    this.initialTab = RequestsPrimaryTab.connections,
+    this.tabSelector,
+  });
 
   final AppController controller;
+  final RequestsPrimaryTab initialTab;
+  final ValueListenable<RequestsPrimaryTab>? tabSelector;
 
   @override
   State<ConnectionsScreen> createState() => _ConnectionsScreenState();
 }
 
 class _ConnectionsScreenState extends State<ConnectionsScreen> {
+  late RequestsPrimaryTab _primaryTab;
+
   String _query = '';
   String _networkFilter = 'ALL';
   String _policyFilter = 'ALL';
@@ -46,26 +57,20 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   bool _sortAsc = false;
 
   bool _paused = false;
-  bool _keepClosed = false;
 
   /// 暂停刷新时冻结的快照：让用户细看瞬时连接而列表不跳动。
   List<ActiveConnection>? _pausedSnapshot;
-  Map<String, ActiveConnection>? _pausedClosed;
-
-  /// 「保留已关闭 / 最近的请求」：记录上一轮仍存在、这一轮已消失的连接。
-  final Map<String, ActiveConnection> _lastSeen = {};
-  final Map<String, ActiveConnection> _closed = {};
+  List<ActiveConnection>? _pausedClosedSnapshot;
 
   /// 离屏与缓存控制：避免切走或暂停时仍执行 O(N log N) 重排与规则解析。
   bool _tickerEnabled = true;
   int _dataRevision = 0;
   int _pausedRevision = 0;
-  int _closedVersion = 0;
 
-  // 第一级缓存：解析后的全量条目与分组统计（仅数据/关闭列表变化时重算）。
+  // 第一级缓存：解析后的全量条目与分组统计（仅数据/视图模式变化时重算）。
   int _cacheBaseRevision = -1;
-  int _cacheBaseClosedVersion = -1;
-  bool _cacheBaseKeepClosed = false;
+  int _cacheBaseClosedRevision = -1;
+  ConnectionViewMode _cacheBaseViewMode = ConnectionViewMode.active;
   bool _cacheBasePaused = false;
   List<ConnSortEntry> _cachedAllEntries = const [];
   List<ConnectionFacetItem> _cachedClientFacets = const [];
@@ -73,7 +78,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
   // 第二级缓存：筛选与排序后的最终展示列表。
   int _cacheFilterRevision = -1;
-  int _cacheFilterClosedVersion = -1;
+  int _cacheFilterClosedRevision = -1;
   String _cacheQuery = '';
   String _cacheNetworkFilter = 'ALL';
   String _cachePolicyFilter = 'ALL';
@@ -81,7 +86,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   String _cacheSelectedFacetKey = '';
   ConnSortColumn _cacheSortColumn = ConnSortColumn.time;
   bool _cacheSortAsc = false;
-  bool _cacheFilterKeepClosed = false;
+  ConnectionViewMode _cacheFilterViewMode = ConnectionViewMode.active;
   bool _cacheFilterPaused = false;
   List<ConnSortEntry> _cachedFiltered = const [];
 
@@ -90,6 +95,8 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   @override
   void initState() {
     super.initState();
+    _primaryTab = widget.tabSelector?.value ?? widget.initialTab;
+    widget.tabSelector?.addListener(_onTabSelectorChanged);
     widget.controller.telemetry.addListener(_onTelemetryChanged);
   }
 
@@ -102,12 +109,19 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   @override
   void didUpdateWidget(covariant ConnectionsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.tabSelector != widget.tabSelector) {
+      oldWidget.tabSelector?.removeListener(_onTabSelectorChanged);
+      widget.tabSelector?.addListener(_onTabSelectorChanged);
+      if (widget.tabSelector != null) {
+        _primaryTab = widget.tabSelector!.value;
+      }
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.telemetry.removeListener(_onTelemetryChanged);
       widget.controller.telemetry.addListener(_onTelemetryChanged);
-      _lastSeen.clear();
-      _closed.clear();
-      _closedVersion++;
+      _paused = false;
+      _pausedSnapshot = null;
+      _pausedClosedSnapshot = null;
       _dataRevision++;
       _cacheBaseRevision = -1;
       _cacheFilterRevision = -1;
@@ -116,64 +130,35 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
   @override
   void dispose() {
+    widget.tabSelector?.removeListener(_onTabSelectorChanged);
     widget.controller.telemetry.removeListener(_onTelemetryChanged);
     super.dispose();
   }
 
+  void _onTabSelectorChanged() {
+    final next = widget.tabSelector?.value;
+    if (next == null || next == _primaryTab || !mounted) return;
+    setState(() => _primaryTab = next);
+  }
+
   void _onTelemetryChanged() {
     _dataRevision++;
-    _trackClosedConnections();
-    if (!mounted || !_tickerEnabled || _paused) return;
+    if (!mounted || !_tickerEnabled) return;
+    if (_paused && _primaryTab == RequestsPrimaryTab.connections) return;
     setState(() {});
   }
 
-  void _trackClosedConnections() {
-    if (!_keepClosed || _paused) return;
-    final current = widget.controller.connections;
-    final ids = <String>{for (final conn in current) conn.id};
-    var changed = false;
-    for (final entry in _lastSeen.entries.toList()) {
-      if (!ids.contains(entry.key)) {
-        _closed[entry.key] = entry.value;
-        changed = true;
-      }
-    }
-    _lastSeen
-      ..clear()
-      ..addEntries(current.map((conn) => MapEntry(conn.id, conn)));
-    if (changed) _closedVersion++;
+  void _setPrimaryTab(RequestsPrimaryTab tab) {
+    if (_primaryTab == tab) return;
+    setState(() => _primaryTab = tab);
   }
 
   void _setViewMode(ConnectionViewMode mode) {
     if (_viewMode == mode) return;
-    final wantClosed = mode == ConnectionViewMode.recent;
     setState(() {
       _viewMode = mode;
-      if (_keepClosed != wantClosed) {
-        _applyKeepClosed(wantClosed);
-      }
+      _selectedFacetKey = '';
     });
-  }
-
-  void _toggleKeepClosed() {
-    setState(() {
-      final next = !_keepClosed;
-      _applyKeepClosed(next);
-      _viewMode = next
-          ? ConnectionViewMode.recent
-          : ConnectionViewMode.active;
-    });
-  }
-
-  void _applyKeepClosed(bool enabled) {
-    _keepClosed = enabled;
-    _closed.clear();
-    _closedVersion++;
-    _lastSeen
-      ..clear()
-      ..addEntries(
-        widget.controller.connections.map((c) => MapEntry(c.id, c)),
-      );
   }
 
   void _togglePaused() {
@@ -183,13 +168,24 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
         _pausedSnapshot = List<ActiveConnection>.of(
           widget.controller.connections,
         );
-        _pausedClosed = Map<String, ActiveConnection>.of(_closed);
+        _pausedClosedSnapshot = List<ActiveConnection>.of(
+          widget.controller.telemetry.closedConnections,
+        );
         _pausedRevision = _dataRevision;
       } else {
         _pausedSnapshot = null;
-        _pausedClosed = null;
+        _pausedClosedSnapshot = null;
       }
     });
+  }
+
+  void _clearClosedHistory() {
+    widget.controller.telemetry.clearClosedConnections();
+    if (_paused) {
+      setState(() {
+        _pausedClosedSnapshot = const [];
+      });
+    }
   }
 
   void _toggleSort(ConnSortColumn column) {
@@ -251,25 +247,28 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
   void _ensureCaches(AppController ctrl) {
     final effectiveRevision = _paused ? _pausedRevision : _dataRevision;
+    final closedRevision = _paused
+        ? _pausedRevision
+        : ctrl.telemetry.closedConnectionsRevision;
     final needBase =
         effectiveRevision != _cacheBaseRevision ||
-        _closedVersion != _cacheBaseClosedVersion ||
-        _keepClosed != _cacheBaseKeepClosed ||
+        closedRevision != _cacheBaseClosedRevision ||
+        _viewMode != _cacheBaseViewMode ||
         _paused != _cacheBasePaused;
 
     if (needBase) {
-      final base = _paused
-          ? (_pausedSnapshot ?? const <ActiveConnection>[])
-          : ctrl.connections;
-      final closedMap = _paused
-          ? (_pausedClosed ?? const <String, ActiveConnection>{})
-          : _closed;
+      final isClosedMode = _viewMode == ConnectionViewMode.closed;
+      final source = isClosedMode
+          ? (_paused
+                ? (_pausedClosedSnapshot ?? const <ActiveConnection>[])
+                : ctrl.telemetry.closedConnections)
+          : (_paused
+                ? (_pausedSnapshot ?? const <ActiveConnection>[])
+                : ctrl.connections);
 
       final parsed = <ConnSortEntry>[
-        for (final conn in base) ConnSortEntry.fromView(ConnView(conn)),
-        if (_keepClosed)
-          for (final conn in closedMap.values)
-            ConnSortEntry.fromView(ConnView(conn, closed: true)),
+        for (final conn in source)
+          ConnSortEntry.fromView(ConnView(conn, closed: isClosedMode)),
       ];
 
       _cachedAllEntries = parsed;
@@ -282,17 +281,16 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
         ConnectionFacetMode.host,
       );
       _cacheBaseRevision = effectiveRevision;
-      _cacheBaseClosedVersion = _closedVersion;
-      _cacheBaseKeepClosed = _keepClosed;
+      _cacheBaseClosedRevision = closedRevision;
+      _cacheBaseViewMode = _viewMode;
       _cacheBasePaused = _paused;
-      // 底层数据已更新，强制刷新过滤排序结果。
       _cacheFilterRevision = -1;
     }
 
     final q = _query.trim().toLowerCase();
     final needFilter =
         effectiveRevision != _cacheFilterRevision ||
-        _closedVersion != _cacheFilterClosedVersion ||
+        closedRevision != _cacheFilterClosedRevision ||
         q != _cacheQuery ||
         _networkFilter != _cacheNetworkFilter ||
         _policyFilter != _cachePolicyFilter ||
@@ -300,7 +298,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
         _selectedFacetKey != _cacheSelectedFacetKey ||
         _sortColumn != _cacheSortColumn ||
         _sortAsc != _cacheSortAsc ||
-        _keepClosed != _cacheFilterKeepClosed ||
+        _viewMode != _cacheFilterViewMode ||
         _paused != _cacheFilterPaused;
 
     if (needFilter) {
@@ -325,7 +323,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
       _cachedFiltered = result;
       _cacheFilterRevision = effectiveRevision;
-      _cacheFilterClosedVersion = _closedVersion;
+      _cacheFilterClosedRevision = closedRevision;
       _cacheQuery = q;
       _cacheNetworkFilter = _networkFilter;
       _cachePolicyFilter = _policyFilter;
@@ -333,7 +331,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
       _cacheSelectedFacetKey = _selectedFacetKey;
       _cacheSortColumn = _sortColumn;
       _cacheSortAsc = _sortAsc;
-      _cacheFilterKeepClosed = _keepClosed;
+      _cacheFilterViewMode = _viewMode;
       _cacheFilterPaused = _paused;
     }
   }
@@ -362,7 +360,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   }
 
   void _openConnectionDetail(ActiveConnection item) {
-    final isClosed = _keepClosed && _closed.containsKey(item.id);
+    final isClosed = _viewMode == ConnectionViewMode.closed;
     showConnectionDetailDialog(
       context: context,
       controller: widget.controller,
@@ -410,19 +408,17 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
       );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final tickerEnabled = TickerMode.of(context);
-    _tickerEnabled = tickerEnabled;
-    if (!tickerEnabled) {
-      return _lastBuiltContent ?? const SizedBox.shrink();
-    }
-
-    final ctrl = widget.controller;
+  Widget _buildConnectionsBody(BuildContext context, AppController ctrl) {
     _ensureCaches(ctrl);
 
     final filtered = _cachedFiltered;
     final totalCount = _cachedAllEntries.length;
+    final closedList = _paused
+        ? (_pausedClosedSnapshot ?? const <ActiveConnection>[])
+        : ctrl.telemetry.closedConnections;
+    final closedCount = closedList.length;
+    final isClosedMode = _viewMode == ConnectionViewMode.closed;
+
     final activeFacets = _facetsFor(_facetMode);
     final selectedFacetLabel = _selectedFacetKey.isEmpty
         ? null
@@ -452,11 +448,62 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
               : colorScheme.outlineVariant.withValues(alpha: 0.55))
         : colorScheme.outlineVariant.withValues(alpha: 0.72);
 
-    final content = LayoutBuilder(
+    return LayoutBuilder(
       builder: (context, constraints) {
         final showSidebar =
-            ctrl.isConnected && constraints.maxWidth >= _kSidebarBreakpoint;
+            (ctrl.isConnected || isClosedMode) &&
+            constraints.maxWidth >= _kSidebarBreakpoint;
         final compact = constraints.maxWidth < 640;
+
+        final Widget stateChild;
+        if (!isClosedMode && !ctrl.isConnected) {
+          stateChild = MeridianEmptyState(
+            key: const ValueKey<String>('conn-disconnected'),
+            icon: Icons.swap_vert_rounded,
+            title: '当前未连接代理',
+            subtitle: '启动代理隧道后，可在此实时观测活跃 TCP/UDP 会话与出站链路',
+            action: closedCount > 0
+                ? OutlinedButton.icon(
+                    key: const ValueKey<String>('conn-view-closed-history'),
+                    onPressed: () => _setViewMode(ConnectionViewMode.closed),
+                    icon: const Icon(Icons.history_rounded, size: 16),
+                    label: Text('查看已关闭历史 ($closedCount)'),
+                  )
+                : null,
+          );
+        } else if (isClosedMode && closedCount == 0) {
+          stateChild = const MeridianEmptyState(
+            key: ValueKey<String>('conn-closed-empty'),
+            icon: Icons.history_rounded,
+            title: '暂无已关闭连接记录',
+            subtitle: '连接关闭或代理停止后，历史会话会自动归档在此处',
+          );
+        } else if (filtered.isEmpty) {
+          stateChild = MeridianEmptyState(
+            key: const ValueKey<String>('conn-empty'),
+            icon: isClosedMode
+                ? Icons.search_off_rounded
+                : Icons.link_off_rounded,
+            title: isClosedMode ? '没有匹配的已关闭连接' : '当前暂无活动连接',
+            subtitle: isClosedMode
+                ? '调整协议、策略筛选或搜索关键字后重试'
+                : '网络请求发出后，实时会话将显示在此处',
+          );
+        } else {
+          stateChild = ConnectionTable(
+            key: ValueKey<String>(
+              isClosedMode ? 'conn-table-closed' : 'conn-table',
+            ),
+            entries: filtered,
+            sortColumn: _sortColumn,
+            sortAsc: _sortAsc,
+            onSort: _toggleSort,
+            ageFormatter: formatConnectionAge,
+            onClose: ctrl.closeConnection,
+            onAddRule: _openDynamicRuleForConnection,
+            onDetail: _openConnectionDetail,
+          );
+        }
 
         final mainWorkspace = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -466,7 +513,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   compact ? 12 : 16,
-                  compact ? 12 : 14,
+                  compact ? 10 : 12,
                   compact ? 12 : 16,
                   10,
                 ),
@@ -478,12 +525,12 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                       onViewModeChanged: _setViewMode,
                       totalCount: totalCount,
                       filteredCount: filtered.length,
+                      closedCount: closedCount,
                       connected: ctrl.isConnected,
                       paused: _paused,
-                      keepClosed: _keepClosed,
                       hasConnections: ctrl.connections.isNotEmpty,
                       onTogglePaused: _togglePaused,
-                      onToggleKeepClosed: _toggleKeepClosed,
+                      onClearClosed: _clearClosedHistory,
                       onQuickRule: _openQuickDynamicRule,
                       onCloseAll: ctrl.closeAllConnections,
                     ),
@@ -496,7 +543,8 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                           setState(() => _networkFilter = v),
                       policyFilter: _policyFilter,
                       onPolicyChanged: (v) => setState(() => _policyFilter = v),
-                      showFacetButton: ctrl.isConnected && !showSidebar,
+                      showFacetButton:
+                          (ctrl.isConnected || isClosedMode) && !showSidebar,
                       facetMode: _facetMode,
                       selectedFacetLabel: selectedFacetLabel,
                       onOpenFacetSheet: _openFacetSheet,
@@ -516,31 +564,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                   ),
                   switchInCurve: MeridianMotion.standardDecelerate,
                   switchOutCurve: MeridianMotion.standard,
-                  child: !ctrl.isConnected
-                      ? const MeridianEmptyState(
-                          key: ValueKey<String>('conn-disconnected'),
-                          icon: Icons.swap_vert_rounded,
-                          title: '当前未连接代理',
-                          subtitle: '启动代理隧道后，可在此实时观测活跃 TCP/UDP 会话与出站链路',
-                        )
-                      : filtered.isEmpty
-                      ? const MeridianEmptyState(
-                          key: ValueKey<String>('conn-empty'),
-                          icon: Icons.link_off_rounded,
-                          title: '当前暂无活动连接',
-                          subtitle: '网络请求发出后，实时会话将显示在此处',
-                        )
-                      : ConnectionTable(
-                          key: const ValueKey<String>('conn-table'),
-                          entries: filtered,
-                          sortColumn: _sortColumn,
-                          sortAsc: _sortAsc,
-                          onSort: _toggleSort,
-                          ageFormatter: formatConnectionAge,
-                          onClose: ctrl.closeConnection,
-                          onAddRule: _openDynamicRuleForConnection,
-                          onDetail: _openConnectionDetail,
-                        ),
+                  child: stateChild,
                 ),
               ),
             ),
@@ -559,7 +583,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
             : colorScheme.surfaceContainerLowest;
 
         return Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -601,9 +625,196 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
         );
       },
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tickerEnabled = TickerMode.of(context);
+    _tickerEnabled = tickerEnabled;
+    if (!tickerEnabled) {
+      return _lastBuiltContent ?? const SizedBox.shrink();
+    }
+
+    final ctrl = widget.controller;
+    final activeConnCount = ctrl.isConnected ? ctrl.connections.length : 0;
+    final dnsCount = ctrl.telemetry.dnsRecords.length;
+    final compact = MediaQuery.sizeOf(context).width < 640;
+
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            compact ? 12 : 16,
+            compact ? 10 : 12,
+            compact ? 12 : 16,
+            6,
+          ),
+          child: _RequestsPrimaryTabBar(
+            selected: _primaryTab,
+            activeConnectionsCount: activeConnCount,
+            dnsRecordsCount: dnsCount,
+            onChanged: _setPrimaryTab,
+          ),
+        ),
+        Expanded(
+          child: _primaryTab == RequestsPrimaryTab.connections
+              ? _buildConnectionsBody(context, ctrl)
+              : DnsQueryScreen(controller: ctrl, embedded: true),
+        ),
+      ],
+    );
 
     _lastBuiltContent = content;
     return content;
+  }
+}
+
+class _RequestsPrimaryTabBar extends StatelessWidget {
+  const _RequestsPrimaryTabBar({
+    required this.selected,
+    required this.activeConnectionsCount,
+    required this.dnsRecordsCount,
+    required this.onChanged,
+  });
+
+  final RequestsPrimaryTab selected;
+  final int activeConnectionsCount;
+  final int dnsRecordsCount;
+  final ValueChanged<RequestsPrimaryTab> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
+    final duration = MeridianMotion.duration(context, MeridianMotion.short2);
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isGlass
+              ? cs.surfaceContainerHigh.withValues(alpha: isDark ? 0.45 : 0.65)
+              : cs.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
+          border: Border.all(
+            color: isGlass
+                ? Colors.white.withValues(alpha: isDark ? 0.12 : 0.5)
+                : cs.outlineVariant,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _PrimaryTabItem(
+                key: const ValueKey<String>('requests-tab-connections'),
+                icon: Icons.swap_vert_rounded,
+                label: RequestsPrimaryTab.connections.label,
+                count: activeConnectionsCount,
+                selected: selected == RequestsPrimaryTab.connections,
+                duration: duration,
+                onTap: () => onChanged(RequestsPrimaryTab.connections),
+              ),
+              const SizedBox(width: 2),
+              _PrimaryTabItem(
+                key: const ValueKey<String>('requests-tab-dns'),
+                icon: Icons.dns_outlined,
+                label: RequestsPrimaryTab.dns.label,
+                count: dnsRecordsCount,
+                selected: selected == RequestsPrimaryTab.dns,
+                duration: duration,
+                onTap: () => onChanged(RequestsPrimaryTab.dns),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PrimaryTabItem extends StatelessWidget {
+  const _PrimaryTabItem({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.duration,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final int count;
+  final bool selected;
+  final Duration duration;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(MeridianTheme.radiusBadge);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: duration,
+          curve: MeridianMotion.standard,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? cs.surface : Colors.transparent,
+            borderRadius: radius,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color: selected ? cs.primary : cs.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? cs.onSurface : cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? cs.primaryContainer
+                      : cs.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$count',
+                  style: MeridianTheme.mono(
+                    size: 10.5,
+                    weight: FontWeight.w700,
+                    color: selected
+                        ? cs.onPrimaryContainer
+                        : cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -613,12 +824,12 @@ class _ConnectionsTopBar extends StatelessWidget {
     required this.onViewModeChanged,
     required this.totalCount,
     required this.filteredCount,
+    required this.closedCount,
     required this.connected,
     required this.paused,
-    required this.keepClosed,
     required this.hasConnections,
     required this.onTogglePaused,
-    required this.onToggleKeepClosed,
+    required this.onClearClosed,
     required this.onQuickRule,
     required this.onCloseAll,
   });
@@ -627,12 +838,12 @@ class _ConnectionsTopBar extends StatelessWidget {
   final ValueChanged<ConnectionViewMode> onViewModeChanged;
   final int totalCount;
   final int filteredCount;
+  final int closedCount;
   final bool connected;
   final bool paused;
-  final bool keepClosed;
   final bool hasConnections;
   final VoidCallback onTogglePaused;
-  final VoidCallback onToggleKeepClosed;
+  final VoidCallback onClearClosed;
   final VoidCallback onQuickRule;
   final VoidCallback onCloseAll;
 
@@ -643,6 +854,7 @@ class _ConnectionsTopBar extends StatelessWidget {
     final countText = filteredCount == totalCount
         ? '$totalCount 个连接'
         : '$filteredCount / $totalCount';
+    final isClosedMode = viewMode == ConnectionViewMode.closed;
 
     return Wrap(
       spacing: 10,
@@ -657,6 +869,7 @@ class _ConnectionsTopBar extends StatelessWidget {
           children: [
             _ViewModeSegmented(
               selected: viewMode,
+              closedCount: closedCount,
               onChanged: onViewModeChanged,
             ),
             MeridianPill(
@@ -667,7 +880,27 @@ class _ConnectionsTopBar extends StatelessWidget {
             ),
           ],
         ),
-        if (connected)
+        if (isClosedMode)
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _TopActionButton(
+                key: const ValueKey<String>('conn-clear-closed'),
+                icon: Icons.delete_sweep_outlined,
+                label: '清空历史',
+                onPressed: closedCount > 0 ? onClearClosed : null,
+              ),
+              if (connected)
+                _TopActionButton(
+                  icon: Icons.add_moderator_outlined,
+                  label: '快速规则',
+                  onPressed: onQuickRule,
+                ),
+            ],
+          )
+        else if (connected)
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -678,12 +911,6 @@ class _ConnectionsTopBar extends StatelessWidget {
                 label: paused ? '继续刷新' : '暂停刷新',
                 active: paused,
                 onPressed: onTogglePaused,
-              ),
-              _TopActionButton(
-                icon: Icons.history_rounded,
-                label: '保留已关闭',
-                active: keepClosed,
-                onPressed: onToggleKeepClosed,
               ),
               _TopActionButton(
                 icon: Icons.add_moderator_outlined,
@@ -706,9 +933,14 @@ class _ConnectionsTopBar extends StatelessWidget {
 }
 
 class _ViewModeSegmented extends StatelessWidget {
-  const _ViewModeSegmented({required this.selected, required this.onChanged});
+  const _ViewModeSegmented({
+    required this.selected,
+    required this.closedCount,
+    required this.onChanged,
+  });
 
   final ConnectionViewMode selected;
+  final int closedCount;
   final ValueChanged<ConnectionViewMode> onChanged;
 
   @override
@@ -735,13 +967,21 @@ class _ViewModeSegmented extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final mode in ConnectionViewMode.values)
-              _ViewModeItem(
-                label: mode.label,
-                selected: mode == selected,
-                duration: duration,
-                onTap: () => onChanged(mode),
-              ),
+            _ViewModeItem(
+              key: const ValueKey<String>('conn-subtab-active'),
+              label: ConnectionViewMode.active.label,
+              selected: selected == ConnectionViewMode.active,
+              duration: duration,
+              onTap: () => onChanged(ConnectionViewMode.active),
+            ),
+            _ViewModeItem(
+              key: const ValueKey<String>('conn-subtab-closed'),
+              label: ConnectionViewMode.closed.label,
+              badgeCount: closedCount > 0 ? closedCount : null,
+              selected: selected == ConnectionViewMode.closed,
+              duration: duration,
+              onTap: () => onChanged(ConnectionViewMode.closed),
+            ),
           ],
         ),
       ),
@@ -751,13 +991,16 @@ class _ViewModeSegmented extends StatelessWidget {
 
 class _ViewModeItem extends StatelessWidget {
   const _ViewModeItem({
+    super.key,
     required this.label,
+    this.badgeCount,
     required this.selected,
     required this.duration,
     required this.onTap,
   });
 
   final String label;
+  final int? badgeCount;
   final bool selected;
   final Duration duration;
   final VoidCallback onTap;
@@ -774,18 +1017,49 @@ class _ViewModeItem extends StatelessWidget {
         child: AnimatedContainer(
           duration: duration,
           curve: MeridianMotion.standard,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
           decoration: BoxDecoration(
             color: selected ? cs.surface : Colors.transparent,
             borderRadius: itemRadius,
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? cs.onSurface : cs.onSurfaceVariant,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? cs.onSurface : cs.onSurfaceVariant,
+                ),
+              ),
+              if (badgeCount != null) ...[
+                const SizedBox(width: 5),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? cs.secondaryContainer
+                        : cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$badgeCount',
+                    style: MeridianTheme.mono(
+                      size: 10,
+                      weight: FontWeight.w700,
+                      color: selected
+                          ? cs.onSecondaryContainer
+                          : cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -795,6 +1069,7 @@ class _ViewModeItem extends StatelessWidget {
 
 class _TopActionButton extends StatelessWidget {
   const _TopActionButton({
+    super.key,
     required this.icon,
     required this.label,
     required this.onPressed,
@@ -991,50 +1266,102 @@ class _ConnectionsFilterStrip extends StatelessWidget {
             ),
           ),
         ),
-        MeridianFilterChip(
-          label: '全部协议',
-          selected: networkFilter == 'ALL',
-          onSelected: () => onNetworkChanged('ALL'),
+        _CompactFilterDropdown(
+          dropdownKey: const ValueKey<String>('conn-filter-network-dropdown'),
+          value: networkFilter,
+          items: const <(String, String)>[
+            ('ALL', '全部协议'),
+            ('TCP', 'TCP'),
+            ('UDP', 'UDP'),
+          ],
+          fillColor: controlFill,
+          borderColor: controlBorder,
+          onChanged: onNetworkChanged,
         ),
-        MeridianFilterChip(
-          label: 'TCP',
-          selected: networkFilter == 'TCP',
-          onSelected: () => onNetworkChanged('TCP'),
-        ),
-        MeridianFilterChip(
-          label: 'UDP',
-          selected: networkFilter == 'UDP',
-          onSelected: () => onNetworkChanged('UDP'),
-        ),
-        SizedBox(
-          height: 18,
-          child: VerticalDivider(
-            width: 8,
-            thickness: 1,
-            color: cs.outlineVariant,
-          ),
-        ),
-        MeridianFilterChip(
-          label: '全部',
-          selected: policyFilter == 'ALL',
-          onSelected: () => onPolicyChanged('ALL'),
-        ),
-        MeridianFilterChip(
-          label: 'Proxy',
-          selected: policyFilter == 'PROXY',
-          onSelected: () => onPolicyChanged('PROXY'),
-        ),
-        MeridianFilterChip(
-          label: 'Direct',
-          selected: policyFilter == 'DIRECT',
-          onSelected: () => onPolicyChanged('DIRECT'),
-        ),
-        MeridianFilterChip(
-          label: 'Block',
-          selected: policyFilter == 'BLOCK',
-          onSelected: () => onPolicyChanged('BLOCK'),
+        _CompactFilterDropdown(
+          dropdownKey: const ValueKey<String>('conn-filter-policy-dropdown'),
+          value: policyFilter,
+          items: const <(String, String)>[
+            ('ALL', '全部策略'),
+            ('PROXY', 'Proxy'),
+            ('DIRECT', 'Direct'),
+            ('BLOCK', 'Block'),
+          ],
+          fillColor: controlFill,
+          borderColor: controlBorder,
+          onChanged: onPolicyChanged,
         ),
       ],
+    );
+  }
+}
+
+class _CompactFilterDropdown extends StatelessWidget {
+  const _CompactFilterDropdown({
+    required this.dropdownKey,
+    required this.value,
+    required this.items,
+    required this.fillColor,
+    required this.borderColor,
+    required this.onChanged,
+  });
+
+  final Key dropdownKey;
+  final String value;
+  final List<(String, String)> items;
+  final Color fillColor;
+  final Color borderColor;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final selectedActive = value != 'ALL';
+    return Container(
+      height: 34,
+      padding: const EdgeInsets.only(left: 10, right: 4),
+      decoration: BoxDecoration(
+        color: selectedActive ? cs.secondaryContainer : fillColor,
+        borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
+        border: Border.all(
+          color: selectedActive
+              ? cs.primary.withValues(alpha: 0.42)
+              : borderColor,
+        ),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          key: dropdownKey,
+          value: value,
+          isDense: true,
+          borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
+          icon: Icon(
+            Icons.expand_more_rounded,
+            size: 16,
+            color: selectedActive
+                ? cs.onSecondaryContainer
+                : cs.onSurfaceVariant,
+          ),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: selectedActive ? FontWeight.w700 : FontWeight.w500,
+            color: selectedActive
+                ? cs.onSecondaryContainer
+                : cs.onSurface,
+          ),
+          dropdownColor: cs.surfaceContainerHigh,
+          items: [
+            for (final item in items)
+              DropdownMenuItem<String>(
+                value: item.$1,
+                child: Text(item.$2, maxLines: 1),
+              ),
+          ],
+          onChanged: (next) {
+            if (next != null) onChanged(next);
+          },
+        ),
+      ),
     );
   }
 }

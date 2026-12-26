@@ -7,10 +7,12 @@ import 'package:intl/intl.dart';
 import '../../core/models/dns_connection_record.dart';
 import '../../core/models/dns_query_result.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/dynamic_rule_dialog.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
+import 'connections/connection_models.dart';
 
 // 行内栅格常量：表头与数据行共用，保证各列纵向对齐轴一致。
 const double _kColGap = 8;
@@ -116,9 +118,14 @@ class DnsQueryHistory {
 /// 手动 `dig` 式查询保留为「手动解析」弹窗，继续复用
 /// [AppController.runDnsQuery]，不再占用主视图。
 class DnsQueryScreen extends StatefulWidget {
-  const DnsQueryScreen({super.key, required this.controller});
+  const DnsQueryScreen({
+    super.key,
+    required this.controller,
+    this.embedded = false,
+  });
 
   final AppController controller;
+  final bool embedded;
 
   @override
   State<DnsQueryScreen> createState() => _DnsQueryScreenState();
@@ -130,36 +137,39 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
   final DateFormat _timeFmt = DateFormat('HH:mm:ss');
 
   String _query = '';
-  _DnsFilter _filter = _DnsFilter.all;
+  DnsViewMode? _userViewMode;
+  String _statusFilter = 'ALL';
+  String _typeFilter = 'ALL';
+  String _serverFilter = 'ALL';
   _DnsSortColumn _sortColumn = _DnsSortColumn.time;
   bool _sortAsc = false;
 
-  // 过滤排序结果缓存：按记录长度、首尾键、筛选与排序状态失效。
-  int _cacheLength = -1;
-  Object? _cacheFirstKey;
-  Object? _cacheLastKey;
+  // 过滤排序结果缓存：按遥测修订号、子页签、筛选与排序状态失效。
+  int _cacheDnsRevision = -1;
+  DnsViewMode? _cacheMode;
   String? _cacheQuery;
-  _DnsFilter? _cacheFilter;
+  String? _cacheStatusFilter;
+  String? _cacheTypeFilter;
+  String? _cacheServerFilter;
   _DnsSortColumn? _cacheSortColumn;
   bool? _cacheSortAsc;
   List<DnsConnectionRecord> _cachedFiltered = const [];
   Widget? _lastBuiltContent;
-
-  Object _recordKey(DnsConnectionRecord r) => (
-    r.id,
-    r.timestamp.microsecondsSinceEpoch,
-    r.status,
-    r.answers.length,
-    r.latencyMs,
-    r.server,
-    r.rule,
-  );
 
   @override
   void dispose() {
     _searchCtrl.dispose();
     _horizontal.dispose();
     super.dispose();
+  }
+
+  void _setViewMode(DnsViewMode mode) {
+    setState(() {
+      _userViewMode = mode;
+      _statusFilter = 'ALL';
+      _typeFilter = 'ALL';
+      _serverFilter = 'ALL';
+    });
   }
 
   void _toggleSort(_DnsSortColumn column) {
@@ -175,15 +185,24 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
     });
   }
 
-  bool _matchesFilter(DnsConnectionRecord record) {
-    return switch (_filter) {
-      _DnsFilter.all => true,
-      _DnsFilter.resolved => record.status == DnsRecordStatus.resolved,
-      _DnsFilter.cached => record.status == DnsRecordStatus.cached,
-      _DnsFilter.failed => record.isFailure,
-      _DnsFilter.active =>
-        record.status == DnsRecordStatus.active ||
-            record.status == DnsRecordStatus.querying,
+  bool _matchesStatus(
+    DnsConnectionRecord record,
+    DnsViewMode mode,
+    String statusFilter,
+  ) {
+    if (statusFilter == 'ALL') return true;
+    if (mode == DnsViewMode.active) {
+      return switch (statusFilter) {
+        'ACTIVE' => record.status == DnsRecordStatus.active,
+        'QUERYING' => record.status == DnsRecordStatus.querying,
+        _ => true,
+      };
+    }
+    return switch (statusFilter) {
+      'RESOLVED' => record.status == DnsRecordStatus.resolved,
+      'CACHED' => record.status == DnsRecordStatus.cached,
+      'FAILED' => record.isFailure,
+      _ => true,
     };
   }
 
@@ -243,97 +262,216 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
     final body = ListenableBuilder(
       listenable: ctrl.telemetry,
       builder: (context, _) {
+        final active = ctrl.telemetry.activeDnsRecords;
+        final closed = ctrl.telemetry.closedDnsRecords;
+        final effectiveMode = _userViewMode ??
+            (active.isEmpty && closed.isNotEmpty
+                ? DnsViewMode.closed
+                : DnsViewMode.active);
+        final modeRecords = effectiveMode == DnsViewMode.active
+            ? active
+            : closed;
         final all = ctrl.dnsRecords;
+
+        final typeSet = <String>{
+          for (final r in modeRecords)
+            if (r.queryType.trim().isNotEmpty) r.queryType.trim(),
+        };
+        final availableTypes = typeSet.toList()..sort();
+        final serverSet = <String>{
+          for (final r in modeRecords)
+            if (r.server.trim().isNotEmpty) r.server.trim(),
+        };
+        final availableServers = serverSet.toList()..sort();
+
+        final effectiveStatusFilter = _validStatusFilter(
+          effectiveMode,
+          _statusFilter,
+        );
+        final effectiveTypeFilter =
+            (_typeFilter == 'ALL' || typeSet.contains(_typeFilter))
+                ? _typeFilter
+                : 'ALL';
+        final effectiveServerFilter =
+            (_serverFilter == 'ALL' || serverSet.contains(_serverFilter))
+                ? _serverFilter
+                : 'ALL';
+
         final query = _query.trim().toLowerCase();
-        final length = all.length;
-        final firstKey = all.isEmpty ? null : _recordKey(all.first);
-        final lastKey = all.isEmpty ? null : _recordKey(all.last);
+        final dnsRevision = ctrl.telemetry.dnsRevision;
         final needsRecompute =
-            length != _cacheLength ||
-            firstKey != _cacheFirstKey ||
-            lastKey != _cacheLastKey ||
+            dnsRevision != _cacheDnsRevision ||
+            effectiveMode != _cacheMode ||
             query != _cacheQuery ||
-            _filter != _cacheFilter ||
+            effectiveStatusFilter != _cacheStatusFilter ||
+            effectiveTypeFilter != _cacheTypeFilter ||
+            effectiveServerFilter != _cacheServerFilter ||
             _sortColumn != _cacheSortColumn ||
             _sortAsc != _cacheSortAsc;
         if (needsRecompute) {
-          _cachedFiltered = all
+          _cachedFiltered = modeRecords
               .where(
                 (record) =>
-                    _matchesFilter(record) && _matchesQuery(record, query),
+                    _matchesStatus(
+                      record,
+                      effectiveMode,
+                      effectiveStatusFilter,
+                    ) &&
+                    (effectiveTypeFilter == 'ALL' ||
+                        record.queryType.trim() == effectiveTypeFilter) &&
+                    (effectiveServerFilter == 'ALL' ||
+                        record.server.trim() == effectiveServerFilter) &&
+                    _matchesQuery(record, query),
               )
               .toList()
             ..sort(_compare);
-          _cacheLength = length;
-          _cacheFirstKey = firstKey;
-          _cacheLastKey = lastKey;
+          _cacheDnsRevision = dnsRevision;
+          _cacheMode = effectiveMode;
           _cacheQuery = query;
-          _cacheFilter = _filter;
+          _cacheStatusFilter = effectiveStatusFilter;
+          _cacheTypeFilter = effectiveTypeFilter;
+          _cacheServerFilter = effectiveServerFilter;
           _cacheSortColumn = _sortColumn;
           _cacheSortAsc = _sortAsc;
         }
         final filtered = _cachedFiltered;
+        final compact = MediaQuery.sizeOf(context).width < 640;
+
+        final subTabBar = _DnsViewModeSegmented(
+          selected: effectiveMode,
+          activeCount: active.length,
+          closedCount: closed.length,
+          onChanged: _setViewMode,
+        );
+
+        final countBadge = MeridianPill(
+          text: '记录 ${filtered.length} / 总计 ${ctrl.totalDnsQueries}',
+        );
+
+        final actions = <Widget>[
+          _HeaderAction(
+            icon: Icons.travel_explore_rounded,
+            label: '手动解析',
+            onPressed: _openManualQuery,
+          ),
+          _HeaderAction(
+            icon: Icons.delete_sweep_outlined,
+            label: '清空',
+            onPressed: all.isEmpty ? null : ctrl.clearDnsRecords,
+          ),
+        ];
+
+        final Widget tableBody;
+        if (effectiveMode == DnsViewMode.closed && closed.isEmpty) {
+          tableBody = MeridianEmptyState(
+            icon: Icons.history_rounded,
+            title: '暂无已关闭 DNS 记录',
+            subtitle: ctrl.isConnected
+                ? '已完成的 DNS 解析与连接记录将保留在此处'
+                : '启动代理并完成域名解析后，历史记录将保留在此处',
+          );
+        } else if (effectiveMode == DnsViewMode.active && active.isEmpty) {
+          tableBody = MeridianEmptyState(
+            icon: Icons.dns_outlined,
+            title: ctrl.isConnected ? '暂无 DNS 解析记录' : '隧道尚未启动',
+            subtitle: ctrl.isConnected
+                ? '有网络域名解析或 DNS 连接产生时将实时展示在此处'
+                : '启动 sing-box 后将实时显示产生的 DNS 连接与域名解析详情',
+            action: closed.isNotEmpty
+                ? OutlinedButton.icon(
+                    key: const ValueKey<String>('dns-view-closed-history'),
+                    onPressed: () => _setViewMode(DnsViewMode.closed),
+                    icon: const Icon(Icons.history_rounded, size: 16),
+                    label: Text('查看已关闭 DNS (${closed.length})'),
+                  )
+                : null,
+          );
+        } else if (filtered.isEmpty) {
+          tableBody = const MeridianEmptyState(
+            icon: Icons.search_off_rounded,
+            title: '没有匹配的 DNS 记录',
+            subtitle: '调整筛选条件或搜索关键字后重试',
+          );
+        } else {
+          tableBody = _DnsTable(
+            items: filtered,
+            timeFormatter: _timeFmt.format,
+            horizontalController: _horizontal,
+            sortColumn: _sortColumn,
+            sortAsc: _sortAsc,
+            onSort: _toggleSort,
+            onTap: (record) => _showDnsDetail(context, ctrl, record),
+          );
+        }
+
+        final padding = widget.embedded
+            ? EdgeInsets.fromLTRB(
+                compact ? 12 : 16,
+                compact ? 8 : 10,
+                compact ? 12 : 16,
+                compact ? 12 : 16,
+              )
+            : MeridianTheme.pagePadding(context);
 
         return Padding(
-          padding: MeridianTheme.pagePadding(context),
+          padding: padding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              MeridianPageHeader(
-                title: 'DNS 查询',
-                badge: MeridianPill(
-                  text: '记录 ${filtered.length} / 总计 ${ctrl.totalDnsQueries}',
+              if (widget.embedded)
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [subTabBar, countBadge],
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: actions,
+                    ),
+                  ],
+                )
+              else ...[
+                MeridianPageHeader(
+                  title: 'DNS 查询',
+                  badge: countBadge,
+                  actions: actions,
                 ),
-                actions: [
-                  _HeaderAction(
-                    icon: Icons.travel_explore_rounded,
-                    label: '手动解析',
-                    onPressed: _openManualQuery,
-                  ),
-                  _HeaderAction(
-                    icon: Icons.delete_sweep_outlined,
-                    label: '清空',
-                    onPressed: all.isEmpty ? null : ctrl.clearDnsRecords,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
+                const SizedBox(height: 10),
+                Align(alignment: Alignment.centerLeft, child: subTabBar),
+              ],
+              const SizedBox(height: 10),
               _DnsToolbar(
+                mode: effectiveMode,
                 searchController: _searchCtrl,
-                filter: _filter,
-                onFilterChanged: (value) => setState(() => _filter = value),
+                statusFilter: effectiveStatusFilter,
+                typeFilter: effectiveTypeFilter,
+                availableTypes: availableTypes,
+                serverFilter: effectiveServerFilter,
+                availableServers: availableServers,
+                onStatusChanged: (value) =>
+                    setState(() => _statusFilter = value),
+                onTypeChanged: (value) => setState(() => _typeFilter = value),
+                onServerChanged: (value) =>
+                    setState(() => _serverFilter = value),
                 onQueryChanged: (value) => setState(() => _query = value),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Expanded(
                 child: RepaintBoundary(
                   child: MeridianCard(
+                    surface: MeridianCardSurface.solid,
                     radius: 12,
-                    padding: const EdgeInsets.all(16),
-                    child: all.isEmpty
-                        ? MeridianEmptyState(
-                            icon: Icons.dns_outlined,
-                            title: ctrl.isConnected ? '暂无 DNS 解析记录' : '隧道尚未启动',
-                            subtitle: ctrl.isConnected
-                                ? '有网络域名解析或 DNS 连接产生时将实时展示在此处'
-                                : '启动 sing-box 后将实时显示产生的 DNS 连接与域名解析详情',
-                          )
-                        : filtered.isEmpty
-                        ? const MeridianEmptyState(
-                            icon: Icons.search_off_rounded,
-                            title: '没有匹配的 DNS 记录',
-                            subtitle: '调整状态筛选或搜索关键字后重试',
-                          )
-                        : _DnsTable(
-                            items: filtered,
-                            timeFormatter: _timeFmt.format,
-                            horizontalController: _horizontal,
-                            sortColumn: _sortColumn,
-                            sortAsc: _sortAsc,
-                            onSort: _toggleSort,
-                            onTap: (record) =>
-                                _showDnsDetail(context, ctrl, record),
-                          ),
+                    padding: const EdgeInsets.all(14),
+                    child: tableBody,
                   ),
                 ),
               ),
@@ -347,59 +485,250 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
   }
 }
 
+String _validStatusFilter(DnsViewMode mode, String current) {
+  final valid = mode == DnsViewMode.active
+      ? const {'ALL', 'ACTIVE', 'QUERYING'}
+      : const {'ALL', 'RESOLVED', 'CACHED', 'FAILED'};
+  return valid.contains(current) ? current : 'ALL';
+}
+
 // -----------------------------------------------------------------------------
-// 顶部紧凑工具条：状态筛选 + 搜索
+// 子页签切换 + 顶部紧凑工具条：下拉筛选 + 搜索
 // -----------------------------------------------------------------------------
+
+class _DnsViewModeSegmented extends StatelessWidget {
+  const _DnsViewModeSegmented({
+    required this.selected,
+    required this.activeCount,
+    required this.closedCount,
+    required this.onChanged,
+  });
+
+  final DnsViewMode selected;
+  final int activeCount;
+  final int closedCount;
+  final ValueChanged<DnsViewMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final duration = MeridianMotion.duration(context, MeridianMotion.short2);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _DnsViewModeItem(
+              key: const ValueKey<String>('dns-subtab-active'),
+              label: DnsViewMode.active.label,
+              count: activeCount,
+              selected: selected == DnsViewMode.active,
+              duration: duration,
+              onTap: () => onChanged(DnsViewMode.active),
+            ),
+            _DnsViewModeItem(
+              key: const ValueKey<String>('dns-subtab-closed'),
+              label: DnsViewMode.closed.label,
+              count: closedCount > 0 ? closedCount : null,
+              selected: selected == DnsViewMode.closed,
+              duration: duration,
+              onTap: () => onChanged(DnsViewMode.closed),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DnsViewModeItem extends StatelessWidget {
+  const _DnsViewModeItem({
+    super.key,
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.duration,
+    required this.onTap,
+  });
+
+  final String label;
+  final int? count;
+  final bool selected;
+  final Duration duration;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(MeridianTheme.radiusBadge);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: duration,
+          curve: MeridianMotion.standard,
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected ? cs.surface : Colors.transparent,
+            borderRadius: radius,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? cs.onSurface : cs.onSurfaceVariant,
+                ),
+              ),
+              if (count != null) ...[
+                const SizedBox(width: 5),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? cs.secondaryContainer
+                        : cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: MeridianTheme.mono(
+                      size: 10,
+                      weight: FontWeight.w700,
+                      color: selected
+                          ? cs.onSecondaryContainer
+                          : cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _DnsToolbar extends StatelessWidget {
   const _DnsToolbar({
+    required this.mode,
     required this.searchController,
-    required this.filter,
-    required this.onFilterChanged,
+    required this.statusFilter,
+    required this.typeFilter,
+    required this.availableTypes,
+    required this.serverFilter,
+    required this.availableServers,
+    required this.onStatusChanged,
+    required this.onTypeChanged,
+    required this.onServerChanged,
     required this.onQueryChanged,
   });
 
+  final DnsViewMode mode;
   final TextEditingController searchController;
-  final _DnsFilter filter;
-  final ValueChanged<_DnsFilter> onFilterChanged;
+  final String statusFilter;
+  final String typeFilter;
+  final List<String> availableTypes;
+  final String serverFilter;
+  final List<String> availableServers;
+  final ValueChanged<String> onStatusChanged;
+  final ValueChanged<String> onTypeChanged;
+  final ValueChanged<String> onServerChanged;
   final ValueChanged<String> onQueryChanged;
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
 
-    final chips = Wrap(
+    final statusItems = mode == DnsViewMode.active
+        ? const <(String, String)>[
+            ('ALL', '全部状态'),
+            ('ACTIVE', '连接中'),
+            ('QUERYING', '解析中'),
+          ]
+        : const <(String, String)>[
+            ('ALL', '全部状态'),
+            ('RESOLVED', '成功'),
+            ('CACHED', '缓存'),
+            ('FAILED', '失败/拒绝'),
+          ];
+
+    final typeItems = <(String, String)>[
+      ('ALL', '全部类型'),
+      for (final type in availableTypes) (type, type),
+    ];
+
+    final serverItems = <(String, String)>[
+      ('ALL', '全部服务器'),
+      for (final server in availableServers) (server, server),
+    ];
+
+    final dropdowns = Wrap(
       spacing: 6,
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        for (final option in _DnsFilter.values)
-          _FilterPill(
-            label: option.label,
-            selected: filter == option,
-            onSelected: () => onFilterChanged(option),
-          ),
+        _DnsFilterDropdown(
+          dropdownKey: const ValueKey<String>('dns-filter-status-dropdown'),
+          value: statusFilter,
+          items: statusItems,
+          onChanged: onStatusChanged,
+        ),
+        _DnsFilterDropdown(
+          dropdownKey: const ValueKey<String>('dns-filter-type-dropdown'),
+          value: typeFilter,
+          items: typeItems,
+          onChanged: onTypeChanged,
+        ),
+        _DnsFilterDropdown(
+          dropdownKey: const ValueKey<String>('dns-filter-server-dropdown'),
+          value: serverFilter,
+          items: serverItems,
+          onChanged: onServerChanged,
+        ),
       ],
     );
 
-    final search = TextField(
-      controller: searchController,
-      onChanged: onQueryChanged,
-      style: TextStyle(fontSize: 13, color: mc.inkPrimary),
-      cursorHeight: 14,
-      decoration: InputDecoration(
-        hintText: '过滤域名 / 解析结果 / 服务器 / 规则...',
-        hintStyle: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-        prefixIcon: Icon(
-          Icons.filter_list_rounded,
-          size: 15,
-          color: mc.inkMuted,
+    final search = SizedBox(
+      height: 34,
+      child: TextField(
+        controller: searchController,
+        onChanged: onQueryChanged,
+        style: TextStyle(fontSize: 12.5, color: mc.inkPrimary),
+        cursorHeight: 14,
+        decoration: InputDecoration(
+          hintText: '过滤域名 / 解析结果 / 服务器 / 规则...',
+          hintStyle: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+          prefixIcon: Icon(
+            Icons.filter_list_rounded,
+            size: 15,
+            color: mc.inkMuted,
+          ),
+          prefixIconConstraints: const BoxConstraints(
+            minWidth: 30,
+            minHeight: 30,
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 0,
+          ),
         ),
-        prefixIconConstraints: const BoxConstraints(
-          minWidth: 30,
-          minHeight: 30,
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       ),
     );
 
@@ -416,7 +745,10 @@ class _DnsToolbar extends StatelessWidget {
             return Row(
               children: [
                 Expanded(
-                  child: Align(alignment: Alignment.centerLeft, child: chips),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: dropdowns,
+                  ),
                 ),
                 const SizedBox(width: _kColGap),
                 SizedBox(width: 260, child: search),
@@ -426,12 +758,87 @@ class _DnsToolbar extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Align(alignment: Alignment.centerLeft, child: chips),
+              Align(alignment: Alignment.centerLeft, child: dropdowns),
               const SizedBox(height: _kColGap),
               search,
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _DnsFilterDropdown extends StatelessWidget {
+  const _DnsFilterDropdown({
+    required this.dropdownKey,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  final Key dropdownKey;
+  final String value;
+  final List<(String, String)> items;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final selectedActive = value != 'ALL';
+    return Container(
+      height: 34,
+      padding: const EdgeInsets.only(left: 10, right: 4),
+      decoration: BoxDecoration(
+        color: selectedActive
+            ? cs.primaryContainer
+            : cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: selectedActive
+              ? cs.primary.withValues(alpha: 0.42)
+              : cs.outlineVariant,
+        ),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          key: dropdownKey,
+          value: value,
+          isDense: true,
+          borderRadius: BorderRadius.circular(8),
+          icon: Icon(
+            Icons.expand_more_rounded,
+            size: 16,
+            color: selectedActive
+                ? cs.onPrimaryContainer
+                : cs.onSurfaceVariant,
+          ),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: selectedActive ? FontWeight.w700 : FontWeight.w500,
+            color: selectedActive
+                ? cs.onPrimaryContainer
+                : cs.onSurface,
+          ),
+          dropdownColor: cs.surfaceContainerHigh,
+          items: [
+            for (final item in items)
+              DropdownMenuItem<String>(
+                value: item.$1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 160),
+                  child: Text(
+                    item.$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+          ],
+          onChanged: (next) {
+            if (next != null) onChanged(next);
+          },
+        ),
       ),
     );
   }
@@ -963,64 +1370,6 @@ class _StatusPill extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// 筛选胶囊：基于 ChoiceChip，统一使用 M3 ColorScheme 语义色。
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({
-    required this.label,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-    final colorScheme = Theme.of(context).colorScheme;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w600,
-          color: selected
-              ? colorScheme.onPrimaryContainer
-              : colorScheme.onSurfaceVariant,
-        ),
-      ),
-      selected: selected,
-      onSelected: (_) => onSelected(),
-      showCheckmark: false,
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      mouseCursor: SystemMouseCursors.click,
-      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      side: BorderSide(
-        color: selected
-            ? colorScheme.primary.withValues(alpha: 0.42)
-            : colorScheme.outlineVariant,
-      ),
-      color: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.disabled)) {
-          return mc.surfaceRecessed;
-        }
-        if (states.contains(WidgetState.selected)) {
-          return colorScheme.primaryContainer;
-        }
-        if (states.contains(WidgetState.hovered) ||
-            states.contains(WidgetState.focused)) {
-          return mc.surfaceHover;
-        }
-        return colorScheme.surfaceContainerLow;
-      }),
     );
   }
 }
@@ -1802,18 +2151,6 @@ class _InlineNotice extends StatelessWidget {
 // -----------------------------------------------------------------------------
 // 枚举
 // -----------------------------------------------------------------------------
-
-enum _DnsFilter {
-  all('全部'),
-  resolved('成功'),
-  cached('缓存'),
-  failed('失败'),
-  active('连接');
-
-  const _DnsFilter(this.label);
-
-  final String label;
-}
 
 enum _DnsSortColumn {
   time,
