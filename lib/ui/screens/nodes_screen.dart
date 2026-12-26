@@ -68,7 +68,7 @@ class _NodesScreenState extends State<NodesScreen> {
   static const int _sliverMemberThreshold = 24;
   static const double _memberGap = 12.0;
   static const double _memberMinWidth = 252.0;
-  static const double _memberMainAxisExtent = 98.0;
+  static const double _memberMainAxisExtent = 112.0;
 
   /// 隐藏已测速超时 / 不可用的节点。未测速节点保持可见，避免刚导入订阅
   /// 时整页空白；判断依据直接读取 NodeLatencyNotifier 的 O(1) 失败标记。

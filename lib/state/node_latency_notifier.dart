@@ -77,8 +77,7 @@ class NodeLatencyNotifier extends ChangeNotifier {
 
   void clearDelay(String tag, {bool notify = true}) {
     final removed = _delaysMs.remove(tag) != null;
-    final markedFailed = _failedTags.add(tag);
-    if (!removed && !markedFailed) return;
+    if (!removed) return;
     _notifyTag(tag);
     if (notify) notifyListeners();
   }

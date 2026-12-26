@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
@@ -23,8 +22,6 @@ class TelemetryNotifier extends ChangeNotifier {
 
   static const int maxTrafficSamples = 60;
   static const int _maxTrackedIds = 10000;
-  static const Duration _dnsCoalesceWindow = Duration(milliseconds: 120);
-
   /// DNS 记录环形上限。DNS 解析远高于连接数，但界面只需要近期样本；
   /// 500 条足够覆盖一次排障会话，又不会无限增长。
   static const int maxDnsRecords = 500;
@@ -64,8 +61,6 @@ class TelemetryNotifier extends ChangeNotifier {
   ValueListenable<int> get dnsRevisionListenable => _dnsRevisionNotifier;
   ValueListenable<int> get metricsRevisionListenable => _metricsRevisionNotifier;
 
-  Timer? _dnsCoalesceTimer;
-  bool _pendingDnsNotify = false;
   bool _disposed = false;
 
   void _syncChannelNotifiers() {
@@ -90,19 +85,7 @@ class TelemetryNotifier extends ChangeNotifier {
 
   void _scheduleDnsNotify() {
     if (_disposed) return;
-    if (_dnsCoalesceTimer == null) {
-      notifyListeners();
-      _dnsCoalesceTimer = Timer(_dnsCoalesceWindow, () {
-        _dnsCoalesceTimer = null;
-        if (_disposed) return;
-        if (_pendingDnsNotify) {
-          _pendingDnsNotify = false;
-          notifyListeners();
-        }
-      });
-    } else {
-      _pendingDnsNotify = true;
-    }
+    notifyListeners();
   }
 
   @override
@@ -115,8 +98,6 @@ class TelemetryNotifier extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _dnsCoalesceTimer?.cancel();
-    _dnsCoalesceTimer = null;
     _trafficTickNotifier.dispose();
     _connectionsRevisionNotifier.dispose();
     _closedConnectionsRevisionNotifier.dispose();

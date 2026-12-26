@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -412,13 +413,29 @@ class StorageService {
   String? _recipeReadError;
   String? get recipeReadError => _recipeReadError;
   Future<void> _writeQueue = Future<void>.value();
+  Zone? _writeQueueZone;
+  bool _writeInFlight = false;
 
   Future<void> _enqueueWrite(Future<void> Function() action) {
-    final next = _writeQueue.then(
-      (_) => action(),
-      onError: (_) => action(),
-    );
-    _writeQueue = next.catchError((_) {});
+    final zone = Zone.current;
+    final Future<void> next;
+    if (!_writeInFlight || !identical(_writeQueueZone, zone)) {
+      next = action();
+    } else {
+      next = _writeQueue.then(
+        (_) => action(),
+        onError: (_) => action(),
+      );
+    }
+    _writeQueueZone = zone;
+    _writeInFlight = true;
+    final tracked = next.catchError((_) {});
+    _writeQueue = tracked;
+    tracked.whenComplete(() {
+      if (identical(_writeQueue, tracked)) {
+        _writeInFlight = false;
+      }
+    });
     return next;
   }
 
