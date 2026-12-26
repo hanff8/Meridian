@@ -28,6 +28,7 @@ const double _kTrailingGap = 6;
 const double _kRowInset = 8;
 const double _kMinTableWidth = 980;
 const double _kCardBreakpoint = 640;
+const double _kDesktopRowExtent = 42.0;
 
 /// 实时连接数据视图：宽屏渲染高密度斑马纹表格，窄屏渲染无横向滚动的紧凑 M3 卡片。
 class ConnectionTable extends StatefulWidget {
@@ -110,6 +111,7 @@ class _ConnectionTableState extends State<ConnectionTable> {
           physics: hasBoundedHeight
               ? null
               : const NeverScrollableScrollPhysics(),
+          itemExtent: _kDesktopRowExtent,
           itemCount: entries.length,
           itemBuilder: (context, index) {
             final entry = entries[index];
@@ -430,7 +432,7 @@ class _ConnectionTableRow extends StatelessWidget {
         overflow: TextOverflow.clip,
         style: MeridianTheme.mono(
           size: 11,
-          color: mc.inkMuted,
+          color: closed ? mc.inkMuted.withValues(alpha: 0.72) : mc.inkMuted,
           height: 1.2,
         ),
       ),
@@ -449,9 +451,9 @@ class _ConnectionTableRow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 12,
-                color: entry.processKey.isEmpty || closed
-                    ? mc.inkMuted
-                    : mc.inkPrimary,
+                color: closed
+                    ? mc.inkMuted.withValues(alpha: 0.72)
+                    : (entry.processKey.isEmpty ? mc.inkMuted : mc.inkPrimary),
                 height: 1.25,
               ),
             ),
@@ -468,7 +470,9 @@ class _ConnectionTableRow extends StatelessWidget {
               style: MeridianTheme.mono(
                 size: 12,
                 weight: FontWeight.w500,
-                color: closed ? mc.inkMuted : mc.inkPrimary,
+                color: closed
+                    ? mc.inkMuted.withValues(alpha: 0.72)
+                    : mc.inkPrimary,
                 height: 1.25,
               ),
             ),
@@ -499,9 +503,9 @@ class _ConnectionTableRow extends StatelessWidget {
           maxLines: 1,
           style: MeridianTheme.mono(
             size: 11,
-            color: closed || item.uploadBytes == 0
-                ? mc.inkMuted
-                : mc.inkSecondary,
+            color: closed
+                ? mc.inkMuted.withValues(alpha: 0.72)
+                : (item.uploadBytes == 0 ? mc.inkMuted : mc.inkSecondary),
             height: 1.2,
           ),
         ),
@@ -514,9 +518,9 @@ class _ConnectionTableRow extends StatelessWidget {
           maxLines: 1,
           style: MeridianTheme.mono(
             size: 11,
-            color: closed || item.downloadBytes == 0
-                ? mc.inkMuted
-                : mc.inkSecondary,
+            color: closed
+                ? mc.inkMuted.withValues(alpha: 0.72)
+                : (item.downloadBytes == 0 ? mc.inkMuted : mc.inkSecondary),
             height: 1.2,
           ),
         ),
@@ -529,7 +533,7 @@ class _ConnectionTableRow extends StatelessWidget {
           maxLines: 1,
           style: MeridianTheme.mono(
             size: 11,
-            color: mc.inkMuted,
+            color: closed ? mc.inkMuted.withValues(alpha: 0.72) : mc.inkMuted,
             height: 1.2,
           ),
         ),
@@ -542,6 +546,7 @@ class _ConnectionTableRow extends StatelessWidget {
             icon: Icons.add_moderator_outlined,
             tooltip: '快速添加分流规则',
             hoverColor: mc.accentSoft,
+            iconColor: closed ? mc.inkMuted.withValues(alpha: 0.72) : null,
             onTap: onAddRule,
           ),
           const SizedBox(width: 4),
@@ -568,8 +573,8 @@ class _ConnectionTableRow extends StatelessWidget {
               horizontal: _kRowInset,
               vertical: 6,
             ),
-            // 仅对已关闭行叠加柔和透明弱化，活跃行零额外 saveLayer 开销。
-            child: closed ? Opacity(opacity: 0.72, child: columns) : columns,
+            // 直接使用降饱和 alpha 前景色表达已关闭态，避免每行额外 saveLayer。
+            child: columns,
           ),
         ),
       ),
@@ -621,7 +626,7 @@ class _ConnectionCompactCard extends StatelessWidget {
             maxLines: 1,
             style: MeridianTheme.mono(
               size: 10,
-              color: closed ? mc.inkMuted : mc.signalUp,
+              color: closed ? mc.inkMuted.withValues(alpha: 0.76) : mc.signalUp,
               height: 1.2,
             ),
           ),
@@ -631,7 +636,7 @@ class _ConnectionCompactCard extends StatelessWidget {
             maxLines: 1,
             style: MeridianTheme.mono(
               size: 10,
-              color: closed ? mc.inkMuted : mc.accent,
+              color: closed ? mc.inkMuted.withValues(alpha: 0.76) : mc.accent,
               height: 1.2,
             ),
           ),
@@ -641,7 +646,7 @@ class _ConnectionCompactCard extends StatelessWidget {
             maxLines: 1,
             style: MeridianTheme.mono(
               size: 10,
-              color: mc.inkMuted,
+              color: closed ? mc.inkMuted.withValues(alpha: 0.76) : mc.inkMuted,
               height: 1.2,
             ),
           ),
@@ -651,7 +656,7 @@ class _ConnectionCompactCard extends StatelessWidget {
             maxLines: 1,
             style: MeridianTheme.mono(
               size: 10,
-              color: mc.inkMuted,
+              color: closed ? mc.inkMuted.withValues(alpha: 0.76) : mc.inkMuted,
               height: 1.2,
             ),
           ),
@@ -688,7 +693,9 @@ class _ConnectionCompactCard extends StatelessWidget {
                   style: MeridianTheme.mono(
                     size: 12,
                     weight: FontWeight.w600,
-                    color: closed ? mc.inkMuted : mc.inkPrimary,
+                    color: closed
+                        ? mc.inkMuted.withValues(alpha: 0.76)
+                        : mc.inkPrimary,
                     height: 1.25,
                   ),
                 ),
@@ -742,7 +749,9 @@ class _ConnectionCompactCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 10.5,
-                      color: mc.inkMuted,
+                      color: closed
+                          ? mc.inkMuted.withValues(alpha: 0.76)
+                          : mc.inkMuted,
                       height: 1.2,
                     ),
                   ),
@@ -786,9 +795,7 @@ class _ConnectionCompactCard extends StatelessWidget {
           borderRadius: radius,
           hoverColor: mc.surfaceHover,
           onTap: onTap,
-          child: closed
-              ? Opacity(opacity: 0.76, child: cardContent)
-              : cardContent,
+          child: cardContent,
         ),
       ),
     );

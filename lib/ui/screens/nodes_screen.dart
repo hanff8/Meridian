@@ -8,6 +8,7 @@ import '../../state/app_controller.dart';
 import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/active_listenable_builder.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
 import '../widgets/region_flag_badge.dart';
@@ -62,24 +63,25 @@ class _NodesScreenState extends State<NodesScreen> {
   final Set<String> _expandedGroups = <String>{};
   bool _expansionInitialized = false;
 
-  /// 隐藏已测速超时 / 不可用的节点。未测速节点保持可见，避免刚导入订阅
-  /// 时整页空白；判断依据是「测速结束后仍没有有效延迟」或延迟 <= 0。
-  bool _hideUnavailable = false;
-  final Set<String> _failedTags = <String>{};
-  final Set<String> _probingTags = <String>{};
+  /// 超过该成员数且处于展开态时，改用 SliverMainAxisGroup + SliverGrid.builder
+  /// 做真正的视口虚拟化，避免 300+ 节点一次性构建。
+  static const int _sliverMemberThreshold = 24;
+  static const double _memberGap = 12.0;
+  static const double _memberMinWidth = 252.0;
+  static const double _memberMainAxisExtent = 98.0;
 
-  // 缓存派生映射与可见分组列表，避免 hover 等无关 rebuild 触发全页重算。
+  /// 隐藏已测速超时 / 不可用的节点。未测速节点保持可见，避免刚导入订阅
+  /// 时整页空白；判断依据直接读取 NodeLatencyNotifier 的 O(1) 失败标记。
+  bool _hideUnavailable = false;
+
+  // 缓存派生可见分组列表，直接复用 AppController 已缓存的 activeNodeByTag
+  // 与 displayGroupByName，避免 hover 等无关 rebuild 触发全页重算。
   int _latencyRevision = 0;
-  List<ProxyNode>? _cachedNodesRef;
-  int _cachedNodesLength = -1;
-  ProxyNode? _cachedFirstNode;
-  ProxyNode? _cachedLastNode;
   Map<String, ProxyNode> _cachedNodeByTag = const <String, ProxyNode>{};
+  Map<String, ProxyGroup> _cachedGroupByName = const <String, ProxyGroup>{};
 
   List<ProxyGroup>? _cachedGroupsRef;
-  int _cachedGroupsLength = -1;
   String? _cachedGroupsSignature;
-  Set<String> _cachedGroupNames = const <String>{};
   String? _cachedQuery;
   _NodeSortMode? _cachedSortMode;
   bool? _cachedHideUnavailable;
@@ -122,12 +124,9 @@ class _NodesScreenState extends State<NodesScreen> {
   }
 
   void _invalidateDerivedCache() {
-    _cachedNodesRef = null;
-    _cachedNodesLength = -1;
-    _cachedFirstNode = null;
-    _cachedLastNode = null;
+    _cachedNodeByTag = const <String, ProxyNode>{};
+    _cachedGroupByName = const <String, ProxyGroup>{};
     _cachedGroupsRef = null;
-    _cachedGroupsLength = -1;
     _cachedGroupsSignature = null;
     _cachedQuery = null;
     _cachedSortMode = null;
@@ -140,36 +139,22 @@ class _NodesScreenState extends State<NodesScreen> {
     setState(() {});
   }
 
-  /// NodeLatencyNotifier 只有「延迟表 + 测速中」两个状态：测速结束时延迟
-  /// 被清空就说明该节点超时 / 不可用。这里跟踪测速前后状态并记录失败集合，
-  /// 供「隐藏超时节点」过滤使用。
+  /// 延迟变化时仅递增版本号；只有启用了「隐藏超时」或「延迟升序」且当前
+  /// 页签可见时才触发整页重算，避免测速期间 O(N) 扫描与后台重建。
   void _onLatencyChanged() {
     _latencyRevision++;
-    final ctrl = widget.controller;
-    var changed = false;
-    for (final node in ctrl.activeNodes) {
-      final tag = node.tag;
-      if (ctrl.isTestingTag(tag)) {
-        _probingTags.add(tag);
-        continue;
-      }
-      final delay = ctrl.latencyForTag(tag);
-      if (_probingTags.remove(tag)) {
-        if (delay == null) {
-          if (_failedTags.add(tag)) changed = true;
-        } else if (_failedTags.remove(tag)) {
-          changed = true;
-        }
-      }
-      if (delay != null && _failedTags.remove(tag)) changed = true;
+    if ((_hideUnavailable || _sortMode == _NodeSortMode.latency) &&
+        mounted &&
+        _tickerEnabled) {
+      setState(() {});
     }
-    if (changed && mounted && _tickerEnabled) setState(() {});
   }
 
   /// 已测速失败的节点（无有效延迟）。未测速的节点返回 false。
   bool _isUnavailable(String tag) {
     final delay = widget.controller.latencyForTag(tag);
-    return _failedTags.contains(tag) || (delay != null && delay <= 0);
+    return widget.controller.nodeLatency.isFailedTag(tag) ||
+        (delay != null && delay <= 0);
   }
 
   /// 组列表是懒加载的（controller 未初始化时为空），所以默认展开要在
@@ -381,7 +366,7 @@ class _NodesScreenState extends State<NodesScreen> {
   Widget _buildGroupCard({
     required AppController ctrl,
     required ({ProxyGroup group, List<String> members}) entry,
-    required Set<String> groupNames,
+    required Map<String, ProxyGroup> groupByName,
     required Map<String, ProxyNode> nodeByTag,
     required Map<String, CustomStrategyGroup> customGroupByTag,
     required String query,
@@ -393,7 +378,7 @@ class _NodesScreenState extends State<NodesScreen> {
         controller: ctrl,
         group: entry.group,
         members: entry.members,
-        groupNames: groupNames,
+        groupByName: groupByName,
         nodeByTag: nodeByTag,
         customGroup: custom,
         onEdit: custom == null ? null : () => _openEditGroup(custom),
@@ -405,28 +390,194 @@ class _NodesScreenState extends State<NodesScreen> {
     );
   }
 
+  bool _shouldVirtualizeGroup(
+    ({ProxyGroup group, List<String> members}) entry,
+    String query,
+  ) {
+    final expanded =
+        query.isNotEmpty || _expandedGroups.contains(entry.group.name);
+    return expanded && entry.members.length > _sliverMemberThreshold;
+  }
+
+  List<Widget> _buildVirtualizedGroupSlivers({
+    required BuildContext context,
+    required AppController ctrl,
+    required ({ProxyGroup group, List<String> members}) entry,
+    required Map<String, ProxyGroup> groupByName,
+    required Map<String, ProxyNode> nodeByTag,
+    required Map<String, CustomStrategyGroup> customGroupByTag,
+  }) {
+    final mc = context.mc;
+    final colorScheme = Theme.of(context).colorScheme;
+    final isGlass = context.isLiquidGlass;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = mc.accent;
+    final borderColor = isGlass
+        ? accent.withValues(alpha: isDark ? 0.36 : 0.30)
+        : accent.withValues(alpha: 0.48);
+    final cardBg = isGlass
+        ? Color.alphaBlend(
+            accent.withValues(alpha: isDark ? 0.08 : 0.05),
+            mc.surface.withValues(alpha: isDark ? 0.86 : 0.89),
+          )
+        : Color.alphaBlend(
+            accent.withValues(alpha: 0.03),
+            colorScheme.surfaceContainerLow,
+          );
+    final group = entry.group;
+    final members = entry.members;
+    final custom = customGroupByTag[group.name];
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final mainAxisExtent =
+        _memberMainAxisExtent * textScale.clamp(1.0, 1.6);
+
+    return [
+      SliverMainAxisGroup(
+        key: ValueKey('group-card-${group.name}'),
+        slivers: [
+          SliverToBoxAdapter(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(MeridianTheme.radiusCard),
+                ),
+                border: Border(
+                  top: BorderSide(color: borderColor, width: 1.0),
+                  left: BorderSide(color: borderColor, width: 1.0),
+                  right: BorderSide(color: borderColor, width: 1.0),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _GroupHeader(
+                    controller: ctrl,
+                    group: group,
+                    expanded: true,
+                    onToggle: () => _toggleGroup(group.name),
+                    onEnterReorder: _enterReorderMode,
+                    customGroup: custom,
+                    onEdit: custom == null
+                        ? null
+                        : () => _openEditGroup(custom),
+                    onDelete: custom == null
+                        ? null
+                        : () => _confirmDeleteGroup(custom),
+                  ),
+                  Divider(height: 1, thickness: 1, color: mc.borderSubtle),
+                ],
+              ),
+            ),
+          ),
+          DecoratedSliver(
+            decoration: BoxDecoration(
+              color: cardBg,
+              border: Border.symmetric(
+                vertical: BorderSide(color: borderColor, width: 1.0),
+              ),
+            ),
+            sliver: SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              sliver: SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  final columns =
+                      ((constraints.crossAxisExtent + _memberGap) /
+                              (_memberMinWidth * textScale + _memberGap))
+                          .floor()
+                          .clamp(1, 5);
+                  return SliverGrid.builder(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      mainAxisSpacing: _memberGap,
+                      crossAxisSpacing: _memberGap,
+                      mainAxisExtent: mainAxisExtent,
+                    ),
+                    itemCount: members.length,
+                    itemBuilder: (context, index) {
+                      final tag = members[index];
+                      return _MemberTile(
+                        key: ValueKey('member-${group.name}-$tag'),
+                        controller: ctrl,
+                        group: group,
+                        tag: tag,
+                        node: nodeByTag[tag],
+                        isGroupTag: groupByName.containsKey(tag),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(MeridianTheme.radiusCard),
+                ),
+                border: Border(
+                  left: BorderSide(color: borderColor, width: 1.0),
+                  right: BorderSide(color: borderColor, width: 1.0),
+                  bottom: BorderSide(color: borderColor, width: 1.0),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                child: _GroupFooter(controller: ctrl, group: group),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
+
   Widget _buildGroupCollection({
+    required BuildContext context,
     required AppController ctrl,
     required List<({ProxyGroup group, List<String> members})> visibleGroups,
-    required Set<String> groupNames,
+    required Map<String, ProxyGroup> groupByName,
     required Map<String, ProxyNode> nodeByTag,
     required Map<String, CustomStrategyGroup> customGroupByTag,
     required String query,
   }) {
     if (!_gridMode) {
-      return ListView.separated(
-        padding: const EdgeInsets.only(bottom: 14),
-        itemCount: visibleGroups.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 14),
-        itemBuilder: (context, index) => _buildGroupCard(
-          ctrl: ctrl,
-          entry: visibleGroups[index],
-          groupNames: groupNames,
-          nodeByTag: nodeByTag,
-          customGroupByTag: customGroupByTag,
-          query: query,
-        ),
-      );
+      final slivers = <Widget>[];
+      for (var i = 0; i < visibleGroups.length; i++) {
+        if (i > 0) {
+          slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 14)));
+        }
+        final entry = visibleGroups[i];
+        if (_shouldVirtualizeGroup(entry, query)) {
+          slivers.addAll(
+            _buildVirtualizedGroupSlivers(
+              context: context,
+              ctrl: ctrl,
+              entry: entry,
+              groupByName: groupByName,
+              nodeByTag: nodeByTag,
+              customGroupByTag: customGroupByTag,
+            ),
+          );
+        } else {
+          slivers.add(
+            SliverToBoxAdapter(
+              child: _buildGroupCard(
+                ctrl: ctrl,
+                entry: entry,
+                groupByName: groupByName,
+                nodeByTag: nodeByTag,
+                customGroupByTag: customGroupByTag,
+                query: query,
+              ),
+            ),
+          );
+        }
+      }
+      slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 14)));
+      return CustomScrollView(cacheExtent: 400, slivers: slivers);
     }
 
     return LayoutBuilder(
@@ -434,59 +585,75 @@ class _NodesScreenState extends State<NodesScreen> {
         final cols = constraints.maxWidth >= 1280
             ? 3
             : (constraints.maxWidth >= 760 ? 2 : 1);
-        if (cols <= 1) {
-          return ListView.separated(
-            padding: const EdgeInsets.only(bottom: 14),
-            itemCount: visibleGroups.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 14),
-            itemBuilder: (context, index) => _buildGroupCard(
-              ctrl: ctrl,
-              entry: visibleGroups[index],
-              groupNames: groupNames,
-              nodeByTag: nodeByTag,
-              customGroupByTag: customGroupByTag,
-              query: query,
-            ),
-          );
-        }
+        final slivers = <Widget>[];
+        final pendingCards = <({ProxyGroup group, List<String> members})>[];
 
-        final buckets = List<List<({ProxyGroup group, List<String> members})>>.generate(
-          cols,
-          (_) => [],
-        );
-        for (var i = 0; i < visibleGroups.length; i++) {
-          buckets[i % cols].add(visibleGroups[i]);
-        }
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var col = 0; col < cols; col++) ...[
-                if (col > 0) const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+        void flushPendingRows() {
+          if (pendingCards.isEmpty) return;
+          final snapshot =
+              List<({ProxyGroup group, List<String> members})>.of(pendingCards);
+          pendingCards.clear();
+          final rowCount = (snapshot.length + cols - 1) ~/ cols;
+          slivers.add(
+            SliverList.builder(
+              itemCount: rowCount,
+              itemBuilder: (context, rowIndex) {
+                final start = rowIndex * cols;
+                return Padding(
+                  padding: EdgeInsets.only(
+                    bottom: rowIndex == rowCount - 1 ? 0 : 14,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (var i = 0; i < buckets[col].length; i++) ...[
-                        if (i > 0) const SizedBox(height: 14),
-                        _buildGroupCard(
-                          ctrl: ctrl,
-                          entry: buckets[col][i],
-                          groupNames: groupNames,
-                          nodeByTag: nodeByTag,
-                          customGroupByTag: customGroupByTag,
-                          query: query,
+                      for (var col = 0; col < cols; col++) ...[
+                        if (col > 0) const SizedBox(width: 14),
+                        Expanded(
+                          child: start + col < snapshot.length
+                              ? _buildGroupCard(
+                                  ctrl: ctrl,
+                                  entry: snapshot[start + col],
+                                  groupByName: groupByName,
+                                  nodeByTag: nodeByTag,
+                                  customGroupByTag: customGroupByTag,
+                                  query: query,
+                                )
+                              : const SizedBox.shrink(),
                         ),
                       ],
                     ],
                   ),
-                ),
-              ],
-            ],
-          ),
-        );
+                );
+              },
+            ),
+          );
+        }
+
+        for (final entry in visibleGroups) {
+          if (_shouldVirtualizeGroup(entry, query)) {
+            if (pendingCards.isNotEmpty) {
+              flushPendingRows();
+              slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 14)));
+            }
+            slivers.addAll(
+              _buildVirtualizedGroupSlivers(
+                context: context,
+                ctrl: ctrl,
+                entry: entry,
+                groupByName: groupByName,
+                nodeByTag: nodeByTag,
+                customGroupByTag: customGroupByTag,
+              ),
+            );
+            slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 14)));
+          } else {
+            pendingCards.add(entry);
+          }
+        }
+        flushPendingRows();
+        slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 14)));
+
+        return CustomScrollView(cacheExtent: 400, slivers: slivers);
       },
     );
   }
@@ -617,7 +784,7 @@ class _NodesScreenState extends State<NodesScreen> {
         _sortMode == _NodeSortMode.latency || _hideUnavailable;
     final Widget body;
     if (needsPageLatencyRebuild) {
-      body = ListenableBuilder(
+      body = ActiveListenableBuilder(
         listenable: ctrl.nodeLatency,
         builder: (context, _) => _buildPageBody(context, ctrl, groups),
       );
@@ -651,36 +818,24 @@ class _NodesScreenState extends State<NodesScreen> {
   ) {
     final mc = context.mc;
     final query = _searchQuery.trim().toLowerCase();
-    final activeNodes = ctrl.activeNodes;
-    final firstNode = activeNodes.isEmpty ? null : activeNodes.first;
-    final lastNode = activeNodes.isEmpty ? null : activeNodes.last;
-    final nodesChanged =
-        !identical(activeNodes, _cachedNodesRef) &&
-        (activeNodes.length != _cachedNodesLength ||
-            !identical(firstNode, _cachedFirstNode) ||
-            !identical(lastNode, _cachedLastNode));
+    final nodeByTag = ctrl.activeNodeByTag;
+    final groupByName = ctrl.displayGroupByName;
+    final nodesChanged = !identical(nodeByTag, _cachedNodeByTag);
     if (nodesChanged) {
-      _cachedNodesRef = activeNodes;
-      _cachedNodesLength = activeNodes.length;
-      _cachedFirstNode = firstNode;
-      _cachedLastNode = lastNode;
-      _cachedNodeByTag = <String, ProxyNode>{
-        for (final node in activeNodes) node.tag: node,
-      };
+      _cachedNodeByTag = nodeByTag;
     }
 
     final groupsSig = identical(groups, _cachedGroupsRef)
         ? _cachedGroupsSignature
         : _groupsSignature(groups);
     final groupsChanged =
-        !identical(groups, _cachedGroupsRef) &&
-        (groups.length != _cachedGroupsLength ||
+        !identical(groupByName, _cachedGroupByName) ||
+        (!identical(groups, _cachedGroupsRef) &&
             groupsSig != _cachedGroupsSignature);
     if (groupsChanged) {
       _cachedGroupsRef = groups;
-      _cachedGroupsLength = groups.length;
+      _cachedGroupByName = groupByName;
       _cachedGroupsSignature = groupsSig;
-      _cachedGroupNames = groups.map((g) => g.name).toSet();
     }
 
     final customGroupByTag = <String, CustomStrategyGroup>{
@@ -702,7 +857,7 @@ class _NodesScreenState extends State<NodesScreen> {
       final computed = <({ProxyGroup group, List<String> members})>[];
       for (final group in groups) {
         final members = group.all.where((tag) {
-          if (!_matchesQuery(_cachedNodeByTag[tag], tag, query)) {
+          if (!_matchesQuery(nodeByTag[tag], tag, query)) {
             return false;
           }
           if (_hideUnavailable && _isUnavailable(tag)) return false;
@@ -721,8 +876,6 @@ class _NodesScreenState extends State<NodesScreen> {
       _cachedLatencyRevision = _latencyRevision;
     }
 
-    final groupNames = _cachedGroupNames;
-    final nodeByTag = _cachedNodeByTag;
     final visibleGroups = _cachedVisibleGroups;
 
     return Padding(
@@ -844,7 +997,7 @@ class _NodesScreenState extends State<NodesScreen> {
           ),
           const SizedBox(height: 18),
           if (!_reordering) ...[
-            _buildToolbar(mc, groups, query, groupNames, nodeByTag),
+            _buildToolbar(mc, groups, query, groupByName, nodeByTag),
             const SizedBox(height: 18),
           ],
           Expanded(
@@ -857,9 +1010,10 @@ class _NodesScreenState extends State<NodesScreen> {
                     subtitle: '尝试清空搜索关键词，节点名称、协议与域名都会参与匹配',
                   )
                 : _buildGroupCollection(
+                    context: context,
                     ctrl: ctrl,
                     visibleGroups: visibleGroups,
-                    groupNames: groupNames,
+                    groupByName: groupByName,
                     nodeByTag: nodeByTag,
                     customGroupByTag: customGroupByTag,
                     query: query,
@@ -874,12 +1028,12 @@ class _NodesScreenState extends State<NodesScreen> {
     MeridianColors mc,
     List<ProxyGroup> groups,
     String query,
-    Set<String> groupNames,
+    Map<String, ProxyGroup> groupByName,
     Map<String, ProxyNode> nodeByTag,
   ) {
     final ctrl = widget.controller;
-    final expandedTags = _collectExpandedTags(groups, groupNames);
-    final searchTags = _collectSearchTags(groups, groupNames, query, nodeByTag);
+    final expandedTags = _collectExpandedTags(groups, groupByName);
+    final searchTags = _collectSearchTags(groups, groupByName, query, nodeByTag);
 
     return Wrap(
       spacing: 10,
@@ -920,7 +1074,7 @@ class _NodesScreenState extends State<NodesScreen> {
           ),
         ),
         // 测速拆分 + 隐藏超时节点：与搜索 / 排序同处一条工具带。
-        ListenableBuilder(
+        ActiveListenableBuilder(
           listenable: ctrl.nodeLatency,
           builder: (context, _) {
             final busy = ctrl.isBatchTesting;
@@ -1080,13 +1234,13 @@ class _NodesScreenState extends State<NodesScreen> {
   /// 当前展开组内可作为测速目标的真实节点 tag（排除组名与 direct）。
   List<String> _collectExpandedTags(
     List<ProxyGroup> groups,
-    Set<String> groupNames,
+    Map<String, ProxyGroup> groupByName,
   ) {
     final tags = <String>{};
     for (final group in groups) {
       if (!_expandedGroups.contains(group.name)) continue;
       for (final tag in group.all) {
-        if (tag == 'direct' || groupNames.contains(tag)) continue;
+        if (tag == 'direct' || groupByName.containsKey(tag)) continue;
         tags.add(tag);
       }
     }
@@ -1096,7 +1250,7 @@ class _NodesScreenState extends State<NodesScreen> {
   /// 当前搜索命中的真实节点 tag；关键词为空时不提供该操作。
   List<String> _collectSearchTags(
     List<ProxyGroup> groups,
-    Set<String> groupNames,
+    Map<String, ProxyGroup> groupByName,
     String query,
     Map<String, ProxyNode> nodeByTag,
   ) {
@@ -1104,7 +1258,7 @@ class _NodesScreenState extends State<NodesScreen> {
     final tags = <String>{};
     for (final group in groups) {
       for (final tag in group.all) {
-        if (tag == 'direct' || groupNames.contains(tag)) continue;
+        if (tag == 'direct' || groupByName.containsKey(tag)) continue;
         if (_matchesQuery(nodeByTag[tag], tag, query)) {
           tags.add(tag);
         }
@@ -1324,15 +1478,11 @@ class _NodeBadgeStrip extends StatelessWidget {
   }
 }
 
-/// 单个策略组卡片：头部可展开/收起、点击图标可自定义图标、头部支持单组测速。
-class _GroupCard extends StatelessWidget {
-  const _GroupCard({
-    super.key,
+/// 策略组卡片头部：可展开/收起、点击图标可自定义图标、支持单组测速与编辑/删除。
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({
     required this.controller,
     required this.group,
-    required this.members,
-    required this.groupNames,
-    required this.nodeByTag,
     required this.expanded,
     required this.onToggle,
     this.onEnterReorder,
@@ -1343,60 +1493,12 @@ class _GroupCard extends StatelessWidget {
 
   final AppController controller;
   final ProxyGroup group;
-  final List<String> members;
-  final Set<String> groupNames;
-  final Map<String, ProxyNode> nodeByTag;
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback? onEnterReorder;
-
-  /// 非空表示这是用户在 App 内创建的策略组，卡片显示「自定义」徽章
-  /// 与编辑 / 删除入口；订阅自带的组只读。
   final CustomStrategyGroup? customGroup;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mc;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(MeridianTheme.radiusCard),
-      child: MeridianCard(
-        surface: MeridianCardSurface.solid,
-        padding: EdgeInsets.zero,
-        radius: MeridianTheme.radiusCard,
-        highlighted: expanded,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(context, mc, group),
-            MeridianExpandable(
-              expanded: expanded,
-              unmountWhenCollapsed: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Divider(height: 1, thickness: 1, color: mc.borderSubtle),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildMembers(mc),
-                        const SizedBox(height: 10),
-                        _buildFooter(mc),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Future<void> _pickIcon(BuildContext context) async {
     final picked = await showStrategyGroupIconPickerDialog(
@@ -1409,11 +1511,28 @@ class _GroupCard extends StatelessWidget {
     }
   }
 
-  Widget _buildHeader(
-    BuildContext context,
-    MeridianColors mc,
-    ProxyGroup group,
-  ) {
+  Listenable _nowLatencyListenable() {
+    final nowTag = group.now;
+    final groupsByName = controller.displayGroupByName;
+    if (!groupsByName.containsKey(nowTag)) {
+      return controller.nodeLatency.listenableForTag(nowTag);
+    }
+    final leaf = controller.resolveEffectiveLeafTag(
+      nowTag,
+      groupsByName: groupsByName,
+    );
+    if (leaf == nowTag) {
+      return controller.nodeLatency.listenableForTag(nowTag);
+    }
+    return Listenable.merge([
+      controller.nodeLatency.listenableForTag(nowTag),
+      controller.nodeLatency.listenableForTag(leaf),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
     final custom = customGroup;
     final customIconKey = controller.strategyGroupIconKey(group.name);
 
@@ -1507,8 +1626,8 @@ class _GroupCard extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            ListenableBuilder(
-                              listenable: controller.nodeLatency,
+                            ActiveListenableBuilder(
+                              listenable: _nowLatencyListenable(),
                               builder: (context, _) {
                                 final delay = controller.latencyForTag(
                                   group.now,
@@ -1525,8 +1644,10 @@ class _GroupCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  ListenableBuilder(
-                    listenable: controller.nodeLatency,
+                  ActiveListenableBuilder(
+                    listenable: controller.nodeLatency.listenableForTag(
+                      group.name,
+                    ),
                     builder: (context, _) {
                       final testing = controller.isTestingGroup(group.name);
                       if (testing) {
@@ -1654,41 +1775,18 @@ class _GroupCard extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildMembers(MeridianColors mc) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // 让成员随可用空间换列，展开组时不在旁边留下整列空白。
-        const gap = 12.0;
-        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        final columns = ((constraints.maxWidth + gap) / (252 * scale + gap))
-            .floor()
-            .clamp(1, 5);
-        final tileWidth =
-            (constraints.maxWidth - gap * (columns - 1)) / columns;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final tag in members)
-              SizedBox(
-                width: tileWidth,
-                child: _MemberTile(
-                  key: ValueKey('member-${group.name}-$tag'),
-                  controller: controller,
-                  group: group,
-                  tag: tag,
-                  node: nodeByTag[tag],
-                  isGroupTag: groupNames.contains(tag),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
+/// 策略组展开区底部：成员数量与单组测速入口。
+class _GroupFooter extends StatelessWidget {
+  const _GroupFooter({required this.controller, required this.group});
 
-  Widget _buildFooter(MeridianColors mc) {
+  final AppController controller;
+  final ProxyGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
     final targets = controller.resolveTestableTagsForGroup(group);
 
     return Row(
@@ -1698,7 +1796,7 @@ class _GroupCard extends StatelessWidget {
           style: MeridianTheme.tabular(size: 12, color: mc.inkMuted),
         ),
         const Spacer(),
-        ListenableBuilder(
+        ActiveListenableBuilder(
           listenable: controller.nodeLatency,
           builder: (context, _) {
             final testing =
@@ -1768,6 +1866,125 @@ class _GroupCard extends StatelessWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+/// 单个策略组卡片：头部可展开/收起、点击图标可自定义图标、头部支持单组测速。
+class _GroupCard extends StatelessWidget {
+  const _GroupCard({
+    super.key,
+    required this.controller,
+    required this.group,
+    required this.members,
+    required this.groupByName,
+    required this.nodeByTag,
+    required this.expanded,
+    required this.onToggle,
+    this.onEnterReorder,
+    this.customGroup,
+    this.onEdit,
+    this.onDelete,
+  });
+
+  final AppController controller;
+  final ProxyGroup group;
+  final List<String> members;
+  final Map<String, ProxyGroup> groupByName;
+  final Map<String, ProxyNode> nodeByTag;
+  final bool expanded;
+  final VoidCallback onToggle;
+  final VoidCallback? onEnterReorder;
+
+  /// 非空表示这是用户在 App 内创建的策略组，卡片显示「自定义」徽章
+  /// 与编辑 / 删除入口；订阅自带的组只读。
+  final CustomStrategyGroup? customGroup;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(MeridianTheme.radiusCard),
+      child: MeridianCard(
+        surface: MeridianCardSurface.solid,
+        padding: EdgeInsets.zero,
+        radius: MeridianTheme.radiusCard,
+        highlighted: expanded,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _GroupHeader(
+              controller: controller,
+              group: group,
+              expanded: expanded,
+              onToggle: onToggle,
+              onEnterReorder: onEnterReorder,
+              customGroup: customGroup,
+              onEdit: onEdit,
+              onDelete: onDelete,
+            ),
+            MeridianExpandable(
+              expanded: expanded,
+              unmountWhenCollapsed: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Divider(height: 1, thickness: 1, color: mc.borderSubtle),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildMembers(),
+                        const SizedBox(height: 10),
+                        _GroupFooter(controller: controller, group: group),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMembers() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 让成员随可用空间换列，展开组时不在旁边留下整列空白。
+        const gap = _NodesScreenState._memberGap;
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final columns =
+            ((constraints.maxWidth + gap) /
+                    (_NodesScreenState._memberMinWidth * scale + gap))
+                .floor()
+                .clamp(1, 5);
+        final tileWidth =
+            (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final tag in members)
+              SizedBox(
+                width: tileWidth,
+                child: _MemberTile(
+                  key: ValueKey('member-${group.name}-$tag'),
+                  controller: controller,
+                  group: group,
+                  tag: tag,
+                  node: nodeByTag[tag],
+                  isGroupTag: groupByName.containsKey(tag),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1938,8 +2155,23 @@ class _MemberTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  ListenableBuilder(
-                    listenable: controller.nodeLatency,
+                  ActiveListenableBuilder(
+                    listenable: () {
+                      if (!isGroupTag) {
+                        return controller.nodeLatency.listenableForTag(tag);
+                      }
+                      final leaf = controller.resolveEffectiveLeafTag(
+                        tag,
+                        groupsByName: controller.displayGroupByName,
+                      );
+                      if (leaf == tag) {
+                        return controller.nodeLatency.listenableForTag(tag);
+                      }
+                      return Listenable.merge([
+                        controller.nodeLatency.listenableForTag(tag),
+                        controller.nodeLatency.listenableForTag(leaf),
+                      ]);
+                    }(),
                     builder: (context, _) {
                       final delay = controller.latencyForTag(tag);
                       final testing = controller.isTestingTag(tag);

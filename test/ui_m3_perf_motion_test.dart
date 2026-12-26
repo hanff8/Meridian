@@ -90,6 +90,45 @@ ProfileEntry _sampleProfile() {
   );
 }
 
+ProfileEntry _largeGroupProfile(int count) {
+  final nodes = List<ProxyNode>.generate(
+    count,
+    (i) {
+      final num = (i + 1).toString().padLeft(3, '0');
+      return ProxyNode(
+        tag: 'HK-$num',
+        protocol: 'vless',
+        server: 'hk$num.example.net',
+        serverPort: 443,
+      );
+    },
+  );
+  final tags = nodes.map((n) => n.tag).toList(growable: false);
+  return ProfileEntry(
+    id: 'm3-large-group-profile',
+    name: 'M3 大节点组测试',
+    kind: ProfileKind.localConfig,
+    updatedAt: DateTime(2026, 12, 26),
+    rawSingBoxJson: jsonEncode({
+      'outbounds': [
+        {
+          'type': 'selector',
+          'tag': 'proxy',
+          'outbounds': tags,
+          'default': tags.first,
+        },
+        for (final node in nodes)
+          {
+            'type': 'vless',
+            'tag': node.tag,
+            'server': node.server,
+          },
+      ],
+    }),
+    nodes: nodes,
+  );
+}
+
 void main() {
   group('Material 3 主题缓存与设计令牌', () {
     test('MeridianTheme.build 返回缓存单例并配置完整 M3 ColorScheme 与零卡片阴影', () {
@@ -194,6 +233,7 @@ void main() {
   group('壳层切页保活与高频页面优化', () {
     late AppController shellController;
     late AppController nodesController;
+    late AppController largeNodesController;
     late AppController logsController;
     late AppController connController;
 
@@ -206,6 +246,10 @@ void main() {
         'nodes_expand',
         profile: _sampleProfile(),
       );
+      largeNodesController = await _buildController(
+        'nodes_300_sliver',
+        profile: _largeGroupProfile(300),
+      );
       logsController = await _buildController('logs_perf');
       connController = await _buildController('conn_pause', connected: true);
     });
@@ -213,6 +257,7 @@ void main() {
     tearDownAll(() {
       shellController.dispose();
       nodesController.dispose();
+      largeNodesController.dispose();
       logsController.dispose();
       connController.dispose();
     });
@@ -269,13 +314,85 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(MeridianExpandable), findsWidgets);
-      await tester.tap(find.byKey(const ValueKey('group-header-auto')));
+      final autoHeader = find.byKey(const ValueKey('group-header-auto'));
+      await tester.ensureVisible(autoHeader);
+      await tester.pumpAndSettle();
+      await tester.tap(autoHeader);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('member-auto-HK-01')), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('group-header-auto')));
+      await tester.ensureVisible(autoHeader);
+      await tester.pumpAndSettle();
+      await tester.tap(autoHeader);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('member-auto-HK-01')), findsNothing);
+    });
+
+    testWidgets('NodesScreen 300 节点展开组通过 SliverGrid 虚拟化且构建数 < 60', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final controller = largeNodesController;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MeridianTheme.build(dark: false),
+          home: Scaffold(body: NodesScreen(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SliverGrid), findsOneWidget);
+
+      int countBuiltMembers() {
+        return find
+            .byWidgetPredicate((widget) {
+              final key = widget.key;
+              return key is ValueKey<String> &&
+                  key.value.startsWith('member-proxy-');
+            })
+            .evaluate()
+            .length;
+      }
+
+      final topCount = countBuiltMembers();
+      expect(topCount, greaterThan(0));
+      expect(topCount, lessThan(60));
+      expect(find.byKey(const ValueKey('member-proxy-HK-001')), findsOneWidget);
+      expect(find.byKey(const ValueKey('member-proxy-HK-300')), findsNothing);
+
+      // 单节点延迟更新只刷新对应 tag（与指向该叶子的组头）订阅并正确展示新延迟。
+      controller.nodeLatency.setDelay('HK-001', 42);
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('member-proxy-HK-001')),
+          matching: find.text('42 ms'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('group-latency-proxy')),
+          matching: find.text('42 ms'),
+        ),
+        findsOneWidget,
+      );
+
+      // 向下滚动后仍然保持视口虚拟化（构建数 < 60）且顶部节点被回收。
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -3200));
+      await tester.pumpAndSettle();
+      final midCount = countBuiltMembers();
+      expect(midCount, greaterThan(0));
+      expect(midCount, lessThan(60));
+      expect(find.byKey(const ValueKey('member-proxy-HK-001')), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('LogsScreen 使用 SelectionArea 代替逐行 SelectableText', (

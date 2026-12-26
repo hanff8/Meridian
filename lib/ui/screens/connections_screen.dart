@@ -65,11 +65,13 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
   /// 离屏与缓存控制：避免切走或暂停时仍执行 O(N log N) 重排与规则解析。
   bool _tickerEnabled = true;
-  int _dataRevision = 0;
-  int _pausedRevision = 0;
+  bool _subscribed = false;
+  late Listenable _connListenable;
+  int _pausedConnRevision = 0;
+  int _pausedClosedRevision = 0;
 
-  // 第一级缓存：解析后的全量条目与分组统计（仅数据/视图模式变化时重算）。
-  int _cacheBaseRevision = -1;
+  // 第一级缓存：解析后的全量条目与分组统计（仅连接/已关闭修订号或视图/暂停状态变化时重算）。
+  int _cacheBaseConnRevision = -1;
   int _cacheBaseClosedRevision = -1;
   ConnectionViewMode _cacheBaseViewMode = ConnectionViewMode.active;
   bool _cacheBasePaused = false;
@@ -78,7 +80,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   List<ConnectionFacetItem> _cachedHostFacets = const [];
 
   // 第二级缓存：筛选与排序后的最终展示列表。
-  int _cacheFilterRevision = -1;
+  int _cacheFilterConnRevision = -1;
   int _cacheFilterClosedRevision = -1;
   String _cacheQuery = '';
   String _cacheNetworkFilter = 'ALL';
@@ -93,18 +95,43 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
   Widget? _lastBuiltContent;
 
+  Listenable _createConnListenable(AppController ctrl) => Listenable.merge([
+    ctrl.telemetry.connectionsRevisionListenable,
+    ctrl.telemetry.closedConnectionsRevisionListenable,
+  ]);
+
+  void _subscribe() {
+    if (_subscribed) return;
+    _connListenable.addListener(_onConnectionsChanged);
+    _subscribed = true;
+  }
+
+  void _unsubscribe() {
+    if (!_subscribed) return;
+    _connListenable.removeListener(_onConnectionsChanged);
+    _subscribed = false;
+  }
+
   @override
   void initState() {
     super.initState();
     _primaryTab = widget.tabSelector?.value ?? widget.initialTab;
+    _connListenable = _createConnListenable(widget.controller);
     widget.tabSelector?.addListener(_onTabSelectorChanged);
-    widget.controller.telemetry.addListener(_onTelemetryChanged);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _tickerEnabled = TickerMode.of(context);
+    final tickerEnabled = TickerMode.of(context);
+    _tickerEnabled = tickerEnabled;
+    if (tickerEnabled) {
+      if (!_subscribed) {
+        _subscribe();
+      }
+    } else {
+      _unsubscribe();
+    }
   }
 
   @override
@@ -118,14 +145,19 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
       }
     }
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.telemetry.removeListener(_onTelemetryChanged);
-      widget.controller.telemetry.addListener(_onTelemetryChanged);
+      final wasSubscribed = _subscribed;
+      _unsubscribe();
+      _connListenable = _createConnListenable(widget.controller);
+      if (wasSubscribed) {
+        _subscribe();
+      }
       _paused = false;
       _pausedSnapshot = null;
       _pausedClosedSnapshot = null;
-      _dataRevision++;
-      _cacheBaseRevision = -1;
-      _cacheFilterRevision = -1;
+      _cacheBaseConnRevision = -1;
+      _cacheBaseClosedRevision = -1;
+      _cacheFilterConnRevision = -1;
+      _cacheFilterClosedRevision = -1;
     }
   }
 
@@ -133,7 +165,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   void dispose() {
     _searchCtrl.dispose();
     widget.tabSelector?.removeListener(_onTabSelectorChanged);
-    widget.controller.telemetry.removeListener(_onTelemetryChanged);
+    _unsubscribe();
     super.dispose();
   }
 
@@ -153,9 +185,8 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
     setState(() => _primaryTab = next);
   }
 
-  void _onTelemetryChanged() {
-    _dataRevision++;
-    if (!mounted || !_tickerEnabled) return;
+  void _onConnectionsChanged() {
+    if (!mounted || !_subscribed || !_tickerEnabled) return;
     if (_paused && _primaryTab == RequestsPrimaryTab.connections) return;
     setState(() {});
   }
@@ -183,7 +214,9 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
         _pausedClosedSnapshot = List<ActiveConnection>.of(
           widget.controller.telemetry.closedConnections,
         );
-        _pausedRevision = _dataRevision;
+        _pausedConnRevision = widget.controller.telemetry.connectionsRevision;
+        _pausedClosedRevision =
+            widget.controller.telemetry.closedConnectionsRevision;
       } else {
         _pausedSnapshot = null;
         _pausedClosedSnapshot = null;
@@ -196,6 +229,8 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
     if (_paused) {
       setState(() {
         _pausedClosedSnapshot = const [];
+        _cacheBaseClosedRevision = -1;
+        _cacheFilterClosedRevision = -1;
       });
     }
   }
@@ -258,12 +293,14 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
   }
 
   void _ensureCaches(AppController ctrl) {
-    final effectiveRevision = _paused ? _pausedRevision : _dataRevision;
+    final connRevision = _paused
+        ? _pausedConnRevision
+        : ctrl.telemetry.connectionsRevision;
     final closedRevision = _paused
-        ? _pausedRevision
+        ? _pausedClosedRevision
         : ctrl.telemetry.closedConnectionsRevision;
     final needBase =
-        effectiveRevision != _cacheBaseRevision ||
+        connRevision != _cacheBaseConnRevision ||
         closedRevision != _cacheBaseClosedRevision ||
         _viewMode != _cacheBaseViewMode ||
         _paused != _cacheBasePaused;
@@ -292,16 +329,17 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
         parsed,
         ConnectionFacetMode.host,
       );
-      _cacheBaseRevision = effectiveRevision;
+      _cacheBaseConnRevision = connRevision;
       _cacheBaseClosedRevision = closedRevision;
       _cacheBaseViewMode = _viewMode;
       _cacheBasePaused = _paused;
-      _cacheFilterRevision = -1;
+      _cacheFilterConnRevision = -1;
+      _cacheFilterClosedRevision = -1;
     }
 
     final q = _query.trim().toLowerCase();
     final needFilter =
-        effectiveRevision != _cacheFilterRevision ||
+        connRevision != _cacheFilterConnRevision ||
         closedRevision != _cacheFilterClosedRevision ||
         q != _cacheQuery ||
         _networkFilter != _cacheNetworkFilter ||
@@ -334,7 +372,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
       result.sort(_compareEntries);
 
       _cachedFiltered = result;
-      _cacheFilterRevision = effectiveRevision;
+      _cacheFilterConnRevision = connRevision;
       _cacheFilterClosedRevision = closedRevision;
       _cacheQuery = q;
       _cacheNetworkFilter = _networkFilter;

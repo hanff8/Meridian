@@ -206,6 +206,7 @@ class _ConnectionFacetContent extends StatelessWidget {
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+                  itemExtent: 38,
                   itemCount: detailItems.length,
                   itemBuilder: (context, index) {
                     final item = detailItems[index];
