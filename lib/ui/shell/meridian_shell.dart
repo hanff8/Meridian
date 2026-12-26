@@ -40,7 +40,7 @@ enum MeridianTab {
   kernelConfigs('内核配置'),
   mobileConfigHub('配置'),
   profiles('订阅与配置'),
-  connections('实时连接'),
+  connections('请求'),
   logs('内核日志'),
   dnsQuery('DNS 查询'),
   routing('路由与 DNS'),
@@ -86,16 +86,18 @@ class _MeridianShellState extends State<MeridianShell> {
   /// 移动端没有侧边栏，把日志 / DNS / 路由 / 设置压成带返回键的普通路由，
   /// 避免出现旧版「越界索引回退到控制台」的问题。
   void _openTab(MeridianTab tab) {
-    if (_isDesktop || _mobilePrimaryTabs.contains(tab)) {
-      if (_selectedTab != tab) {
+    final targetTab =
+        tab == MeridianTab.dnsQuery ? MeridianTab.connections : tab;
+    if (_isDesktop || _mobilePrimaryTabs.contains(targetTab)) {
+      if (_selectedTab != targetTab) {
         setState(() {
-          _visitedTabs.add(tab);
-          _selectedTab = tab;
+          _visitedTabs.add(targetTab);
+          _selectedTab = targetTab;
         });
       }
       return;
     }
-    _pushTabPage(tab);
+    _pushTabPage(targetTab);
   }
 
   void _pushTabPage(MeridianTab tab) {
@@ -162,7 +164,7 @@ class _MeridianShellState extends State<MeridianShell> {
           _isDesktop ? MeridianTab.kernelConfigs : MeridianTab.mobileConfigHub,
         ),
         onOpenConnections: () => _openTab(MeridianTab.connections),
-        onOpenDns: () => _openTab(MeridianTab.dnsQuery),
+        onOpenDns: () => _openTab(MeridianTab.connections),
         onOpenRouting: () => _openTab(MeridianTab.routing),
       ),
       MeridianTab.nodes => NodesScreen(controller: ctrl),
@@ -1452,7 +1454,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                   tab: MeridianTab.connections,
                   icon: Icons.swap_vert_rounded,
                   selectedIcon: Icons.swap_vert_rounded,
-                  label: '实时连接',
+                  label: '请求',
                   badgeWidget: _LiveConnectionCountBadge(
                     telemetry: controller.telemetry,
                     selected: selectedTab == MeridianTab.connections,
@@ -1466,12 +1468,6 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                   icon: Icons.terminal_rounded,
                   selectedIcon: Icons.terminal_rounded,
                   label: '内核日志',
-                ),
-                const _NavItemSpec(
-                  tab: MeridianTab.dnsQuery,
-                  icon: Icons.travel_explore_outlined,
-                  selectedIcon: Icons.travel_explore_rounded,
-                  label: 'DNS 查询',
                 ),
               ];
 

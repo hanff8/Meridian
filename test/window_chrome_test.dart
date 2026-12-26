@@ -483,7 +483,7 @@ void main() {
     expect(roundedCards, findsAtLeastNWidgets(2));
   });
 
-  testWidgets('桌面 Liquid Glass 侧栏连续滑动指示器平滑切换控制台/实时连接/设置', (tester) async {
+  testWidgets('桌面 Liquid Glass 侧栏连续滑动指示器平滑切换控制台/请求/设置', (tester) async {
     _setViewport(tester, const Size(1280, 820));
     final ctrl = createController();
 
@@ -545,7 +545,7 @@ void main() {
     final initialPillRect = tester.getRect(pillFinder);
 
     await tester.tap(
-      find.descendant(of: sidebarPanel, matching: find.text('实时连接')),
+      find.descendant(of: sidebarPanel, matching: find.text('请求')),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
@@ -673,7 +673,7 @@ void main() {
 
     final sidebarPanel = find.byType(MeridianGlassChromePanel);
     await tester.tap(
-      find.descendant(of: sidebarPanel, matching: find.text('实时连接')),
+      find.descendant(of: sidebarPanel, matching: find.text('请求')),
     );
     // 推进到过渡中段（60ms / 280ms），此时退场页与入场页均应处于非 offstage，
     // 且玻璃背景与侧栏铬面板保持稳定挂载。
@@ -761,7 +761,7 @@ void main() {
 
     final transitions = <(String, MeridianTab, MeridianTab)>[
       ('策略组', MeridianTab.dashboard, MeridianTab.nodes),
-      ('实时连接', MeridianTab.nodes, MeridianTab.connections),
+      ('请求', MeridianTab.nodes, MeridianTab.connections),
       ('控制台', MeridianTab.connections, MeridianTab.dashboard),
     ];
 
