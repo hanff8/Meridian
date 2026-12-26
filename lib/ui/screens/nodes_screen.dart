@@ -10,6 +10,7 @@ import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
 import '../widgets/meridian_dialog.dart';
 import '../widgets/region_flag_badge.dart';
+import '../widgets/strategy_group_avatar.dart';
 import '../widgets/strategy_group_editor_dialog.dart';
 import '../widgets/strategy_group_icons.dart';
 import '../widgets/view_mode_toggle.dart';
@@ -52,6 +53,7 @@ class _NodesScreenState extends State<NodesScreen> {
   _NodeSortMode _sortMode = _NodeSortMode.original;
   bool _sortHovered = false;
   bool _tickerEnabled = true;
+  bool _reordering = false;
   bool get _gridMode => widget.controller.isGridView('nodes');
 
   /// 展开的组名。默认优先展开 `connect`（分组模板主出站组），
@@ -216,6 +218,150 @@ class _NodesScreenState extends State<NodesScreen> {
 
   void _setGridMode(bool value) {
     widget.controller.setGridView('nodes', value);
+  }
+
+  void _moveGroup(List<ProxyGroup> groups, int fromIndex, int toIndex) {
+    if (fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= groups.length ||
+        toIndex >= groups.length ||
+        fromIndex == toIndex) {
+      return;
+    }
+    final nextOrder = <String>[for (final g in groups) g.name];
+    final moved = nextOrder.removeAt(fromIndex);
+    nextOrder.insert(toIndex, moved);
+    widget.controller.setStrategyGroupOrder(nextOrder);
+  }
+
+  Widget _buildReorderList(
+    BuildContext context,
+    AppController ctrl,
+    List<ProxyGroup> groups,
+  ) {
+    final mc = context.mc;
+    return ReorderableListView.builder(
+      buildDefaultDragHandles: false,
+      padding: const EdgeInsets.only(bottom: 14),
+      itemCount: groups.length,
+      onReorder: (oldIndex, newIndex) {
+        final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
+        _moveGroup(groups, oldIndex, target);
+      },
+      itemBuilder: (context, index) {
+        final group = groups[index];
+        return Padding(
+          key: ValueKey('reorder-group-${group.name}'),
+          padding: const EdgeInsets.only(bottom: 10),
+          child: MeridianCard(
+            surface: MeridianCardSurface.solid,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            radius: MeridianTheme.radiusCard,
+            child: Row(
+              children: [
+                ReorderableDragStartListener(
+                  index: index,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.grab,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Icon(
+                        Icons.drag_indicator_rounded,
+                        size: 20,
+                        color: mc.inkMuted,
+                      ),
+                    ),
+                  ),
+                ),
+                StrategyGroupAvatar(
+                  tag: group.name,
+                  customIconKey: ctrl.strategyGroupIconKey(group.name),
+                  groupType: group.type,
+                  size: 34,
+                  borderRadius: 10,
+                  backgroundColor: mc.accentSoft,
+                  iconColor: mc.accent,
+                  borderColor: mc.accent.withValues(alpha: 0.22),
+                  useTagFallback: false,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        group.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: mc.inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: mc.surfaceRecessed,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: mc.borderSubtle),
+                            ),
+                            child: Text(
+                              group.type,
+                              style: MeridianTheme.tabular(
+                                size: 11,
+                                weight: FontWeight.w600,
+                                color: mc.inkSecondary,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${group.all.length} 个成员',
+                            style: MeridianTheme.tabular(
+                              size: 11.5,
+                              color: mc.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                _CardActionIcon(
+                  key: ValueKey('move-group-up-${group.name}'),
+                  icon: Icons.arrow_upward_rounded,
+                  tooltip: '上移',
+                  color: index == 0 ? mc.inkMuted.withValues(alpha: 0.4) : mc.inkSecondary,
+                  onTap: index == 0 ? null : () => _moveGroup(groups, index, index - 1),
+                ),
+                const SizedBox(width: 2),
+                _CardActionIcon(
+                  key: ValueKey('move-group-down-${group.name}'),
+                  icon: Icons.arrow_downward_rounded,
+                  tooltip: '下移',
+                  color: index == groups.length - 1
+                      ? mc.inkMuted.withValues(alpha: 0.4)
+                      : mc.inkSecondary,
+                  onTap: index == groups.length - 1
+                      ? null
+                      : () => _moveGroup(groups, index, index + 1),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildGroupCard({
@@ -577,6 +723,107 @@ class _NodesScreenState extends State<NodesScreen> {
                   : '${visibleGroups.length}/${groups.length} 组命中',
             ),
             actions: [
+              Builder(
+                builder: (context) {
+                  final compactHeader = MediaQuery.sizeOf(context).width < 480;
+                  final resetAction = _reordering &&
+                          ctrl.strategyGroupOrder.isNotEmpty
+                      ? (compactHeader
+                            ? IconButton(
+                                key: const ValueKey('nodes-reorder-reset'),
+                                tooltip: '恢复默认',
+                                onPressed: ctrl.resetStrategyGroupOrder,
+                                icon: const Icon(
+                                  Icons.restore_rounded,
+                                  size: 18,
+                                ),
+                                color: mc.inkSecondary,
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size(36, 36),
+                                  padding: EdgeInsets.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              )
+                            : TextButton.icon(
+                                key: const ValueKey('nodes-reorder-reset'),
+                                onPressed: ctrl.resetStrategyGroupOrder,
+                                icon: const Icon(
+                                  Icons.restore_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('恢复默认'),
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, 40),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                ),
+                              ))
+                      : null;
+                  final toggleAction = compactHeader
+                      ? IconButton(
+                          key: const ValueKey('nodes-reorder-toggle'),
+                          tooltip: _reordering ? '完成排序' : '调整顺序',
+                          onPressed: () =>
+                              setState(() => _reordering = !_reordering),
+                          icon: Icon(
+                            _reordering
+                                ? Icons.check_rounded
+                                : Icons.swap_vert_rounded,
+                            size: 18,
+                          ),
+                          color: _reordering ? mc.accent : mc.inkSecondary,
+                          style: IconButton.styleFrom(
+                            backgroundColor: _reordering
+                                ? mc.accentSoft
+                                : mc.surface,
+                            side: BorderSide(
+                              color: _reordering
+                                  ? mc.accent.withValues(alpha: 0.4)
+                                  : mc.border,
+                            ),
+                            minimumSize: const Size(36, 36),
+                            padding: EdgeInsets.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        )
+                      : OutlinedButton.icon(
+                          key: const ValueKey('nodes-reorder-toggle'),
+                          onPressed: () =>
+                              setState(() => _reordering = !_reordering),
+                          icon: Icon(
+                            _reordering
+                                ? Icons.check_rounded
+                                : Icons.swap_vert_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _reordering ? '完成排序' : '调整顺序',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                        );
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (resetAction != null) ...[
+                        resetAction,
+                        const SizedBox(width: 6),
+                      ],
+                      toggleAction,
+                    ],
+                  );
+                },
+              ),
               FilledButton.icon(
                 key: const ValueKey('add-strategy-group'),
                 onPressed: _openCreateGroup,
@@ -593,10 +840,14 @@ class _NodesScreenState extends State<NodesScreen> {
             ],
           ),
           const SizedBox(height: 18),
-          _buildToolbar(mc, groups, query, groupNames, nodeByTag),
-          const SizedBox(height: 18),
+          if (!_reordering) ...[
+            _buildToolbar(mc, groups, query, groupNames, nodeByTag),
+            const SizedBox(height: 18),
+          ],
           Expanded(
-            child: visibleGroups.isEmpty
+            child: _reordering
+                ? _buildReorderList(context, ctrl, groups)
+                : visibleGroups.isEmpty
                 ? const MeridianEmptyState(
                     icon: Icons.search_off_rounded,
                     title: '没有匹配的节点',
@@ -1158,16 +1409,8 @@ class _GroupCard extends StatelessWidget {
     MeridianColors mc,
     ProxyGroup group,
   ) {
-    final isSelector = group.isSelectable;
     final custom = customGroup;
     final customIconKey = controller.strategyGroupIconKey(group.name);
-    final hasCustomIcon = customIconKey != null && customIconKey.trim().isNotEmpty;
-    final flagCode = hasCustomIcon ? null : resolveRegionCodeForGroup(group.name);
-    final iconData = resolveStrategyGroupIcon(
-      groupName: group.name,
-      isSelectable: isSelector,
-      customIconKey: customIconKey,
-    );
 
     return Material(
       type: MaterialType.transparency,
@@ -1194,25 +1437,17 @@ class _GroupCard extends StatelessWidget {
                       key: ValueKey('group-icon-${group.name}'),
                       borderRadius: BorderRadius.circular(10),
                       onTap: () => _pickIcon(context),
-                      child: flagCode != null
-                          ? RegionFlagBadge(
-                              regionCode: flagCode,
-                              size: 38,
-                              borderRadius: 10,
-                            )
-                          : Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: mc.accentSoft,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: mc.accent.withValues(alpha: 0.22),
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: Icon(iconData, size: 19, color: mc.accent),
-                            ),
+                      child: StrategyGroupAvatar(
+                        tag: group.name,
+                        customIconKey: customIconKey,
+                        groupType: group.type,
+                        size: 38,
+                        borderRadius: 10,
+                        backgroundColor: mc.accentSoft,
+                        iconColor: mc.accent,
+                        borderColor: mc.accent.withValues(alpha: 0.22),
+                        useTagFallback: false,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 11),

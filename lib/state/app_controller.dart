@@ -58,6 +58,30 @@ import 'node_latency_notifier.dart';
 import 'template_config_store.dart';
 import 'telemetry_notifier.dart';
 
+/// 按自定义顺序排列策略组：出现在 [customOrder] 中的组优先按该顺序排列，
+/// 其余组保留原始相对顺序。
+List<ProxyGroup> applyStrategyGroupOrder(
+  List<ProxyGroup> groups,
+  List<String> customOrder,
+) {
+  if (customOrder.isEmpty || groups.length <= 1) return groups;
+  final byName = <String, ProxyGroup>{
+    for (final group in groups) group.name: group,
+  };
+  final result = <ProxyGroup>[];
+  final placed = <String>{};
+  for (final rawTag in customOrder) {
+    final tag = rawTag.trim();
+    if (tag.isEmpty || !placed.add(tag)) continue;
+    final matched = byName[tag];
+    if (matched != null) result.add(matched);
+  }
+  for (final group in groups) {
+    if (placed.add(group.name)) result.add(group);
+  }
+  return result;
+}
+
 class AppController extends ChangeNotifier {
   AppController({
     StorageService? storage,
@@ -1607,12 +1631,52 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
-  List<ProxyGroup> get displayGroups => _groupResolver.resolveForKernelConfig(
-    runtimeGroups: isConnected ? _runtimeGroups : const [],
-    config: activeKernelConfig,
-    activeNodes: activeNodes,
-    compile: (config) => compileKernelConfig(config).configJson,
-  );
+  List<ProxyGroup> get displayGroups {
+    final resolved = _groupResolver.resolveForKernelConfig(
+      runtimeGroups: isConnected ? _runtimeGroups : const [],
+      config: activeKernelConfig,
+      activeNodes: activeNodes,
+      compile: (config) => compileKernelConfig(config).configJson,
+    );
+    return applyStrategyGroupOrder(resolved, _preferences.strategyGroupOrder);
+  }
+
+  /// 当前保存的策略组自定义显示顺序。
+  List<String> get strategyGroupOrder => _preferences.strategyGroupOrder;
+
+  /// 设置并持久化策略组自定义显示顺序（自动去重、去除空白项）。
+  Future<void> setStrategyGroupOrder(List<String> order) async {
+    final cleaned = <String>[];
+    final seen = <String>{};
+    for (final raw in order) {
+      final tag = raw.trim();
+      if (tag.isNotEmpty && seen.add(tag)) cleaned.add(tag);
+    }
+    if (listEquals(cleaned, _preferences.strategyGroupOrder)) return;
+    _preferences = _preferences.copyWith(strategyGroupOrder: cleaned);
+    notifyListeners();
+    await _persistAppSettingsBundle();
+  }
+
+  /// 清除自定义策略组顺序，恢复默认顺序。
+  Future<void> resetStrategyGroupOrder() async {
+    if (_preferences.strategyGroupOrder.isEmpty) return;
+    _preferences = _preferences.copyWith(
+      strategyGroupOrder: const <String>[],
+    );
+    notifyListeners();
+    await _persistAppSettingsBundle();
+  }
+
+  /// 按 tag 查找当前可见策略组；未找到时返回 null。
+  ProxyGroup? findDisplayGroupByTag(String tag) {
+    final wanted = tag.trim();
+    if (wanted.isEmpty) return null;
+    for (final group in displayGroups) {
+      if (group.name == wanted) return group;
+    }
+    return null;
+  }
 
   // ---------------------------------------------------------------------------
   // Custom strategy groups
@@ -3133,6 +3197,7 @@ class AppController extends ChangeNotifier {
 
     _preferences = AppPreferences.fromLegacyAppSettings(normalized).copyWith(
       strategyGroupIcons: _preferences.strategyGroupIcons,
+      strategyGroupOrder: _preferences.strategyGroupOrder,
       dashboardTiles: _preferences.dashboardTiles,
       gridViewModes: _preferences.gridViewModes,
     );

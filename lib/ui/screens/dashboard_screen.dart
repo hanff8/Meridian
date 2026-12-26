@@ -12,6 +12,7 @@ import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
+import '../widgets/strategy_group_avatar.dart';
 import '../widgets/traffic_oscilloscope.dart';
 import '../widgets/meridian_globe.dart';
 import 'routing_screen.dart';
@@ -2763,6 +2764,8 @@ class _CurrentOutboundBar extends StatelessWidget {
     final tag = controller.currentPrimaryOutboundTag;
     final node = controller.currentPrimaryNode;
     final connected = controller.isConnected;
+    final matchedGroup = controller.findDisplayGroupByTag(tag);
+    final customIconKey = controller.strategyGroupIconKey(tag);
 
     return MeridianCard(
       radius: 16,
@@ -2778,23 +2781,14 @@ class _CurrentOutboundBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
             child: Row(
               children: [
-                AnimatedContainer(
-                  duration: MeridianMotion.duration(
-                    context,
-                    MeridianMotion.medium1,
-                  ),
-                  curve: MeridianMotion.standard,
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: connected ? mc.signalUpSoft : mc.accentSoft,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.account_tree_outlined,
-                    size: 19,
-                    color: connected ? mc.signalUp : mc.accent,
-                  ),
+                StrategyGroupAvatar(
+                  tag: tag,
+                  customIconKey: customIconKey,
+                  groupType: matchedGroup?.type,
+                  size: 38,
+                  borderRadius: 12,
+                  backgroundColor: connected ? mc.signalUpSoft : mc.accentSoft,
+                  iconColor: connected ? mc.signalUp : mc.accent,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
