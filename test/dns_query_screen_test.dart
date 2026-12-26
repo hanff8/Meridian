@@ -213,6 +213,10 @@ void main() {
       const Offset(-200, 0),
     );
     await tester.pump();
+    await tester.enterText(find.byType(TextField), 'example');
+    await tester.pump();
+    expect(find.text('筛选 1 项'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-filter-reset')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -232,6 +236,8 @@ void main() {
     expect(find.text('broken.test'), findsOneWidget);
     expect(find.text('ads.example'), findsOneWidget);
     expect(find.text('example.com'), findsNothing);
+    expect(find.text('筛选 1 项'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-filter-reset')), findsOneWidget);
 
     await _selectDropdown(tester, 'dns-filter-status-dropdown', '成功');
     expect(find.text('example.com'), findsOneWidget);
@@ -243,14 +249,22 @@ void main() {
     expect(find.text('example.com'), findsOneWidget);
     expect(find.text('broken.test'), findsNothing);
 
-    await _selectDropdown(tester, 'dns-filter-server-dropdown', '全部服务器');
     await _selectDropdown(tester, 'dns-filter-type-dropdown', 'A');
     expect(find.text('example.com'), findsOneWidget);
     expect(find.text('example.org'), findsNothing);
+    expect(find.text('筛选 2 项'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('dns-filter-reset')));
+    await tester.pumpAndSettle();
+    expect(find.text('example.com'), findsOneWidget);
+    expect(find.text('example.org'), findsOneWidget);
+    expect(find.text('broken.test'), findsOneWidget);
+    expect(find.textContaining('筛选 '), findsNothing);
+    expect(find.byKey(const ValueKey<String>('dns-filter-reset')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('搜索框按域名 / 结果 / 服务器过滤', (tester) async {
+  testWidgets('搜索框按域名 / 结果 / 服务器过滤并支持清除与重置', (tester) async {
     final controller = _controller('search');
     addTearDown(controller.dispose);
     controller.debugSetLifecycleState(TunnelLifecycleState.connected);
@@ -266,11 +280,25 @@ void main() {
     await tester.pump();
     expect(find.text('ads.example'), findsOneWidget);
     expect(find.text('example.com'), findsNothing);
+    expect(find.text('筛选 1 项'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-search-clear')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('dns-search-clear')));
+    await tester.pump();
+    expect(find.text('example.com'), findsOneWidget);
+    expect(find.textContaining('筛选 '), findsNothing);
+    expect(find.byKey(const ValueKey<String>('dns-search-clear')), findsNothing);
 
     await tester.enterText(find.byType(TextField), 'dns-remote');
     await tester.pump();
     expect(find.text('example.com'), findsOneWidget);
     expect(find.text('ads.example'), findsNothing);
+    expect(find.text('筛选 1 项'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('dns-filter-reset')));
+    await tester.pump();
+    expect(find.text('ads.example'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('dns-filter-reset')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../core/models/dns_connection_record.dart';
 import '../../core/models/dns_query_result.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/dynamic_rule_dialog.dart';
@@ -166,6 +167,16 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
   void _setViewMode(DnsViewMode mode) {
     setState(() {
       _userViewMode = mode;
+      _statusFilter = 'ALL';
+      _typeFilter = 'ALL';
+      _serverFilter = 'ALL';
+    });
+  }
+
+  void _resetFilters() {
+    _searchCtrl.clear();
+    setState(() {
+      _query = '';
       _statusFilter = 'ALL';
       _typeFilter = 'ALL';
       _serverFilter = 'ALL';
@@ -447,6 +458,7 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
               _DnsToolbar(
                 mode: effectiveMode,
                 searchController: _searchCtrl,
+                query: _query,
                 statusFilter: effectiveStatusFilter,
                 typeFilter: effectiveTypeFilter,
                 availableTypes: availableTypes,
@@ -458,6 +470,7 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
                 onServerChanged: (value) =>
                     setState(() => _serverFilter = value),
                 onQueryChanged: (value) => setState(() => _query = value),
+                onResetFilters: _resetFilters,
               ),
               const SizedBox(height: 10),
               Expanded(
@@ -624,6 +637,7 @@ class _DnsToolbar extends StatelessWidget {
   const _DnsToolbar({
     required this.mode,
     required this.searchController,
+    required this.query,
     required this.statusFilter,
     required this.typeFilter,
     required this.availableTypes,
@@ -633,10 +647,12 @@ class _DnsToolbar extends StatelessWidget {
     required this.onTypeChanged,
     required this.onServerChanged,
     required this.onQueryChanged,
+    required this.onResetFilters,
   });
 
   final DnsViewMode mode;
   final TextEditingController searchController;
+  final String query;
   final String statusFilter;
   final String typeFilter;
   final List<String> availableTypes;
@@ -646,10 +662,24 @@ class _DnsToolbar extends StatelessWidget {
   final ValueChanged<String> onTypeChanged;
   final ValueChanged<String> onServerChanged;
   final ValueChanged<String> onQueryChanged;
+  final VoidCallback onResetFilters;
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
+    final barFill = isGlass
+        ? cs.surfaceContainerLow.withValues(alpha: isDark ? 0.42 : 0.62)
+        : cs.surface;
+    final controlFill = isGlass
+        ? cs.surfaceContainerLow.withValues(alpha: isDark ? 0.46 : 0.68)
+        : cs.surfaceContainerLow;
+    final controlBorder = isGlass
+        ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.5)
+        : cs.outlineVariant;
+    final controlRadius = BorderRadius.circular(MeridianTheme.radiusControl);
 
     final statusItems = mode == DnsViewMode.active
         ? const <(String, String)>[
@@ -674,91 +704,200 @@ class _DnsToolbar extends StatelessWidget {
       for (final server in availableServers) (server, server),
     ];
 
-    final dropdowns = Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        _DnsFilterDropdown(
-          dropdownKey: const ValueKey<String>('dns-filter-status-dropdown'),
-          value: statusFilter,
-          items: statusItems,
-          onChanged: onStatusChanged,
-        ),
-        _DnsFilterDropdown(
-          dropdownKey: const ValueKey<String>('dns-filter-type-dropdown'),
-          value: typeFilter,
-          items: typeItems,
-          onChanged: onTypeChanged,
-        ),
-        _DnsFilterDropdown(
-          dropdownKey: const ValueKey<String>('dns-filter-server-dropdown'),
-          value: serverFilter,
-          items: serverItems,
-          onChanged: onServerChanged,
-        ),
-      ],
-    );
+    final activeFilterCount =
+        (query.trim().isNotEmpty ? 1 : 0) +
+        (statusFilter != 'ALL' ? 1 : 0) +
+        (typeFilter != 'ALL' ? 1 : 0) +
+        (serverFilter != 'ALL' ? 1 : 0);
+    final hasAnyFilter =
+        query.isNotEmpty ||
+        statusFilter != 'ALL' ||
+        typeFilter != 'ALL' ||
+        serverFilter != 'ALL';
 
-    final search = SizedBox(
-      height: 34,
-      child: TextField(
-        controller: searchController,
-        onChanged: onQueryChanged,
-        style: TextStyle(fontSize: 12.5, color: mc.inkPrimary),
-        cursorHeight: 14,
-        decoration: InputDecoration(
-          hintText: '过滤域名 / 解析结果 / 服务器 / 规则...',
-          hintStyle: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-          prefixIcon: Icon(
-            Icons.filter_list_rounded,
-            size: 15,
-            color: mc.inkMuted,
-          ),
-          prefixIconConstraints: const BoxConstraints(
-            minWidth: 30,
-            minHeight: 30,
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 0,
+    Widget buildSearch(double width) {
+      return SizedBox(
+        width: width,
+        height: 34,
+        child: TextField(
+          controller: searchController,
+          onChanged: onQueryChanged,
+          style: TextStyle(fontSize: 12.5, color: cs.onSurface),
+          cursorHeight: 14,
+          decoration: InputDecoration(
+            hintText: '过滤域名 / 解析结果 / 服务器 / 规则...',
+            hintStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 16,
+              color: cs.onSurfaceVariant,
+            ),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 32,
+              minHeight: 32,
+            ),
+            suffixIcon: query.isEmpty
+                ? null
+                : IconButton(
+                    key: const ValueKey<String>('dns-search-clear'),
+                    tooltip: '清除搜索',
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    onPressed: () {
+                      searchController.clear();
+                      onQueryChanged('');
+                    },
+                  ),
+            suffixIconConstraints: const BoxConstraints(
+              minWidth: 28,
+              minHeight: 28,
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 0,
+            ),
+            filled: true,
+            fillColor: controlFill,
+            border: OutlineInputBorder(
+              borderRadius: controlRadius,
+              borderSide: BorderSide(color: controlBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: controlRadius,
+              borderSide: BorderSide(color: controlBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: controlRadius,
+              borderSide: BorderSide(color: cs.primary, width: 1.4),
+            ),
           ),
         ),
-      ),
-    );
+      );
+    }
 
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: mc.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: mc.border),
+        color: barFill,
+        borderRadius: controlRadius,
+        border: Border.all(color: controlBorder),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxWidth >= 700) {
-            return Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: dropdowns,
-                  ),
-                ),
-                const SizedBox(width: _kColGap),
-                SizedBox(width: 260, child: search),
-              ],
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          final searchWidth = constraints.maxWidth >= 600
+              ? 250.0
+              : (constraints.maxWidth - 26).clamp(140.0, 320.0);
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Align(alignment: Alignment.centerLeft, child: dropdowns),
-              const SizedBox(height: _kColGap),
-              search,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.filter_list_rounded,
+                    size: 17,
+                    color: hasAnyFilter ? cs.primary : cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  buildSearch(searchWidth),
+                ],
+              ),
+              _DnsFilterDropdown(
+                dropdownKey: const ValueKey<String>(
+                  'dns-filter-status-dropdown',
+                ),
+                value: statusFilter,
+                items: statusItems,
+                fillColor: controlFill,
+                borderColor: controlBorder,
+                onChanged: onStatusChanged,
+              ),
+              _DnsFilterDropdown(
+                dropdownKey: const ValueKey<String>('dns-filter-type-dropdown'),
+                value: typeFilter,
+                items: typeItems,
+                fillColor: controlFill,
+                borderColor: controlBorder,
+                onChanged: onTypeChanged,
+              ),
+              _DnsFilterDropdown(
+                dropdownKey: const ValueKey<String>(
+                  'dns-filter-server-dropdown',
+                ),
+                value: serverFilter,
+                items: serverItems,
+                fillColor: controlFill,
+                borderColor: controlBorder,
+                onChanged: onServerChanged,
+              ),
+              if (activeFilterCount > 0)
+                MeridianPill(
+                  text: '筛选 $activeFilterCount 项',
+                  fg: cs.onPrimaryContainer,
+                  bg: cs.primaryContainer,
+                  borderColor: cs.primary.withValues(alpha: 0.25),
+                ),
+              if (hasAnyFilter)
+                _DnsFilterResetButton(onPressed: onResetFilters),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _DnsFilterResetButton extends StatelessWidget {
+  const _DnsFilterResetButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
+    return Material(
+      key: const ValueKey<String>('dns-filter-reset'),
+      color: cs.surfaceContainerHigh,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: cs.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: SizedBox(
+          height: 34,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.restart_alt_rounded,
+                  size: 15,
+                  color: cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  '重置',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -769,30 +908,33 @@ class _DnsFilterDropdown extends StatelessWidget {
     required this.dropdownKey,
     required this.value,
     required this.items,
+    required this.fillColor,
+    required this.borderColor,
     required this.onChanged,
   });
 
   final Key dropdownKey;
   final String value;
   final List<(String, String)> items;
+  final Color fillColor;
+  final Color borderColor;
   final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final selectedActive = value != 'ALL';
+    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
     return Container(
       height: 34,
       padding: const EdgeInsets.only(left: 10, right: 4),
       decoration: BoxDecoration(
-        color: selectedActive
-            ? cs.primaryContainer
-            : cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
+        color: selectedActive ? cs.primaryContainer : fillColor,
+        borderRadius: radius,
         border: Border.all(
           color: selectedActive
               ? cs.primary.withValues(alpha: 0.42)
-              : cs.outlineVariant,
+              : borderColor,
         ),
       ),
       child: DropdownButtonHideUnderline(
@@ -800,7 +942,7 @@ class _DnsFilterDropdown extends StatelessWidget {
           key: dropdownKey,
           value: value,
           isDense: true,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: radius,
           icon: Icon(
             Icons.expand_more_rounded,
             size: 16,
@@ -821,7 +963,7 @@ class _DnsFilterDropdown extends StatelessWidget {
               DropdownMenuItem<String>(
                 value: item.$1,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 160),
+                  constraints: const BoxConstraints(maxWidth: 150),
                   child: Text(
                     item.$2,
                     maxLines: 1,

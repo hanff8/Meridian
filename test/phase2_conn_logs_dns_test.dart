@@ -433,6 +433,8 @@ void main() {
       expect(find.text('mid.example.com:80'), findsOneWidget);
       expect(find.text('zeta.example.com:443'), findsNothing);
       expect(find.text('alpha.example.com:443'), findsNothing);
+      expect(find.text('筛选 1 项'), findsOneWidget);
+      expect(find.byKey(const ValueKey('conn-filter-reset')), findsOneWidget);
 
       await selectPolicy('Proxy');
       expect(find.text('zeta.example.com:443'), findsOneWidget);
@@ -442,9 +444,12 @@ void main() {
       await selectPolicy('Block');
       expect(find.text('当前暂无活动连接'), findsOneWidget);
 
-      await selectPolicy('全部策略');
+      await tester.tap(find.byKey(const ValueKey('conn-filter-reset')));
+      await tester.pumpAndSettle();
       expect(find.text('zeta.example.com:443'), findsOneWidget);
       expect(find.text('mid.example.com:80'), findsOneWidget);
+      expect(find.textContaining('筛选 '), findsNothing);
+      expect(find.byKey(const ValueKey('conn-filter-reset')), findsNothing);
     });
 
     testWidgets('详情弹窗一键写入域名 / 进程规则并提示重载', (tester) async {
@@ -515,25 +520,43 @@ void main() {
       await tester.pumpWidget(_wrapScreen(LogsScreen(controller: ctrl)));
       await tester.pumpAndSettle();
 
+      expect(find.byType(ChoiceChip), findsNothing);
       expect(find.text('debug-line'), findsOneWidget);
       expect(find.text('info-line'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Debug'));
+      await tester.tap(
+        find.byKey(const ValueKey('logs-filter-level-dropdown')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Debug+').last);
       await tester.pumpAndSettle();
       expect(find.text('debug-line'), findsOneWidget);
       expect(find.text('info-line'), findsOneWidget);
       expect(find.text('warn-line'), findsOneWidget);
       expect(find.text('error-line'), findsOneWidget);
+      expect(find.text('筛选 1 项'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Warn'));
+      await tester.tap(
+        find.byKey(const ValueKey('logs-filter-level-dropdown')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Warn+').last);
       await tester.pumpAndSettle();
       expect(find.text('warn-line'), findsOneWidget);
       expect(find.text('error-line'), findsOneWidget);
       expect(find.text('debug-line'), findsNothing);
       expect(find.text('info-line'), findsNothing);
 
+      // 一键重置页内筛选。
+      await tester.tap(find.byKey(const ValueKey('logs-filter-reset')));
+      await tester.pumpAndSettle();
+      expect(find.text('debug-line'), findsOneWidget);
+      expect(find.byKey(const ValueKey('logs-filter-reset')), findsNothing);
+
       // 页内下拉调级：双向同步到 AppController。
-      await tester.tap(find.byType(DropdownButton<String>));
+      await tester.tap(
+        find.byKey(const ValueKey('logs-kernel-level-dropdown')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Error').last);
       await tester.pumpAndSettle();

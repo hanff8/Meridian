@@ -425,6 +425,15 @@ void main() {
 
     expect(find.text('alpha.example.com:443'), findsOneWidget);
     expect(find.text('zeta.example.com:443'), findsNothing);
+    expect(find.text('筛选 1 项'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('conn-filter-reset')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey<String>('conn-filter-reset')));
+    await tester.pumpAndSettle();
+    expect(find.text('zeta.example.com:443'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('conn-filter-reset')), findsNothing);
+    expect(tester.takeException(), isNull);
 
     expect(
       find.byWidgetPredicate(
@@ -453,20 +462,36 @@ void main() {
     await _selectDropdownValue(tester, 'conn-filter-network-dropdown', 'UDP');
     expect(find.text('alpha.example.com:443'), findsOneWidget);
     expect(find.text('zeta.example.com:443'), findsNothing);
+    expect(find.text('筛选 1 项'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('conn-filter-reset')), findsOneWidget);
 
     await _selectDropdownValue(tester, 'conn-filter-network-dropdown', '全部协议');
     await _selectDropdownValue(tester, 'conn-filter-policy-dropdown', 'Direct');
     expect(find.text('mid.example.com:80'), findsOneWidget);
     expect(find.text('zeta.example.com:443'), findsNothing);
 
-    await _selectDropdownValue(tester, 'conn-filter-policy-dropdown', '全部策略');
+    await tester.enterText(find.byType(TextField), 'mid');
+    await tester.pumpAndSettle();
+    expect(find.text('筛选 2 项'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('conn-search-clear')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('conn-filter-reset')));
+    await tester.pumpAndSettle();
+    expect(find.text('zeta.example.com:443'), findsOneWidget);
+    expect(find.text('mid.example.com:80'), findsOneWidget);
+    expect(find.textContaining('筛选 '), findsNothing);
+    expect(find.byKey(const ValueKey<String>('conn-filter-reset')), findsNothing);
+
     await tester.enterText(find.byType(TextField), 'RuleSet');
     await tester.pumpAndSettle();
     expect(find.text('zeta.example.com:443'), findsOneWidget);
     expect(find.text('alpha.example.com:443'), findsNothing);
+    expect(find.text('筛选 1 项'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), '');
+    await tester.tap(find.byKey(const ValueKey<String>('conn-search-clear')));
     await tester.pumpAndSettle();
+    expect(find.text('alpha.example.com:443'), findsOneWidget);
+    expect(find.textContaining('筛选 '), findsNothing);
     await tester.tap(find.byTooltip('终止此连接').first);
     await tester.pumpAndSettle();
     expect(controller.closedIds, equals(['c-1']));
