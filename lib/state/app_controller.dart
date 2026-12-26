@@ -1035,6 +1035,11 @@ class AppController extends ChangeNotifier {
 
   List<ActiveConnection> get connections => _telemetry.connections;
 
+  /// 已关闭连接历史（跨会话保留，由 [clearClosedConnections] 手动清空）。
+  List<ActiveConnection> get closedConnections => _telemetry.closedConnections;
+
+  void clearClosedConnections() => _telemetry.clearClosedConnections();
+
   List<CoreLogEntry> get logs => _coreLogs.logs;
 
   int _localLogSeq = 100000;
@@ -4180,6 +4185,7 @@ class AppController extends ChangeNotifier {
     }
     unawaited(_substore.dispose());
     templateConfig.dispose();
+    _storage.close();
     _telemetry.dispose();
     _coreLogs.dispose();
     _nodeLatency.dispose();

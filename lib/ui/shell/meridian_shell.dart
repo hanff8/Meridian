@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../core/models/telemetry_snapshot.dart';
 import '../../state/app_controller.dart';
 import '../../state/telemetry_notifier.dart';
+import '../screens/connections/connection_models.dart';
 import '../screens/connections_screen.dart';
 import '../screens/dashboard_screen.dart';
 import '../screens/dns_query_screen.dart';
@@ -73,7 +74,15 @@ class MeridianShell extends StatefulWidget {
 class _MeridianShellState extends State<MeridianShell> {
   MeridianTab _selectedTab = MeridianTab.dashboard;
   final Set<MeridianTab> _visitedTabs = <MeridianTab>{MeridianTab.dashboard};
+  final ValueNotifier<RequestsPrimaryTab> _requestsTabNotifier =
+      ValueNotifier<RequestsPrimaryTab>(RequestsPrimaryTab.connections);
   bool _sidebarCollapsed = false;
+
+  @override
+  void dispose() {
+    _requestsTabNotifier.dispose();
+    super.dispose();
+  }
 
   bool get _isDesktop => MediaQuery.sizeOf(context).width >= 820;
 
@@ -86,6 +95,9 @@ class _MeridianShellState extends State<MeridianShell> {
   /// 移动端没有侧边栏，把日志 / DNS / 路由 / 设置压成带返回键的普通路由，
   /// 避免出现旧版「越界索引回退到控制台」的问题。
   void _openTab(MeridianTab tab) {
+    if (tab == MeridianTab.dnsQuery) {
+      _requestsTabNotifier.value = RequestsPrimaryTab.dns;
+    }
     final targetTab =
         tab == MeridianTab.dnsQuery ? MeridianTab.connections : tab;
     if (_isDesktop || _mobilePrimaryTabs.contains(targetTab)) {
@@ -163,8 +175,14 @@ class _MeridianShellState extends State<MeridianShell> {
         onOpenProfiles: () => _openTab(
           _isDesktop ? MeridianTab.kernelConfigs : MeridianTab.mobileConfigHub,
         ),
-        onOpenConnections: () => _openTab(MeridianTab.connections),
-        onOpenDns: () => _openTab(MeridianTab.connections),
+        onOpenConnections: () {
+          _requestsTabNotifier.value = RequestsPrimaryTab.connections;
+          _openTab(MeridianTab.connections);
+        },
+        onOpenDns: () {
+          _requestsTabNotifier.value = RequestsPrimaryTab.dns;
+          _openTab(MeridianTab.connections);
+        },
         onOpenRouting: () => _openTab(MeridianTab.routing),
       ),
       MeridianTab.nodes => NodesScreen(controller: ctrl),
@@ -180,7 +198,10 @@ class _MeridianShellState extends State<MeridianShell> {
         onOpenDeploy: () => _openTab(MeridianTab.templateDeploy),
       ),
       MeridianTab.profiles => ProfilesScreen(controller: ctrl),
-      MeridianTab.connections => ConnectionsScreen(controller: ctrl),
+      MeridianTab.connections => ConnectionsScreen(
+        controller: ctrl,
+        tabSelector: _requestsTabNotifier,
+      ),
       MeridianTab.logs => LogsScreen(controller: ctrl),
       MeridianTab.dnsQuery => DnsQueryScreen(controller: ctrl),
       MeridianTab.routing => RoutingScreen(controller: ctrl),

@@ -386,16 +386,13 @@ void main() {
       expect(find.text('zeta.example.com:443'), findsNothing);
     });
 
-    testWidgets('保留已关闭连接并灰显「已关闭」徽章', (tester) async {
+    testWidgets('已关闭连接历史自动归档并支持手动清空', (tester) async {
       _setSize(tester, const Size(1000, 900));
       final controller = createController();
 
       await tester.pumpWidget(
         _wrapScreen(ConnectionsScreen(controller: controller)),
       );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('保留已关闭'));
       await tester.pumpAndSettle();
 
       controller.telemetry.replaceConnections(
@@ -403,15 +400,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byKey(const ValueKey('conn-subtab-closed')));
+      await tester.pumpAndSettle();
+
       expect(find.text('zeta.example.com:443'), findsOneWidget);
       expect(find.text('已关闭'), findsOneWidget);
 
-      await tester.tap(find.text('保留已关闭'));
+      await tester.tap(find.byKey(const ValueKey('conn-clear-closed')));
       await tester.pumpAndSettle();
       expect(find.text('zeta.example.com:443'), findsNothing);
     });
 
-    testWidgets('出站策略筛选 Proxy / Direct / Block', (tester) async {
+    testWidgets('出站策略下拉筛选 Proxy / Direct / Block', (tester) async {
       _setSize(tester, const Size(1000, 900));
       final controller = createController();
 
@@ -420,24 +420,29 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Direct'));
-      await tester.pumpAndSettle();
+      Future<void> selectPolicy(String label) async {
+        await tester.tap(
+          find.byKey(const ValueKey('conn-filter-policy-dropdown')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+      }
+
+      await selectPolicy('Direct');
       expect(find.text('mid.example.com:80'), findsOneWidget);
       expect(find.text('zeta.example.com:443'), findsNothing);
       expect(find.text('alpha.example.com:443'), findsNothing);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Proxy'));
-      await tester.pumpAndSettle();
+      await selectPolicy('Proxy');
       expect(find.text('zeta.example.com:443'), findsOneWidget);
       expect(find.text('alpha.example.com:443'), findsOneWidget);
       expect(find.text('mid.example.com:80'), findsNothing);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Block'));
-      await tester.pumpAndSettle();
+      await selectPolicy('Block');
       expect(find.text('当前暂无活动连接'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, '全部'));
-      await tester.pumpAndSettle();
+      await selectPolicy('全部策略');
       expect(find.text('zeta.example.com:443'), findsOneWidget);
       expect(find.text('mid.example.com:80'), findsOneWidget);
     });
