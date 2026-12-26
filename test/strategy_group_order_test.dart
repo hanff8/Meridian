@@ -242,23 +242,27 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('上移/下移、拖拽重排与恢复默认', (tester) async {
+    testWidgets('常态隐藏调整顺序按钮，长按卡片头部进入排序模式并支持上移/下移、拖拽重排与恢复默认', (tester) async {
       await tester.runAsync(() => controller.resetStrategyGroupOrder());
+      await tester.runAsync(() => controller.setGridView('nodes', false));
       await pumpNodes(tester, const Size(1280, 900));
 
-      expect(
-        find.byKey(const ValueKey('nodes-reorder-toggle')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('nodes-reorder-reset')),
-        findsNothing,
-      );
+      // 常态不渲染「调整顺序」按钮
+      expect(find.text('调整顺序'), findsNothing);
+      expect(find.byKey(const ValueKey('nodes-reorder-toggle')), findsNothing);
+      expect(find.byKey(const ValueKey('nodes-reorder-done')), findsNothing);
+      expect(find.byKey(const ValueKey('nodes-reorder-reset')), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('nodes-reorder-toggle')));
+      // 长按策略组卡片头部进入排序模式
+      await tester.longPress(find.byKey(const ValueKey('group-header-connect')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('nodes-reorder-done')), findsOneWidget);
       expect(find.text('完成排序'), findsOneWidget);
       expect(find.byType(ReorderableListView), findsOneWidget);
+      expect(
+        find.byType(ReorderableDelayedDragStartListener),
+        findsWidgets,
+      );
 
       // 将「auto」上移一位（从 index 3 到 2）
       await tester.tap(find.byKey(const ValueKey('move-group-up-auto')));
@@ -313,17 +317,36 @@ void main() {
       );
 
       // 退出排序模式
-      await tester.tap(find.byKey(const ValueKey('nodes-reorder-toggle')));
+      await tester.tap(find.byKey(const ValueKey('nodes-reorder-done')));
       await tester.pumpAndSettle();
-      expect(find.text('调整顺序'), findsOneWidget);
+      expect(find.byKey(const ValueKey('nodes-reorder-done')), findsNothing);
+      expect(find.text('调整顺序'), findsNothing);
       expect(find.byType(ReorderableListView), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('网格模式下长按策略组卡片头部同样进入排序模式', (tester) async {
+      await tester.runAsync(() => controller.setGridView('nodes', true));
+      await pumpNodes(tester, const Size(1280, 900));
+
+      expect(find.text('调整顺序'), findsNothing);
+      await tester.longPress(find.byKey(const ValueKey('group-header-connect')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('nodes-reorder-done')), findsOneWidget);
+      expect(find.byType(ReorderableListView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('nodes-reorder-done')));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => controller.setGridView('nodes', false));
+    });
+
     testWidgets('360×800 窄屏排序模式零溢出', (tester) async {
       await pumpNodes(tester, const Size(360, 800));
-      await tester.tap(find.byKey(const ValueKey('nodes-reorder-toggle')));
+      expect(find.text('调整顺序'), findsNothing);
+      await tester.longPress(find.byKey(const ValueKey('group-header-connect')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('nodes-reorder-done')), findsOneWidget);
       expect(find.byType(ReorderableListView), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

@@ -44,6 +44,7 @@ class ConnectionsScreen extends StatefulWidget {
 class _ConnectionsScreenState extends State<ConnectionsScreen> {
   late RequestsPrimaryTab _primaryTab;
 
+  final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
   String _networkFilter = 'ALL';
   String _policyFilter = 'ALL';
@@ -130,9 +131,20 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     widget.tabSelector?.removeListener(_onTabSelectorChanged);
     widget.controller.telemetry.removeListener(_onTelemetryChanged);
     super.dispose();
+  }
+
+  void _resetFilters() {
+    _searchCtrl.clear();
+    setState(() {
+      _query = '';
+      _networkFilter = 'ALL';
+      _policyFilter = 'ALL';
+      _selectedFacetKey = '';
+    });
   }
 
   void _onTabSelectorChanged() {
@@ -534,6 +546,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                     ),
                     const SizedBox(height: 10),
                     _ConnectionsFilterStrip(
+                      searchController: _searchCtrl,
                       query: _query,
                       onQueryChanged: (v) => setState(() => _query = v),
                       networkFilter: _networkFilter,
@@ -545,6 +558,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                       facetMode: _facetMode,
                       selectedFacetLabel: selectedFacetLabel,
                       onOpenFacetSheet: _openFacetSheet,
+                      onResetFilters: _resetFilters,
                     ),
                   ],
                 ),
@@ -1149,6 +1163,7 @@ class _TopActionButton extends StatelessWidget {
 
 class _ConnectionsFilterStrip extends StatelessWidget {
   const _ConnectionsFilterStrip({
+    required this.searchController,
     required this.query,
     required this.onQueryChanged,
     required this.networkFilter,
@@ -1159,8 +1174,10 @@ class _ConnectionsFilterStrip extends StatelessWidget {
     required this.facetMode,
     required this.selectedFacetLabel,
     required this.onOpenFacetSheet,
+    required this.onResetFilters,
   });
 
+  final TextEditingController searchController;
   final String query;
   final ValueChanged<String> onQueryChanged;
   final String networkFilter;
@@ -1171,6 +1188,7 @@ class _ConnectionsFilterStrip extends StatelessWidget {
   final ConnectionFacetMode facetMode;
   final String? selectedFacetLabel;
   final VoidCallback onOpenFacetSheet;
+  final VoidCallback onResetFilters;
 
   @override
   Widget build(BuildContext context) {
@@ -1178,6 +1196,9 @@ class _ConnectionsFilterStrip extends StatelessWidget {
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final isGlass = context.isLiquidGlass;
+    final barFill = isGlass
+        ? cs.surfaceContainerLow.withValues(alpha: isDark ? 0.42 : 0.62)
+        : cs.surface;
     final controlBorder = isGlass
         ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.5)
         : cs.outlineVariant;
@@ -1186,107 +1207,237 @@ class _ConnectionsFilterStrip extends StatelessWidget {
         : cs.surfaceContainerLow;
     final controlRadius = BorderRadius.circular(MeridianTheme.radiusControl);
 
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (showFacetButton)
-          ActionChip(
-            avatar: Icon(
-              facetMode == ConnectionFacetMode.client
-                  ? Icons.apps_rounded
-                  : Icons.language_rounded,
+    final activeFilterCount =
+        (query.trim().isNotEmpty ? 1 : 0) +
+        (networkFilter != 'ALL' ? 1 : 0) +
+        (policyFilter != 'ALL' ? 1 : 0) +
+        (selectedFacetLabel != null ? 1 : 0);
+    final hasAnyFilter =
+        query.isNotEmpty ||
+        networkFilter != 'ALL' ||
+        policyFilter != 'ALL' ||
+        selectedFacetLabel != null;
+
+    Widget buildSearch(double width) {
+      return SizedBox(
+        width: width,
+        height: 34,
+        child: TextField(
+          controller: searchController,
+          onChanged: onQueryChanged,
+          style: TextStyle(fontSize: 12.5, color: cs.onSurface),
+          cursorHeight: 14,
+          decoration: InputDecoration(
+            hintText: '搜索目标、进程、规则或策略',
+            hintStyle: TextStyle(
+              fontSize: 12,
+              color: cs.onSurfaceVariant,
+            ),
+            prefixIcon: Icon(
+              Icons.search_rounded,
               size: 16,
-              color: selectedFacetLabel != null
-                  ? cs.onSecondaryContainer
-                  : cs.onSurfaceVariant,
+              color: cs.onSurfaceVariant,
             ),
-            label: Text(
-              selectedFacetLabel ?? facetMode.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 32,
+              minHeight: 32,
             ),
-            backgroundColor: selectedFacetLabel != null
-                ? cs.secondaryContainer
-                : controlFill,
-            side: BorderSide(color: controlBorder),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(MeridianTheme.radiusBadge),
+            suffixIcon: query.isEmpty
+                ? null
+                : IconButton(
+                    key: const ValueKey<String>('conn-search-clear'),
+                    tooltip: '清除搜索',
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    onPressed: () {
+                      searchController.clear();
+                      onQueryChanged('');
+                    },
+                  ),
+            suffixIconConstraints: const BoxConstraints(
+              minWidth: 28,
+              minHeight: 28,
             ),
-            visualDensity: VisualDensity.compact,
-            onPressed: onOpenFacetSheet,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 0,
+            ),
+            filled: true,
+            fillColor: controlFill,
+            border: OutlineInputBorder(
+              borderRadius: controlRadius,
+              borderSide: BorderSide(color: controlBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: controlRadius,
+              borderSide: BorderSide(color: controlBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: controlRadius,
+              borderSide: BorderSide(color: cs.primary, width: 1.4),
+            ),
           ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 160, maxWidth: 260),
-          child: SizedBox(
-            height: 34,
-            child: TextField(
-              onChanged: onQueryChanged,
-              style: TextStyle(fontSize: 12.5, color: cs.onSurface),
-              decoration: InputDecoration(
-                hintText: '搜索目标、进程、规则或策略',
-                hintStyle: TextStyle(
-                  fontSize: 12,
-                  color: cs.onSurfaceVariant,
-                ),
-                prefixIcon: Icon(
-                  Icons.search_rounded,
-                  size: 17,
-                  color: cs.onSurfaceVariant,
-                ),
-                prefixIconConstraints: const BoxConstraints(
-                  minWidth: 32,
-                  minHeight: 32,
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 0,
-                ),
-                filled: true,
-                fillColor: controlFill,
-                border: OutlineInputBorder(
-                  borderRadius: controlRadius,
-                  borderSide: BorderSide(color: controlBorder),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: controlRadius,
-                  borderSide: BorderSide(color: controlBorder),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: controlRadius,
-                  borderSide: BorderSide(color: cs.primary, width: 1.4),
-                ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: barFill,
+        borderRadius: controlRadius,
+        border: Border.all(color: controlBorder),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final searchWidth = constraints.maxWidth >= 600
+              ? 240.0
+              : (constraints.maxWidth - 26).clamp(140.0, 320.0);
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.filter_list_rounded,
+                    size: 17,
+                    color: hasAnyFilter ? cs.primary : cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  buildSearch(searchWidth),
+                ],
               ),
+              if (showFacetButton)
+                ActionChip(
+                  avatar: Icon(
+                    facetMode == ConnectionFacetMode.client
+                        ? Icons.apps_rounded
+                        : Icons.language_rounded,
+                    size: 16,
+                    color: selectedFacetLabel != null
+                        ? cs.onPrimaryContainer
+                        : cs.onSurfaceVariant,
+                  ),
+                  label: Text(
+                    selectedFacetLabel ?? facetMode.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  backgroundColor: selectedFacetLabel != null
+                      ? cs.primaryContainer
+                      : controlFill,
+                  side: BorderSide(
+                    color: selectedFacetLabel != null
+                        ? cs.primary.withValues(alpha: 0.42)
+                        : controlBorder,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      MeridianTheme.radiusBadge,
+                    ),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onOpenFacetSheet,
+                ),
+              _CompactFilterDropdown(
+                dropdownKey: const ValueKey<String>(
+                  'conn-filter-network-dropdown',
+                ),
+                value: networkFilter,
+                items: const <(String, String)>[
+                  ('ALL', '全部协议'),
+                  ('TCP', 'TCP'),
+                  ('UDP', 'UDP'),
+                ],
+                fillColor: controlFill,
+                borderColor: controlBorder,
+                onChanged: onNetworkChanged,
+              ),
+              _CompactFilterDropdown(
+                dropdownKey: const ValueKey<String>(
+                  'conn-filter-policy-dropdown',
+                ),
+                value: policyFilter,
+                items: const <(String, String)>[
+                  ('ALL', '全部策略'),
+                  ('PROXY', 'Proxy'),
+                  ('DIRECT', 'Direct'),
+                  ('BLOCK', 'Block'),
+                ],
+                fillColor: controlFill,
+                borderColor: controlBorder,
+                onChanged: onPolicyChanged,
+              ),
+              if (activeFilterCount > 0)
+                MeridianPill(
+                  text: '筛选 $activeFilterCount 项',
+                  fg: cs.onPrimaryContainer,
+                  bg: cs.primaryContainer,
+                  borderColor: cs.primary.withValues(alpha: 0.25),
+                ),
+              if (hasAnyFilter)
+                _ConnFilterResetButton(onPressed: onResetFilters),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ConnFilterResetButton extends StatelessWidget {
+  const _ConnFilterResetButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
+    return Material(
+      key: const ValueKey<String>('conn-filter-reset'),
+      color: cs.surfaceContainerHigh,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: cs.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: SizedBox(
+          height: 34,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.restart_alt_rounded,
+                  size: 15,
+                  color: cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  '重置',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        _CompactFilterDropdown(
-          dropdownKey: const ValueKey<String>('conn-filter-network-dropdown'),
-          value: networkFilter,
-          items: const <(String, String)>[
-            ('ALL', '全部协议'),
-            ('TCP', 'TCP'),
-            ('UDP', 'UDP'),
-          ],
-          fillColor: controlFill,
-          borderColor: controlBorder,
-          onChanged: onNetworkChanged,
-        ),
-        _CompactFilterDropdown(
-          dropdownKey: const ValueKey<String>('conn-filter-policy-dropdown'),
-          value: policyFilter,
-          items: const <(String, String)>[
-            ('ALL', '全部策略'),
-            ('PROXY', 'Proxy'),
-            ('DIRECT', 'Direct'),
-            ('BLOCK', 'Block'),
-          ],
-          fillColor: controlFill,
-          borderColor: controlBorder,
-          onChanged: onPolicyChanged,
-        ),
-      ],
+      ),
     );
   }
 }
@@ -1316,7 +1467,7 @@ class _CompactFilterDropdown extends StatelessWidget {
       height: 34,
       padding: const EdgeInsets.only(left: 10, right: 4),
       decoration: BoxDecoration(
-        color: selectedActive ? cs.secondaryContainer : fillColor,
+        color: selectedActive ? cs.primaryContainer : fillColor,
         borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
         border: Border.all(
           color: selectedActive
@@ -1334,14 +1485,14 @@ class _CompactFilterDropdown extends StatelessWidget {
             Icons.expand_more_rounded,
             size: 16,
             color: selectedActive
-                ? cs.onSecondaryContainer
+                ? cs.onPrimaryContainer
                 : cs.onSurfaceVariant,
           ),
           style: TextStyle(
             fontSize: 12,
             fontWeight: selectedActive ? FontWeight.w700 : FontWeight.w500,
             color: selectedActive
-                ? cs.onSecondaryContainer
+                ? cs.onPrimaryContainer
                 : cs.onSurface,
           ),
           dropdownColor: cs.surfaceContainerHigh,
@@ -1349,7 +1500,14 @@ class _CompactFilterDropdown extends StatelessWidget {
             for (final item in items)
               DropdownMenuItem<String>(
                 value: item.$1,
-                child: Text(item.$2, maxLines: 1),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 150),
+                  child: Text(
+                    item.$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
           ],
           onChanged: (next) {

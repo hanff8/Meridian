@@ -8,6 +8,7 @@ import '../../core/models/telemetry_snapshot.dart';
 import '../../core/storage/storage_service.dart';
 import '../../core/util/log_level.dart';
 import '../../state/app_controller.dart';
+import '../theme/meridian_glass.dart';
 import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/meridian_components.dart';
@@ -80,11 +81,13 @@ class LogsScreen extends StatefulWidget {
 }
 
 class _LogsScreenState extends State<LogsScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
   String _keyword = '';
   final DateFormat _timeFmt = DateFormat('HH:mm:ss');
   late Listenable _listenable;
 
   _LogLevelFilter _levelFilter = _LogLevelFilter.all;
+  String _sourceFilter = 'ALL';
 
   final ScrollController _logScroll = ScrollController();
   bool _followLive = true;
@@ -100,6 +103,7 @@ class _LogsScreenState extends State<LogsScreen> {
   int? _cacheLastSeq;
   String? _cacheKeyword;
   _LogLevelFilter? _cacheLevelFilter;
+  String? _cacheSourceFilter;
   String? _cacheMinLevel;
   List<CoreLogEntry> _cachedLiveEntries = const [];
   Widget? _lastBuiltContent;
@@ -127,9 +131,19 @@ class _LogsScreenState extends State<LogsScreen> {
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _logScroll.removeListener(_onLogScroll);
     _logScroll.dispose();
     super.dispose();
+  }
+
+  void _resetFilters() {
+    _searchCtrl.clear();
+    setState(() {
+      _levelFilter = _LogLevelFilter.all;
+      _sourceFilter = 'ALL';
+      _keyword = '';
+    });
   }
 
   /// 滚动离开顶部实时边缘即冻结列表；手动滚回顶部则自动恢复跟随。
@@ -274,6 +288,16 @@ class _LogsScreenState extends State<LogsScreen> {
         final isFrozen = !_followLive && _frozenEntries != null;
         final logs = ctrl.logs;
 
+        final sourceSet = <String>{
+          for (final item in logs)
+            if (item.source.trim().isNotEmpty) item.source.trim(),
+        };
+        final availableSources = sourceSet.toList()..sort();
+        final effectiveSourceFilter =
+            (_sourceFilter == 'ALL' || sourceSet.contains(_sourceFilter))
+                ? _sourceFilter
+                : 'ALL';
+
         final List<CoreLogEntry> entries;
         if (isFrozen) {
           entries = _frozenEntries!;
@@ -287,6 +311,7 @@ class _LogsScreenState extends State<LogsScreen> {
               lastSeq != _cacheLastSeq ||
               q != _cacheKeyword ||
               _levelFilter != _cacheLevelFilter ||
+              effectiveSourceFilter != _cacheSourceFilter ||
               minLevel != _cacheMinLevel;
           if (needsFilter) {
             _cachedLiveEntries = logs.reversed.where((item) {
@@ -294,6 +319,10 @@ class _LogsScreenState extends State<LogsScreen> {
                 return false;
               }
               if (!_matchesLevelFilter(item)) return false;
+              if (effectiveSourceFilter != 'ALL' &&
+                  item.source.trim() != effectiveSourceFilter) {
+                return false;
+              }
               if (q.isEmpty) return true;
               return item.message.toLowerCase().contains(q) ||
                   item.source.toLowerCase().contains(q);
@@ -303,6 +332,7 @@ class _LogsScreenState extends State<LogsScreen> {
             _cacheLastSeq = lastSeq;
             _cacheKeyword = q;
             _cacheLevelFilter = _levelFilter;
+            _cacheSourceFilter = effectiveSourceFilter;
             _cacheMinLevel = minLevel;
           }
           entries = _cachedLiveEntries;
@@ -361,12 +391,19 @@ class _LogsScreenState extends State<LogsScreen> {
               ),
               const SizedBox(height: 14),
               _LogToolbar(
+                searchController: _searchCtrl,
+                keyword: _keyword,
                 levelFilter: _levelFilter,
                 onLevelFilterChanged: (value) =>
                     setState(() => _levelFilter = value),
+                sourceFilter: effectiveSourceFilter,
+                availableSources: availableSources,
+                onSourceFilterChanged: (value) =>
+                    setState(() => _sourceFilter = value),
                 kernelLevel: kernelLevel,
                 onKernelLevelChanged: (value) => ctrl.setLogLevel(value),
                 onKeywordChanged: (value) => setState(() => _keyword = value),
+                onResetFilters: _resetFilters,
               ),
               const SizedBox(height: 12),
               Expanded(
@@ -477,7 +514,7 @@ class _LogsScreenState extends State<LogsScreen> {
 }
 
 // -----------------------------------------------------------------------------
-// 紧凑工具条：级别筛选芯片 + 内核级别下拉 + 关键字搜索
+// 统一筛选栏：筛选图标 + 搜索 + 级别/来源下拉 + 内核级别 + 重置
 // -----------------------------------------------------------------------------
 
 /// 日志页可在内核设置的四个常规级别之间直接切换。
@@ -485,133 +522,351 @@ const List<String> _kernelLevels = ['debug', 'info', 'warn', 'error'];
 
 class _LogToolbar extends StatelessWidget {
   const _LogToolbar({
+    required this.searchController,
+    required this.keyword,
     required this.levelFilter,
     required this.onLevelFilterChanged,
+    required this.sourceFilter,
+    required this.availableSources,
+    required this.onSourceFilterChanged,
     required this.kernelLevel,
     required this.onKernelLevelChanged,
     required this.onKeywordChanged,
+    required this.onResetFilters,
   });
 
+  final TextEditingController searchController;
+  final String keyword;
   final _LogLevelFilter levelFilter;
   final ValueChanged<_LogLevelFilter> onLevelFilterChanged;
+  final String sourceFilter;
+  final List<String> availableSources;
+  final ValueChanged<String> onSourceFilterChanged;
   final String kernelLevel;
   final ValueChanged<String> onKernelLevelChanged;
   final ValueChanged<String> onKeywordChanged;
+  final VoidCallback onResetFilters;
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mc;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isGlass = context.isLiquidGlass;
+    final barFill = isGlass
+        ? cs.surfaceContainerLow.withValues(alpha: isDark ? 0.42 : 0.62)
+        : cs.surface;
+    final controlFill = isGlass
+        ? cs.surfaceContainerLow.withValues(alpha: isDark ? 0.46 : 0.68)
+        : cs.surfaceContainerLow;
+    final controlBorder = isGlass
+        ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.5)
+        : cs.outlineVariant;
+    final controlRadius = BorderRadius.circular(MeridianTheme.radiusControl);
 
-    final filters = Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
+    final activeFilterCount =
+        (levelFilter != _LogLevelFilter.all ? 1 : 0) +
+        (sourceFilter != 'ALL' ? 1 : 0) +
+        (keyword.trim().isNotEmpty ? 1 : 0);
+    final hasAnyFilter =
+        levelFilter != _LogLevelFilter.all ||
+        sourceFilter != 'ALL' ||
+        keyword.isNotEmpty;
+
+    final levelDropdown = _LogFilterDropdown<_LogLevelFilter>(
+      dropdownKey: const ValueKey<String>('logs-filter-level-dropdown'),
+      value: levelFilter,
+      active: levelFilter != _LogLevelFilter.all,
+      fillColor: controlFill,
+      borderColor: controlBorder,
+      items: [
         for (final option in _LogLevelFilter.values)
-          MeridianFilterChip(
-            label: option.label,
-            selected: levelFilter == option,
-            onSelected: () => onLevelFilterChanged(option),
-          ),
+          (option, option.label),
       ],
+      onChanged: onLevelFilterChanged,
+    );
+
+    final sourceDropdown = _LogFilterDropdown<String>(
+      dropdownKey: const ValueKey<String>('logs-filter-source-dropdown'),
+      value: sourceFilter,
+      active: sourceFilter != 'ALL',
+      fillColor: controlFill,
+      borderColor: controlBorder,
+      items: [
+        const ('ALL', '全部来源'),
+        for (final source in availableSources) (source, source),
+      ],
+      onChanged: onSourceFilterChanged,
     );
 
     final levelSwitcher = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(Icons.tune_rounded, size: 13, color: mc.inkMuted),
+        Icon(Icons.tune_rounded, size: 14, color: cs.onSurfaceVariant),
+        const SizedBox(width: 4),
+        Text(
+          '内核级别',
+          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+        ),
         const SizedBox(width: 6),
-        Text('内核日志级别', style: TextStyle(fontSize: 11.5, color: mc.inkMuted)),
-        const SizedBox(width: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: mc.surfaceRecessed,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: mc.border),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: kernelLevel,
-              isDense: true,
-              borderRadius: BorderRadius.circular(8),
-              dropdownColor: mc.surfaceElevated,
-              icon: Icon(
-                Icons.expand_more_rounded,
-                size: 16,
-                color: mc.inkMuted,
-              ),
-              style: TextStyle(
-                fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: mc.inkPrimary,
-              ),
-              items: [
-                for (final level in _kernelLevels)
-                  DropdownMenuItem<String>(
-                    value: level,
-                    child: Text(formatLogLevelLabel(level)),
-                  ),
-              ],
-              onChanged: (value) {
-                if (value != null) onKernelLevelChanged(value);
-              },
-            ),
-          ),
+        _LogFilterDropdown<String>(
+          dropdownKey: const ValueKey<String>('logs-kernel-level-dropdown'),
+          value: kernelLevel,
+          active: false,
+          fillColor: controlFill,
+          borderColor: controlBorder,
+          items: [
+            for (final level in _kernelLevels)
+              (level, formatLogLevelLabel(level)),
+          ],
+          onChanged: onKernelLevelChanged,
         ),
       ],
     );
 
-    final search = TextField(
-      onChanged: onKeywordChanged,
-      style: TextStyle(fontSize: 13, color: mc.inkPrimary),
-      cursorHeight: 14,
-      decoration: InputDecoration(
-        hintText: '搜索日志内容或来源...',
-        hintStyle: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-        prefixIcon: Icon(Icons.search_rounded, size: 15, color: mc.inkMuted),
-        prefixIconConstraints: const BoxConstraints(
-          minWidth: 30,
-          minHeight: 30,
+    final activeControls = <Widget>[
+      if (activeFilterCount > 0)
+        MeridianPill(
+          text: '筛选 $activeFilterCount 项',
+          fg: cs.onPrimaryContainer,
+          bg: cs.primaryContainer,
+          borderColor: cs.primary.withValues(alpha: 0.25),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-      ),
-    );
+      if (hasAnyFilter)
+        _FilterResetButton(
+          buttonKey: const ValueKey<String>('logs-filter-reset'),
+          onPressed: onResetFilters,
+        ),
+    ];
+
+    Widget buildSearch(double maxWidth) {
+      return SizedBox(
+        width: maxWidth,
+        height: 34,
+        child: TextField(
+          controller: searchController,
+          onChanged: onKeywordChanged,
+          style: TextStyle(fontSize: 12.5, color: cs.onSurface),
+          cursorHeight: 14,
+          decoration: InputDecoration(
+            hintText: '搜索日志内容或来源...',
+            hintStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 16,
+              color: cs.onSurfaceVariant,
+            ),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 32,
+              minHeight: 32,
+            ),
+            suffixIcon: keyword.isEmpty
+                ? null
+                : IconButton(
+                    key: const ValueKey<String>('logs-search-clear'),
+                    tooltip: '清除搜索',
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    onPressed: () {
+                      searchController.clear();
+                      onKeywordChanged('');
+                    },
+                  ),
+            suffixIconConstraints: const BoxConstraints(
+              minWidth: 28,
+              minHeight: 28,
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 0,
+            ),
+            filled: true,
+            fillColor: controlFill,
+            border: OutlineInputBorder(
+              borderRadius: controlRadius,
+              borderSide: BorderSide(color: controlBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: controlRadius,
+              borderSide: BorderSide(color: controlBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: controlRadius,
+              borderSide: BorderSide(color: cs.primary, width: 1.4),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Container(
-      padding: const EdgeInsets.all(13),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: mc.surface,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: mc.border),
+        color: barFill,
+        borderRadius: controlRadius,
+        border: Border.all(color: controlBorder),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxWidth >= 780) {
-            return Row(
-              children: [
-                Expanded(
-                  child: Align(alignment: Alignment.centerLeft, child: filters),
-                ),
-                const SizedBox(width: _kColGap),
-                levelSwitcher,
-                const SizedBox(width: _kColGap),
-                SizedBox(width: 240, child: search),
-              ],
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          final searchWidth = constraints.maxWidth >= 780
+              ? 230.0
+              : (constraints.maxWidth - 26).clamp(140.0, 320.0);
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Align(alignment: Alignment.centerLeft, child: filters),
-              const SizedBox(height: _kColGap),
-              Align(alignment: Alignment.centerLeft, child: levelSwitcher),
-              const SizedBox(height: _kColGap),
-              search,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.filter_list_rounded,
+                    size: 17,
+                    color: hasAnyFilter ? cs.primary : cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  buildSearch(searchWidth),
+                ],
+              ),
+              levelDropdown,
+              sourceDropdown,
+              levelSwitcher,
+              ...activeControls,
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _LogFilterDropdown<T> extends StatelessWidget {
+  const _LogFilterDropdown({
+    required this.dropdownKey,
+    required this.value,
+    required this.active,
+    required this.items,
+    required this.fillColor,
+    required this.borderColor,
+    required this.onChanged,
+  });
+
+  final Key dropdownKey;
+  final T value;
+  final bool active;
+  final List<(T, String)> items;
+  final Color fillColor;
+  final Color borderColor;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
+    return Container(
+      height: 34,
+      padding: const EdgeInsets.only(left: 10, right: 4),
+      decoration: BoxDecoration(
+        color: active ? cs.primaryContainer : fillColor,
+        borderRadius: radius,
+        border: Border.all(
+          color: active ? cs.primary.withValues(alpha: 0.42) : borderColor,
+        ),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          key: dropdownKey,
+          value: value,
+          isDense: true,
+          borderRadius: radius,
+          dropdownColor: cs.surfaceContainerHigh,
+          icon: Icon(
+            Icons.expand_more_rounded,
+            size: 16,
+            color: active ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+          ),
+          style: TextStyle(
+            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+            fontSize: 12,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: active ? cs.onPrimaryContainer : cs.onSurface,
+          ),
+          items: [
+            for (final item in items)
+              DropdownMenuItem<T>(
+                value: item.$1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 150),
+                  child: Text(
+                    item.$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+          ],
+          onChanged: (next) {
+            if (next != null) onChanged(next);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterResetButton extends StatelessWidget {
+  const _FilterResetButton({
+    required this.buttonKey,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
+    return Material(
+      key: buttonKey,
+      color: cs.surfaceContainerHigh,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: cs.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: SizedBox(
+          height: 34,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.restart_alt_rounded,
+                  size: 15,
+                  color: cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  '重置',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -847,11 +1102,11 @@ class _HeaderAction extends StatelessWidget {
 
 /// 页内级别过滤：在内核已配置级别之上再做一层展示过滤。
 enum _LogLevelFilter {
-  all('All'),
-  debug('Debug'),
-  info('Info'),
-  warn('Warn'),
-  error('Error');
+  all('全部级别'),
+  debug('Debug+'),
+  info('Info+'),
+  warn('Warn+'),
+  error('Error+');
 
   const _LogLevelFilter(this.label);
 

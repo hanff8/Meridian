@@ -342,11 +342,14 @@ void main() {
       expect(
         tester
             .widget<DropdownButton<String>>(
-              find.byType(DropdownButton<String>),
+              find.byKey(const ValueKey<String>('logs-kernel-level-dropdown')),
             )
             .value,
         'debug',
       );
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.byKey(const ValueKey<String>('logs-filter-level-dropdown')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('logs-filter-source-dropdown')), findsOneWidget);
       expect(find.text('4 条记录'), findsOneWidget);
       expect(find.text('debug-line-01'), findsOneWidget);
       expect(find.text('info-line-02'), findsOneWidget);
@@ -360,7 +363,7 @@ void main() {
       expect(
         tester
             .widget<DropdownButton<String>>(
-              find.byType(DropdownButton<String>),
+              find.byKey(const ValueKey<String>('logs-kernel-level-dropdown')),
             )
             .value,
         'warn',
@@ -381,7 +384,7 @@ void main() {
       expect(
         tester
             .widget<DropdownButton<String>>(
-              find.byType(DropdownButton<String>),
+              find.byKey(const ValueKey<String>('logs-kernel-level-dropdown')),
             )
             .value,
         'error',
@@ -392,6 +395,143 @@ void main() {
       expect(find.text('late-warn-ignored'), findsNothing);
       expect(find.text('error-line-04'), findsOneWidget);
       expect(find.text('late-fatal-shown'), findsOneWidget);
+    });
+
+    testWidgets('筛选栏支持级别下拉、动态来源下拉、搜索清除与一键重置', (tester) async {
+      final dir = _freshTempDir('filter_bar');
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final ctrl = AppController(
+        storage: StorageService(overrideBaseDir: dir.path),
+      );
+      addTearDown(ctrl.dispose);
+
+      await tester.runAsync(() async {
+        await ctrl.updateSettings(
+          ctrl.settings.copyWith(
+            logLevel: 'debug',
+            enginePreference: EngineDriverPreference.externalProcess,
+          ),
+        );
+      });
+
+      ctrl.coreLogs.add(_entry('debug', 'd-core', seq: 1, source: 'sing-box'));
+      ctrl.coreLogs.add(_entry('info', 'i-dns', seq: 2, source: 'dns'));
+      ctrl.coreLogs.add(_entry('warn', 'w-router', seq: 3, source: 'router'));
+      ctrl.coreLogs.add(_entry('error', 'e-core', seq: 4, source: 'sing-box'));
+
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MeridianTheme.build(dark: false),
+          home: Scaffold(body: LogsScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 初始无筛选：不显示徽章与重置按钮，无 ChoiceChip
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.byKey(const ValueKey<String>('logs-filter-reset')), findsNothing);
+      expect(find.textContaining('筛选 '), findsNothing);
+
+      // 级别下拉筛选 Warn+
+      await tester.tap(find.byKey(const ValueKey<String>('logs-filter-level-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Warn+').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('w-router'), findsOneWidget);
+      expect(find.text('e-core'), findsOneWidget);
+      expect(find.text('d-core'), findsNothing);
+      expect(find.text('i-dns'), findsNothing);
+      expect(find.text('筛选 1 项'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('logs-filter-reset')), findsOneWidget);
+
+      // 来源下拉动态包含 sing-box / dns / router，选 sing-box
+      await tester.tap(find.byKey(const ValueKey<String>('logs-filter-source-dropdown')));
+      await tester.pumpAndSettle();
+      expect(find.text('dns'), findsWidgets);
+      expect(find.text('router'), findsWidgets);
+      await tester.tap(find.text('sing-box').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('e-core'), findsOneWidget);
+      expect(find.text('w-router'), findsNothing);
+      expect(find.text('d-core'), findsNothing);
+      expect(find.text('筛选 2 项'), findsOneWidget);
+
+      // 搜索关键字并点清除按钮
+      await tester.enterText(find.byType(TextField), 'e-core');
+      await tester.pumpAndSettle();
+      expect(find.text('筛选 3 项'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('logs-search-clear')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('logs-search-clear')));
+      await tester.pumpAndSettle();
+      expect(find.text('筛选 2 项'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('logs-search-clear')), findsNothing);
+
+      // 一键重置清空全部筛选条件
+      await tester.tap(find.byKey(const ValueKey<String>('logs-filter-reset')));
+      await tester.pumpAndSettle();
+      expect(find.text('d-core'), findsOneWidget);
+      expect(find.text('i-dns'), findsOneWidget);
+      expect(find.text('w-router'), findsOneWidget);
+      expect(find.text('e-core'), findsOneWidget);
+      expect(find.textContaining('筛选 '), findsNothing);
+      expect(find.byKey(const ValueKey<String>('logs-filter-reset')), findsNothing);
+    });
+
+    testWidgets('窄屏 360x800 与桌面 1280x800 亮/暗双主题渲染无溢出', (tester) async {
+      final dir = _freshTempDir('overflow');
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final ctrl = AppController(
+        storage: StorageService(overrideBaseDir: dir.path),
+      );
+      addTearDown(ctrl.dispose);
+      ctrl.coreLogs.add(_entry('info', 'sample-log-entry', seq: 1, source: 'very-long-source-tag-name'));
+
+      for (final size in const [Size(360, 800), Size(1280, 800)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        for (final dark in const [false, true]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: MeridianTheme.build(dark: dark),
+              home: Scaffold(body: LogsScreen(controller: ctrl)),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+      }
+
+      // 激活筛选后在 360x800 暗色下检查徽章+重置按钮不溢出
+      tester.view.physicalSize = const Size(360, 800);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MeridianTheme.build(dark: true),
+          home: Scaffold(body: LogsScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'sample');
+      await tester.pumpAndSettle();
+      expect(find.text('筛选 1 项'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('logs-filter-reset')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
     });
   });
 }

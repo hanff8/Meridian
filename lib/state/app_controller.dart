@@ -1619,9 +1619,117 @@ class AppController extends ChangeNotifier {
     ];
   }
 
-  int? latencyForTag(String tag) => _nodeLatency.latencyForTag(tag);
+  int? latencyForTag(String tag) {
+    final direct = _nodeLatency.latencyForTag(tag);
+    if (direct != null && direct > 0) return direct;
+    final group = findDisplayGroupByTag(tag);
+    if (group != null) {
+      final effective = _effectiveLatencyForGroup(group);
+      if (effective != null && effective > 0) return effective;
+    }
+    return direct;
+  }
 
-  bool isTestingTag(String tag) => _nodeLatency.isTestingTag(tag);
+  bool isTestingTag(String tag) {
+    if (_nodeLatency.isTestingTag(tag) || _nodeLatency.isTestingGroup(tag)) {
+      return true;
+    }
+    final group = findDisplayGroupByTag(tag);
+    if (group != null) {
+      final leaf = resolveEffectiveLeafTag(group.name);
+      if (leaf != tag && _nodeLatency.isTestingTag(leaf)) return true;
+    }
+    return false;
+  }
+
+  /// 解析策略组/出站 tag 当前实际指向的叶子节点 tag（带环路保护）。
+  ///
+  /// 沿 `group.now`（为空时回退首个非空成员）递归向下直到命中非策略组节点。
+  String resolveEffectiveLeafTag(
+    String tag, {
+    Map<String, ProxyGroup>? groupsByName,
+  }) {
+    final map = groupsByName ??
+        <String, ProxyGroup>{
+          for (final g in displayGroups) g.name: g,
+        };
+    var current = tag.trim();
+    if (current.isEmpty) return tag;
+    final visited = <String>{};
+    while (true) {
+      if (!visited.add(current)) return current;
+      final group = map[current];
+      if (group == null) return current;
+      var next = group.now.trim();
+      if (next.isEmpty) {
+        for (final member in group.all) {
+          final candidate = member.trim();
+          if (candidate.isNotEmpty) {
+            next = candidate;
+            break;
+          }
+        }
+      }
+      if (next.isEmpty) return current;
+      current = next;
+    }
+  }
+
+  int? _effectiveLatencyForGroup(
+    ProxyGroup group, {
+    Map<String, ProxyGroup>? groupsByName,
+  }) {
+    final map = groupsByName ??
+        <String, ProxyGroup>{
+          for (final g in displayGroups) g.name: g,
+        };
+    final leaf = resolveEffectiveLeafTag(group.name, groupsByName: map);
+    if (leaf != group.name) {
+      final leafDelay = _nodeLatency.latencyForTag(leaf);
+      if (leafDelay != null && leafDelay > 0) return leafDelay;
+    }
+    int? minPositive;
+    for (final memberTag in resolveTestableTagsForGroup(
+      group,
+      groupsByName: map,
+    )) {
+      final delay = _nodeLatency.latencyForTag(memberTag);
+      if (delay != null && delay > 0) {
+        if (minPositive == null || delay < minPositive) {
+          minPositive = delay;
+        }
+      }
+    }
+    return minPositive;
+  }
+
+  void _syncNestedGroupLatencies(
+    ProxyGroup root, {
+    Map<String, ProxyGroup>? groupsByName,
+  }) {
+    final map = groupsByName ??
+        <String, ProxyGroup>{
+          for (final g in displayGroups) g.name: g,
+        };
+    final visited = <String>{};
+    void sync(ProxyGroup group) {
+      if (!visited.add(group.name)) return;
+      for (final member in group.all) {
+        final nested = map[member];
+        if (nested != null) {
+          sync(nested);
+        }
+      }
+      final effective = _effectiveLatencyForGroup(group, groupsByName: map);
+      if (effective != null && effective > 0) {
+        _nodeLatency.setDelay(group.name, effective, notify: false);
+      } else {
+        _nodeLatency.clearDelay(group.name, notify: false);
+      }
+    }
+
+    sync(root);
+  }
 
   ProxyNode? findNodeByTag(String tag) {
     for (final node in activeNodes) {
@@ -2493,6 +2601,22 @@ class AppController extends ChangeNotifier {
 
   Future<int?> testNodeDelay(String tag) async {
     if (_nodeLatency.isTestingTag(tag)) return _nodeLatency.latencyForTag(tag);
+    final nestedGroup = findDisplayGroupByTag(tag);
+    if (nestedGroup != null) {
+      _nodeLatency.beginTest(tag);
+      try {
+        await testGroupDelay(nestedGroup);
+        final effective = _effectiveLatencyForGroup(nestedGroup);
+        if (effective != null && effective > 0) {
+          _nodeLatency.setDelay(tag, effective, notify: false);
+          return effective;
+        }
+        _nodeLatency.clearDelay(tag, notify: false);
+        return null;
+      } finally {
+        _nodeLatency.endTest(tag);
+      }
+    }
     _nodeLatency.beginTest(tag);
 
     int? measuredMs;
@@ -2580,17 +2704,21 @@ class AppController extends ChangeNotifier {
       _nodeLatency.isTestingSubscription(subscriptionId);
 
   /// 展开策略组（含嵌套子组）得到可直接测速的真实节点 tag 列表。
-  List<String> resolveTestableTagsForGroup(ProxyGroup group) {
-    final groupsByName = <String, ProxyGroup>{
-      for (final g in displayGroups) g.name: g,
-    };
+  List<String> resolveTestableTagsForGroup(
+    ProxyGroup group, {
+    Map<String, ProxyGroup>? groupsByName,
+  }) {
+    final map = groupsByName ??
+        <String, ProxyGroup>{
+          for (final g in displayGroups) g.name: g,
+        };
     final visited = <String>{group.name};
     final targets = <String>{};
 
     void collect(Iterable<String> members) {
       for (final tag in members) {
         if (tag == 'direct' || tag == 'block') continue;
-        final nested = groupsByName[tag];
+        final nested = map[tag];
         if (nested != null) {
           if (visited.add(tag)) {
             collect(nested.all);
@@ -2639,6 +2767,7 @@ class AppController extends ChangeNotifier {
           await Future.wait(chunk.map(testNodeDelay));
         }
       }
+      _syncNestedGroupLatencies(group);
     } finally {
       _nodeLatency.endGroupTest(groupName);
     }

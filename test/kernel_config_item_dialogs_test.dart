@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meridian/ui/theme/meridian_theme.dart';
+import 'package:meridian/ui/widgets/categorized_outbound_picker.dart';
 import 'package:meridian/ui/widgets/kernel_config_item_dialogs.dart';
+import 'package:meridian/ui/widgets/rule_set_picker.dart';
 
 Widget _harness({
   required Widget Function(BuildContext context) childBuilder,
@@ -348,7 +350,18 @@ void main() {
       );
 
       await _openDialog(tester, find.text('open'));
-      await _scrollAndTap(tester, find.widgetWithText(FilterChip, 'geoip-cn'));
+      expect(find.byType(MultiRuleSetDropdown), findsOneWidget);
+      expect(find.byType(CategorizedOutboundPicker), findsOneWidget);
+      expect(find.text('输入规则集标签后添加'), findsNothing);
+
+      final ruleSetDropdown = find.descendant(
+        of: find.byKey(const ValueKey('rule-ruleset-dropdown')),
+        matching: find.byType(DropdownButtonFormField<String>),
+      );
+      await _scrollAndTap(tester, ruleSetDropdown);
+      await tester.tap(find.text('geoip-cn').last);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(InputChip, 'geoip-cn'), findsOneWidget);
       await _scrollAndEnter(
         tester,
         find.byKey(const ValueKey('rule-domain-suffix-field')),
@@ -376,6 +389,55 @@ void main() {
       expect(result!['port'], <int>[80, 443]);
       expect(result!['ip_is_private'], true);
       expect(result!['override_address'], '1.2.3.4');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('picks pure node via CategorizedOutboundPicker tabs', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      Map<String, dynamic>? result;
+      await tester.pumpWidget(
+        _harness(
+          childBuilder: (context) => ElevatedButton(
+            onPressed: () async {
+              result = await showSingBoxRuleEditorDialog(
+                context,
+                isDns: false,
+                initial: <String, dynamic>{
+                  'action': 'route',
+                  'outbound': 'proxy',
+                },
+                strategyGroupTags: const <String>['proxy', 'direct'],
+                nodeTags: const <String>['HK-01', 'JP-02'],
+                ruleSetTags: const <String>['geosite-cn'],
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      );
+
+      await _openDialog(tester, find.text('open'));
+      expect(find.text('策略组 (2)'), findsOneWidget);
+      expect(find.text('纯节点 (2)'), findsOneWidget);
+      expect(find.text('输入规则集标签后添加'), findsNothing);
+
+      await _scrollAndTap(
+        tester,
+        find.byKey(const ValueKey('outbound-tab-nodes')),
+      );
+      await _scrollAndTap(tester, find.text('JP-02'));
+      await _scrollAndTap(
+        tester,
+        find.byKey(const ValueKey('rule-save-button')),
+      );
+
+      expect(result, isNotNull);
+      expect(result!['outbound'], 'JP-02');
       expect(tester.takeException(), isNull);
     });
 

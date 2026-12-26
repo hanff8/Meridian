@@ -1,6 +1,155 @@
 import 'package:flutter/material.dart';
 
+import '../../core/models/dns_route_options.dart';
+import '../theme/meridian_motion.dart';
 import '../theme/meridian_theme.dart';
+import 'meridian_dialog.dart';
+
+/// 弹窗从「规则集」商店中引用已添加的规则集（禁止就地新建自定义规则集）。
+Future<RouteRuleSetEntry?> showRuleSetStorePickerDialog(
+  BuildContext context, {
+  required List<RouteRuleSetEntry> storeEntries,
+  Set<String> existingTags = const {},
+}) {
+  return showMeridianDialog<RouteRuleSetEntry>(
+    context: context,
+    builder: (_) => _RuleSetStorePickerDialog(
+      storeEntries: storeEntries,
+      existingTags: existingTags,
+    ),
+  );
+}
+
+class _RuleSetStorePickerDialog extends StatefulWidget {
+  const _RuleSetStorePickerDialog({
+    required this.storeEntries,
+    required this.existingTags,
+  });
+
+  final List<RouteRuleSetEntry> storeEntries;
+  final Set<String> existingTags;
+
+  @override
+  State<_RuleSetStorePickerDialog> createState() =>
+      _RuleSetStorePickerDialogState();
+}
+
+class _RuleSetStorePickerDialogState extends State<_RuleSetStorePickerDialog> {
+  late final List<RouteRuleSetEntry> _availableEntries = _computeAvailable();
+  String? _selectedTag;
+
+  List<RouteRuleSetEntry> _computeAvailable() {
+    final excluded = {
+      for (final tag in widget.existingTags)
+        if (tag.trim().isNotEmpty) tag.trim(),
+    };
+    final seen = <String>{};
+    final result = <RouteRuleSetEntry>[];
+    for (final entry in widget.storeEntries) {
+      final tag = entry.tag.trim();
+      if (tag.isEmpty || excluded.contains(tag)) continue;
+      if (seen.add(tag)) result.add(entry);
+    }
+    return result;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (_availableEntries.isNotEmpty) {
+      _selectedTag = _availableEntries.first.tag.trim();
+    }
+  }
+
+  RouteRuleSetEntry? get _selectedEntry {
+    final tag = _selectedTag?.trim() ?? '';
+    if (tag.isEmpty) return null;
+    for (final entry in _availableEntries) {
+      if (entry.tag.trim() == tag) return entry;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final selected = _selectedEntry;
+    final tags = [for (final entry in _availableEntries) entry.tag.trim()];
+    final emptyHint = widget.storeEntries.isEmpty
+        ? '尚未在「规则集」商店添加规则集，请先前往侧边栏「规则集」添加'
+        : '商店中的规则集已全部引用，请先前往侧边栏「规则集」添加';
+
+    return MeridianDialog(
+      title: '引用已添加的规则集',
+      icon: Icons.rule_folder_outlined,
+      maxWidth: 460,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SingleRuleSetDropdown(
+            availableTags: tags,
+            value: _selectedTag,
+            hintText: '请选择要引用的规则集',
+            emptyHint: emptyHint,
+            onChanged: (tag) => setState(() => _selectedTag = tag),
+          ),
+          if (selected != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: mc.surfaceRecessed,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: mc.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${selected.type.id} · ${selected.format.id}'
+                    '${selected.updateInterval.trim().isNotEmpty ? ' · ${selected.updateInterval.trim()}' : ''}',
+                    style: MeridianTheme.mono(
+                      size: 12,
+                      color: mc.inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    selected.type == RouteRuleSetType.local
+                        ? (selected.path.trim().isEmpty
+                              ? '未设置本地路径'
+                              : selected.path.trim())
+                        : (selected.url.trim().isEmpty
+                              ? '未设置远程地址'
+                              : selected.url.trim()),
+                    style: MeridianTheme.mono(
+                      size: 12,
+                      color: mc.inkPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey('ruleset-store-picker-confirm'),
+          onPressed: selected == null
+              ? null
+              : () => Navigator.of(context).pop(selected),
+          child: const Text('引用'),
+        ),
+      ],
+    );
+  }
+}
 
 /// 单选已有规则集下拉框（用于快速规则 / `RULE-SET` 单值选择）。
 class SingleRuleSetDropdown extends StatelessWidget {
@@ -10,7 +159,7 @@ class SingleRuleSetDropdown extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.hintText = '请选择当前已有规则集',
-    this.emptyHint = '当前暂无可用规则集，请先在「规则集」页签添加',
+    this.emptyHint = '当前暂无可用规则集，请先前往侧边栏「规则集」商店添加',
   });
 
   final List<String> availableTags;
@@ -80,7 +229,7 @@ class MultiRuleSetDropdown extends StatelessWidget {
     required this.availableTags,
     required this.selectedTags,
     required this.onChanged,
-    this.emptyHint = '当前暂无可用规则集，请先在「规则集」页签添加',
+    this.emptyHint = '当前暂无可用规则集，请先前往侧边栏「规则集」商店添加',
   });
 
   final List<String> availableTags;

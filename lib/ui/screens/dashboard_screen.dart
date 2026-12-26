@@ -48,6 +48,21 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   bool _editMode = false;
 
+  void _enterEditMode() {
+    if (_editMode) return;
+    HapticFeedback.mediumImpact();
+    setState(() => _editMode = true);
+  }
+
+  Widget _wrapLongPressToEdit(Widget child) {
+    if (_editMode) return child;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onLongPress: _enterEditMode,
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return _ActiveDashboardListener(
@@ -142,12 +157,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ? mc.onOcean.withValues(alpha: dark ? .18 : .8)
                     : mc.border,
               );
-              final editFg = _editMode
-                  ? mc.accent
-                  : (glass ? mc.inkPrimary : mc.inkSecondary);
-              final editBg = _editMode
-                  ? mc.accentSoft
-                  : (glass ? mc.surface.withValues(alpha: .68) : mc.surface);
               final resetButton = _editMode && controller.hasCustomDashboardLayout
                   ? (compactHeader
                         ? IconButton(
@@ -174,48 +183,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                           ))
                   : null;
-              final editButton = compactHeader
-                  ? IconButton(
-                      key: const ValueKey('dashboard-edit-tiles'),
-                      tooltip: _editMode ? '完成' : '编辑磁贴',
-                      onPressed: () => setState(() => _editMode = !_editMode),
-                      icon: Icon(
-                        _editMode
-                            ? Icons.check_rounded
-                            : Icons.dashboard_customize_outlined,
-                        size: 18,
-                      ),
-                      color: editFg,
-                      style: IconButton.styleFrom(
-                        backgroundColor: editBg,
-                        shape: actionShape,
-                        side: actionBorder,
-                        minimumSize: const Size(38, 38),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    )
-                  : TextButton.icon(
-                      key: const ValueKey('dashboard-edit-tiles'),
-                      onPressed: () => setState(() => _editMode = !_editMode),
-                      icon: Icon(
-                        _editMode
-                            ? Icons.check_rounded
-                            : Icons.dashboard_customize_outlined,
-                        size: 17,
-                      ),
-                      label: Text(_editMode ? '完成' : '编辑磁贴'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: editFg,
-                        backgroundColor: editBg,
-                        shape: actionShape,
-                        side: _editMode
-                            ? BorderSide(
+              final doneButton = _editMode
+                  ? (compactHeader
+                        ? IconButton(
+                            key: const ValueKey('dashboard-edit-done'),
+                            tooltip: '完成',
+                            onPressed: () => setState(() => _editMode = false),
+                            icon: const Icon(Icons.check_rounded, size: 18),
+                            color: mc.accent,
+                            style: IconButton.styleFrom(
+                              backgroundColor: mc.accentSoft,
+                              shape: actionShape,
+                              side: BorderSide(
                                 color: mc.accent.withValues(alpha: 0.4),
-                              )
-                            : actionBorder,
-                        minimumSize: const Size(0, 40),
-                      ),
-                    );
+                              ),
+                              minimumSize: const Size(38, 38),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          )
+                        : TextButton.icon(
+                            key: const ValueKey('dashboard-edit-done'),
+                            onPressed: () => setState(() => _editMode = false),
+                            icon: const Icon(Icons.check_rounded, size: 17),
+                            label: const Text('完成'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: mc.accent,
+                              backgroundColor: mc.accentSoft,
+                              shape: actionShape,
+                              side: BorderSide(
+                                color: mc.accent.withValues(alpha: 0.4),
+                              ),
+                              minimumSize: const Size(0, 40),
+                            ),
+                          ))
+                  : null;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -236,8 +237,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         const SizedBox(width: 6),
                         resetButton,
                       ],
-                      const SizedBox(width: 6),
-                      editButton,
+                      if (doneButton != null) ...[
+                        const SizedBox(width: 6),
+                        doneButton,
+                      ],
                       const SizedBox(width: 6),
                       Flexible(
                         child: Align(
@@ -294,6 +297,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         DashboardTileId.ip: ip,
                         DashboardTileId.metrics: metrics,
                       },
+                      onEnterEdit: _enterEditMode,
+                      onResetTiles: controller.resetDashboardTiles,
                       onUpdate: controller.updateDashboardTiles,
                     )
                   else if (wide) ...[
@@ -302,9 +307,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(flex: 7, child: hero),
+                          Expanded(flex: 7, child: _wrapLongPressToEdit(hero)),
                           SizedBox(width: gap),
-                          Expanded(flex: 5, child: controls),
+                          Expanded(
+                            flex: 5,
+                            child: _wrapLongPressToEdit(controls),
+                          ),
                         ],
                       ),
                     ),
@@ -312,59 +320,59 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(flex: 7, child: traffic),
+                        Expanded(flex: 7, child: _wrapLongPressToEdit(traffic)),
                         SizedBox(width: gap),
                         Expanded(
                           flex: 5,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              outlet,
+                              _wrapLongPressToEdit(outlet),
                               SizedBox(height: gap),
-                              ip,
+                              _wrapLongPressToEdit(ip),
                             ],
                           ),
                         ),
                       ],
                     ),
                     SizedBox(height: gap),
-                    metrics,
+                    _wrapLongPressToEdit(metrics),
                   ] else if (medium) ...[
                     SizedBox(
                       height: 226.0 * scale.clamp(1.0, 1.8),
-                      child: hero,
+                      child: _wrapLongPressToEdit(hero),
                     ),
                     SizedBox(height: gap),
-                    controls,
+                    _wrapLongPressToEdit(controls),
                     SizedBox(height: gap),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(child: outlet),
+                        Expanded(child: _wrapLongPressToEdit(outlet)),
                         SizedBox(width: gap),
-                        Expanded(child: ip),
+                        Expanded(child: _wrapLongPressToEdit(ip)),
                       ],
                     ),
                     SizedBox(height: gap),
-                    traffic,
+                    _wrapLongPressToEdit(traffic),
                     SizedBox(height: gap),
-                    metrics,
+                    _wrapLongPressToEdit(metrics),
                   ] else ...[
                     SizedBox(
                       height:
                           (width < 460 ? 198.0 : 220.0) * scale.clamp(1.0, 1.6),
-                      child: hero,
+                      child: _wrapLongPressToEdit(hero),
                     ),
                     SizedBox(height: gap),
-                    outlet,
+                    _wrapLongPressToEdit(outlet),
                     SizedBox(height: gap),
-                    controls,
+                    _wrapLongPressToEdit(controls),
                     SizedBox(height: gap),
-                    metrics,
+                    _wrapLongPressToEdit(metrics),
                     SizedBox(height: gap),
-                    traffic,
+                    _wrapLongPressToEdit(traffic),
                     SizedBox(height: gap),
-                    ip,
+                    _wrapLongPressToEdit(ip),
                   ],
                 ],
               );
@@ -389,6 +397,8 @@ class _CustomizableBentoGrid extends StatelessWidget {
     required this.gap,
     required this.builders,
     required this.onUpdate,
+    this.onEnterEdit,
+    this.onResetTiles,
   });
 
   final List<DashboardTileConfig> tiles;
@@ -398,6 +408,8 @@ class _CustomizableBentoGrid extends StatelessWidget {
   final double gap;
   final Map<DashboardTileId, Widget> builders;
   final ValueChanged<List<DashboardTileConfig>> onUpdate;
+  final VoidCallback? onEnterEdit;
+  final VoidCallback? onResetTiles;
 
   int _spanFor(DashboardTileConfig tile) {
     if (wide) return tile.size.desktopCols;
@@ -505,10 +517,24 @@ class _CustomizableBentoGrid extends StatelessWidget {
               border: Border.all(color: mc.border),
             ),
             alignment: Alignment.center,
-            child: Text(
-              editMode ? '全部磁贴已隐藏，点击上方标签即可恢复显示。' : '当前未显示任何磁贴，点击右上角「编辑磁贴」恢复。',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: mc.inkMuted),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  editMode ? '全部磁贴已隐藏，点击上方标签即可恢复显示。' : '当前未显示任何磁贴。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: mc.inkMuted),
+                ),
+                if (!editMode && onResetTiles != null) ...[
+                  const SizedBox(height: 12),
+                  TextButton.icon(
+                    key: const ValueKey('dashboard-empty-reset-tiles'),
+                    onPressed: onResetTiles,
+                    icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                    label: const Text('恢复默认'),
+                  ),
+                ],
+              ],
             ),
           )
         else
@@ -529,7 +555,11 @@ class _CustomizableBentoGrid extends StatelessWidget {
                             onReorder: _reorder,
                             child: builders[rows[r][c].tile.id]!,
                           )
-                        : builders[rows[r][c].tile.id]!,
+                        : GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onLongPress: onEnterEdit,
+                            child: builders[rows[r][c].tile.id]!,
+                          ),
                   ),
                 ],
               ],
