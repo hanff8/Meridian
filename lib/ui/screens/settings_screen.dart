@@ -409,9 +409,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onPressed: _saveAll,
                     icon: Icon(
                       _hasUnsavedChanges
-                          ? Icons.save_outlined
+                          ? Icons.save_rounded
                           : Icons.check_rounded,
-                      size: 17,
+                      size: 16,
                     ),
                     label: Text(_hasUnsavedChanges ? '保存并应用 · 未保存' : '保存并应用'),
                   ),
@@ -444,9 +444,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (_sectionFilter != 2) ...[
                 const MeridianSectionHeader(
                   title: '本机内核运行（Device Runtime）',
-                  icon: Icons.router_outlined,
+                  icon: Icons.router_rounded,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
 
               // 1. 基础网络：日常代理参数与控制面/日志分区；移动端在底部保留路由页快捷入口。
               _SettingsSectionCard(
@@ -468,18 +468,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onChanged: (v) => setState(() => _allowLan = v),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   Divider(height: 1, color: mc.borderSubtle),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Text(
                     '控制面与日志',
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: mc.inkMuted,
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   _responsiveFields(
                     isMobile: isMobile,
                     children: [
@@ -521,7 +521,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       subtitle: '统一在「路由与 DNS」中编辑当前激活托管内核配置的分流规则',
                       trailing: OutlinedButton.icon(
                         onPressed: _openRouting,
-                        icon: const Icon(Icons.alt_route_rounded, size: 17),
+                        icon: const Icon(Icons.alt_route_rounded, size: 16),
                         label: const Text('前往路由与 DNS 设置'),
                       ),
                     ),
@@ -570,7 +570,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _portField(controller: _tunMtuCtrl, label: 'TUN MTU'),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   _SettingRow(
                     title: '严格路由防泄漏 (strict_route)',
                     subtitle: '防止开启 TUN 时系统多网卡环境产生 DNS 或 UDP 旁路泄漏',
@@ -606,7 +606,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         }
                       },
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 16),
                     Divider(height: 1, color: mc.borderSubtle),
                     const SizedBox(height: 12),
                     _buildPerAppProxySection(widget.controller.settings),
@@ -621,7 +621,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: '软件偏好（App Preferences）',
                   icon: Icons.tune_rounded,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
 
               // 外观与主题入口
               ListenableBuilder(
@@ -631,7 +631,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   final isGlass = style == AppVisualStyle.liquidGlass;
                   return _SettingsSectionCard(
                     title: '外观与主题',
-                    icon: Icons.palette_outlined,
+                    icon: Icons.palette_rounded,
                     children: [
                       _SettingRow(
                         title: '界面视觉风格',
@@ -639,7 +639,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         trailing: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 180),
                           child: Wrap(
-                            spacing: 6,
+                            spacing: 8,
                             runSpacing: 4,
                             alignment: WrapAlignment.end,
                             crossAxisAlignment: WrapCrossAlignment.center,
@@ -683,7 +683,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               );
                             },
                             icon: const Icon(
-                              Icons.auto_awesome_outlined,
+                              Icons.auto_awesome_rounded,
                               size: 16,
                             ),
                             label: const Text('打开主题页'),
@@ -692,7 +692,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       const SizedBox(height: 12),
                       Divider(height: 1, color: mc.borderSubtle),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       _SettingRow(
                         title: '深色模式',
                         subtitle: widget.controller.settings.darkMode
@@ -720,21 +720,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Text(
                       '桌面端核心运行模式',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: mc.inkPrimary,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Text(
                       '运行中切换需断开重连后生效',
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         height: 1.5,
                         color: mc.inkSecondary,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -747,7 +747,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ChoiceChip(
                             label: Text(
                               pref.label,
-                              style: const TextStyle(fontSize: 13),
+                              style: const TextStyle(fontSize: 14),
                             ),
                             selected: _enginePref == pref,
                             onSelected: (_) =>
@@ -755,7 +755,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     _DetectionStatusRow(
                       label: '内嵌动态库',
                       detected: detectedFfi != null,
@@ -763,7 +763,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _displayPath(detectedFfi) ??
                           '未找到 (可通过 ./scripts/build_core.sh 构建)',
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     _DetectionStatusRow(
                       label: '外部可执行文件',
                       detected: detectedBin != null,
@@ -775,14 +775,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Material(
                       type: MaterialType.transparency,
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(12),
                         onTap: () => setState(
                           () => _customPathsExpanded = !_customPathsExpanded,
                         ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
-                            vertical: 6,
+                            vertical: 8,
                           ),
                           child: Row(
                             children: [
@@ -796,7 +796,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 child: Text(
                                   '高级：自定义核心路径',
                                   style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     color: mc.inkSecondary,
                                   ),
@@ -811,7 +811,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 curve: MeridianMotion.emphasizedDecelerate,
                                 child: Icon(
                                   Icons.expand_more_rounded,
-                                  size: 18,
+                                  size: 20,
                                   color: mc.inkSecondary,
                                 ),
                               ),
@@ -823,7 +823,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     MeridianExpandable(
                       expanded: _customPathsExpanded,
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.only(top: 12),
                         child: _responsiveFields(
                           isMobile: isMobile,
                           children: [
@@ -845,7 +845,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 16),
                     Divider(height: 1, color: mc.borderSubtle),
                     const SizedBox(height: 12),
                     // 原侧边栏「核心管理」并入此处：桌面端直接下载 / 替换核心。
@@ -861,7 +861,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _coreManagerExpanded
                               ? Icons.expand_less_rounded
                               : Icons.memory_rounded,
-                          size: 17,
+                          size: 16,
                         ),
                         label: Text(_coreManagerExpanded ? '收起' : '管理内核版本'),
                       ),
@@ -870,7 +870,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       expanded: _coreManagerExpanded,
                       unmountWhenCollapsed: true,
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.only(top: 12),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(12),
                           child: DecoratedBox(
@@ -938,7 +938,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onChanged: (v) => setState(() => _launchAtStartup = v),
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     _SettingRow(
                       title: '关闭窗口时最小化到系统托盘',
                       subtitle: '关闭主窗口不退出进程，代理与内核继续运行',
@@ -952,7 +952,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             setState(() => _minimizeToTrayOnClose = v),
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     _SettingRow(
                       title: '退出程序时自动还原系统代理',
                       subtitle: '退出前恢复接管前的系统代理设置，避免断网',
@@ -984,8 +984,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ? null
                             : _requestBatteryExemption,
                         icon: const Icon(
-                          Icons.battery_saver_outlined,
-                          size: 17,
+                          Icons.battery_saver_rounded,
+                          size: 16,
                         ),
                         label: Text(_batteryIgnoring ? '已允许' : '前往设置'),
                       ),
@@ -998,7 +998,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               // 5. 数据与存储
               _SettingsSectionCard(
                 title: '数据与存储',
-                icon: Icons.folder_outlined,
+                icon: Icons.folder_rounded,
                 children: [
                   if (isWindowsDesktop) ...[
                     Align(
@@ -1009,13 +1009,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             : '标准目录（%APPDATA% / %LOCALAPPDATA%）',
                         icon: _isPortableMode
                             ? Icons.usb_rounded
-                            : Icons.folder_special_outlined,
+                            : Icons.folder_special_rounded,
                         fg: mc.accent,
                         bg: mc.accentSoft,
                         mono: false,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                   ],
                   _StoragePathRow(
                     label: '数据目录',
@@ -1025,7 +1025,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ? null
                         : () => _copyStoragePath('数据目录', _dataDir!),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   _StoragePathRow(
                     label: '缓存目录',
                     subtitle: '保存临时运行数据与下载缓存',
@@ -1094,17 +1094,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Text(
           '分应用代理（Android）',
           style: TextStyle(
-            fontSize: 13.5,
+            fontSize: 14,
             fontWeight: FontWeight.w600,
             color: mc.inkPrimary,
           ),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 4),
         Text(
           '控制哪些应用走系统 VPN。白名单 / 黑名单变化后立即重载内核生效。',
-          style: TextStyle(fontSize: 11.5, height: 1.5, color: mc.inkSecondary),
+          style: TextStyle(fontSize: 12, height: 1.5, color: mc.inkSecondary),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -1130,7 +1130,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -1147,7 +1147,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ? null
                   : _pickPerAppPackages,
               icon: const Icon(Icons.playlist_add_check_rounded, size: 16),
-              label: const Text('选择应用', style: TextStyle(fontSize: 12.5)),
+              label: const Text('选择应用', style: TextStyle(fontSize: 12)),
               style: OutlinedButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 minimumSize: const Size(0, 32),
@@ -1157,10 +1157,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         if (s.perAppProxyMode == PerAppProxyMode.allowlist &&
             selectedCount == 0) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             '白名单至少需要选择一个已安装应用，否则内核会拒绝启动。',
-            style: TextStyle(fontSize: 10.5, color: mc.warning),
+            style: TextStyle(fontSize: 12, color: mc.warning),
           ),
         ],
       ],
@@ -1189,8 +1189,7 @@ class _MobileKernelInfoCard extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: mc.borderSubtle),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1202,7 +1201,7 @@ class _MobileKernelInfoCard extends StatelessWidget {
               Text(
                 '移动端内核（只读）',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: mc.inkPrimary,
                 ),
@@ -1214,9 +1213,9 @@ class _MobileKernelInfoCard extends StatelessWidget {
             label: '驱动',
             value: controller.mobileEngine.driverLabel,
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           _KernelInfoLine(label: 'sing-box', value: version),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           FutureBuilder<String>(
             future: controller.mobileEngine.getDeviceAbi(),
             builder: (context, snapshot) => _KernelInfoLine(
@@ -1226,12 +1225,12 @@ class _MobileKernelInfoCard extends StatelessWidget {
                   : '由原生端提供',
             ),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           const _KernelInfoLine(label: '编译特性', value: compileFeatures),
           const SizedBox(height: 8),
           Text(
             '移动端内核随安装包分发，不支持在应用内下载或替换。',
-            style: TextStyle(fontSize: 11, height: 1.5, color: mc.inkMuted),
+            style: TextStyle(fontSize: 12, height: 1.5, color: mc.inkMuted),
           ),
         ],
       ),
@@ -1255,13 +1254,13 @@ class _KernelInfoLine extends StatelessWidget {
           width: 72,
           child: Text(
             label,
-            style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+            style: TextStyle(fontSize: 12, color: mc.inkSecondary),
           ),
         ),
         Expanded(
           child: Text(
             value,
-            style: MeridianTheme.mono(size: 11.5, color: mc.inkPrimary),
+            style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
           ),
         ),
       ],
@@ -1286,11 +1285,10 @@ class _StoragePathRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       decoration: BoxDecoration(
         color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: mc.borderSubtle),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -1302,21 +1300,21 @@ class _StoragePathRow extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: mc.inkPrimary,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(
                   subtitle,
-                  style: TextStyle(fontSize: 11, color: mc.inkMuted),
+                  style: TextStyle(fontSize: 12, color: mc.inkMuted),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 SelectableText(
                   path ?? '正在读取…',
                   style: MeridianTheme.mono(
-                    size: 11.5,
+                    size: 12,
                     color: path == null ? mc.inkMuted : mc.inkSecondary,
                   ),
                 ),
@@ -1327,7 +1325,7 @@ class _StoragePathRow extends StatelessWidget {
           IconButton(
             tooltip: '复制$label',
             onPressed: onCopy,
-            icon: const Icon(Icons.copy_rounded, size: 17),
+            icon: const Icon(Icons.copy_rounded, size: 16),
             visualDensity: VisualDensity.compact,
           ),
         ],
@@ -1351,11 +1349,10 @@ class _DetectionStatusRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: mc.borderSubtle),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         children: [
@@ -1366,11 +1363,11 @@ class _DetectionStatusRow extends StatelessWidget {
             bg: detected ? mc.signalUpSoft : mc.surface,
             mono: false,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Text(
             '$label:',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: mc.inkSecondary,
             ),
@@ -1381,7 +1378,7 @@ class _DetectionStatusRow extends StatelessWidget {
               detail,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
+              style: MeridianTheme.mono(size: 12, color: mc.inkMuted),
             ),
           ),
         ],
@@ -1426,7 +1423,7 @@ class _SettingsSectionCardState extends State<_SettingsSectionCard> {
           Material(
             type: MaterialType.transparency,
             child: InkWell(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(12),
               onTap: () => setState(() => _expanded = !_expanded),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -1501,11 +1498,11 @@ class _SettingRow extends StatelessWidget {
                     color: colorScheme.onSurface,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 Text(
                   subtitle,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     height: 1.5,
                     color: mc.inkSecondary,
                   ),
@@ -1513,7 +1510,7 @@ class _SettingRow extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 16),
           trailing,
         ],
       ),
@@ -1522,7 +1519,7 @@ class _SettingRow extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: row,
       ),

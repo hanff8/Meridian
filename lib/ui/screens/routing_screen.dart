@@ -278,8 +278,8 @@ class _RoutingScreenState extends State<RoutingScreen>
                 OutlinedButton.icon(
                   key: const ValueKey('routing-open-ruleset-store'),
                   onPressed: widget.onOpenRuleSets,
-                  icon: const Icon(Icons.storefront_outlined, size: 16),
-                  label: const Text('规则集商店', style: TextStyle(fontSize: 13)),
+                  icon: const Icon(Icons.storefront_rounded, size: 16),
+                  label: const Text('规则集商店', style: TextStyle(fontSize: 14)),
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     minimumSize: const Size(0, 34),
@@ -445,15 +445,15 @@ class _RoutingScreenState extends State<RoutingScreen>
                   const SizedBox(height: 12),
                 ],
                 settingsSection,
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 MeridianSectionHeader(
                   title: rulesSectionTitle,
                   icon: Icons.format_list_bulleted_rounded,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 if (unsupportedCount > 0) ...[
                   _UnsupportedRulesNotice(count: unsupportedCount),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                 ],
                 toolbar,
               ],
@@ -477,7 +477,7 @@ class _RoutingScreenState extends State<RoutingScreen>
               itemBuilder: (context, index) => Padding(
                 key: itemKey(index),
                 padding: EdgeInsets.only(
-                  bottom: index == itemCount - 1 ? 0 : 10,
+                  bottom: index == itemCount - 1 ? 0 : 12,
                 ),
                 child: itemBuilder(index),
               ),
@@ -536,10 +536,10 @@ class _RoutingScreenState extends State<RoutingScreen>
           button: !locked,
           label: '拖拽调整顺序',
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
             child: Icon(
               Icons.drag_indicator_rounded,
-              size: 18,
+              size: 20,
               color: locked ? mc.inkMuted.withValues(alpha: 0.4) : mc.inkMuted,
             ),
           ),
@@ -753,8 +753,8 @@ class _RulesToolbar extends StatelessWidget {
           children: [
             OutlinedButton.icon(
               onPressed: onRestore,
-              icon: const Icon(Icons.restore_rounded, size: 15),
-              label: const Text('恢复默认', style: TextStyle(fontSize: 13)),
+              icon: const Icon(Icons.restore_rounded, size: 16),
+              label: const Text('恢复默认', style: TextStyle(fontSize: 14)),
               style: OutlinedButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 minimumSize: const Size(0, 32),
@@ -763,7 +763,7 @@ class _RulesToolbar extends StatelessWidget {
             FilledButton.icon(
               onPressed: onAdd,
               icon: const Icon(Icons.add_rounded, size: 16),
-              label: Text(addLabel, style: const TextStyle(fontSize: 13)),
+              label: Text(addLabel, style: const TextStyle(fontSize: 14)),
               style: FilledButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 minimumSize: const Size(0, 32),
@@ -795,7 +795,7 @@ class _HybridModeNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       decoration: BoxDecoration(
         color: mc.surfaceRecessed,
         borderRadius: BorderRadius.circular(8),
@@ -804,13 +804,13 @@ class _HybridModeNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.lock_outline_rounded, size: 15, color: mc.inkMuted),
+          Icon(Icons.lock_outline_rounded, size: 16, color: mc.inkMuted),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               scope.message,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 height: 1.5,
                 color: mc.inkSecondary,
               ),
@@ -835,7 +835,7 @@ class _UnsupportedRulesNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       decoration: BoxDecoration(
         color: mc.warningSoft,
         borderRadius: BorderRadius.circular(8),
@@ -844,13 +844,13 @@ class _UnsupportedRulesNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline_rounded, size: 15, color: mc.warning),
+          Icon(Icons.info_outline_rounded, size: 16, color: mc.warning),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               '有 $count 条配置文件自带的规则无法在界面中编辑，运行时仍按原配置生效',
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 height: 1.5,
                 color: mc.inkSecondary,
               ),
@@ -922,7 +922,7 @@ class _RuleCard extends StatelessWidget {
     final badge = Container(
       width: 30,
       height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       decoration: BoxDecoration(
         color: active
             ? accentColor.withValues(alpha: 0.12)
@@ -938,7 +938,7 @@ class _RuleCard extends StatelessWidget {
         child: Text(
           '#${index + 1}',
           style: MeridianTheme.tabular(
-            size: 11.5,
+            size: 12,
             weight: FontWeight.w600,
             color: tint,
           ),
@@ -958,7 +958,7 @@ class _RuleCard extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: MeridianTheme.mono(
-        size: 12.5,
+        size: 12,
         weight: FontWeight.w600,
         color: active ? mc.inkPrimary : mc.inkSecondary,
       ),
@@ -987,12 +987,12 @@ class _RuleCard extends StatelessWidget {
         icon: Icons.keyboard_arrow_down_rounded,
         onPressed: locked ? null : onMoveDown,
       ),
-      const SizedBox(width: 2),
+      const SizedBox(width: 4),
       Container(width: 1, height: 15, color: mc.borderSubtle),
-      const SizedBox(width: 2),
+      const SizedBox(width: 4),
       _RuleIconButton(
         tooltip: '编辑',
-        icon: Icons.edit_outlined,
+        icon: Icons.edit_rounded,
         onPressed: locked ? null : onEdit,
       ),
       _RuleIconButton(
@@ -1005,7 +1005,7 @@ class _RuleCard extends StatelessWidget {
 
     return MeridianCard(
       radius: 12,
-      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
       child: LayoutBuilder(
         builder: (context, constraints) {
           // 360 宽的手机上单行放不下「手柄 + 序号 + 条件 + 开关 + 4 个按钮」，
@@ -1019,7 +1019,7 @@ class _RuleCard extends StatelessWidget {
                   children: [
                     if (dragHandle != null) ...[
                       dragHandle!,
-                      const SizedBox(width: 2),
+                      const SizedBox(width: 4),
                     ],
                     badge,
                     const SizedBox(width: 8),
@@ -1050,17 +1050,17 @@ class _RuleCard extends StatelessWidget {
             children: [
               if (dragHandle != null) ...[
                 dragHandle!,
-                const SizedBox(width: 2),
+                const SizedBox(width: 4),
               ],
               badge,
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     criteriaText,
                     if (targetPill() != null) ...[
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 4),
                       Row(
                         children: [
                           // 窄屏（360 宽）里内容列只剩几十像素，胶囊必须能一起
@@ -1132,10 +1132,10 @@ class _RuleIconButtonState extends State<_RuleIconButton> {
               color: enabled && _hovered
                   ? (widget.tone ?? mc.inkSecondary).withValues(alpha: 0.12)
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(8),
             ),
             alignment: Alignment.center,
-            child: Icon(widget.icon, size: 18, color: color),
+            child: Icon(widget.icon, size: 20, color: color),
           ),
         ),
       ),

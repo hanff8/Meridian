@@ -204,12 +204,12 @@ class _StyleSection extends StatelessWidget {
       children: [
         const MeridianSectionHeader(
           title: '主题风格',
-          icon: Icons.palette_outlined,
+          icon: Icons.palette_rounded,
         ),
         const SizedBox(height: 4),
         Text(
           '即时切换整站卡片、面板与视觉层级，设置自动保存至软件偏好。',
-          style: TextStyle(fontSize: 12.5, color: mc.inkMuted),
+          style: TextStyle(fontSize: 12, color: mc.inkMuted),
         ),
         const SizedBox(height: 12),
         LayoutBuilder(
@@ -281,7 +281,7 @@ class _StylePreviewCard extends StatelessWidget {
           child: MeridianCard(
             radius: MeridianTheme.radiusCard,
             highlighted: selected,
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -300,12 +300,12 @@ class _StylePreviewCard extends StatelessWidget {
                           Text(
                             style.label,
                             style: TextStyle(
-                              fontSize: 15,
+                              fontSize: 16,
                               fontWeight: FontWeight.w700,
                               color: mc.inkPrimary,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 4),
                           Text(
                             style.summary,
                             style: TextStyle(
@@ -370,11 +370,11 @@ class _Material3MiniPreview extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 Text(
                   'Tonal Surface',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: colors.inkPrimary,
                   ),
@@ -383,7 +383,7 @@ class _Material3MiniPreview extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
-                    vertical: 2,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
                     color: colors.accentSoft,
@@ -392,7 +392,7 @@ class _Material3MiniPreview extends StatelessWidget {
                   child: Text(
                     '默认',
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: colors.accent,
                     ),
@@ -425,7 +425,7 @@ class _Material3MiniPreview extends StatelessWidget {
                             borderRadius: BorderRadius.circular(4),
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         Container(
                           width: 72,
                           height: 5,
@@ -486,18 +486,18 @@ class _LiquidGlassMiniPreview extends StatelessWidget {
       backdrop: backdrop,
       dark: dark,
       child: Padding(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                Icon(Icons.auto_awesome_rounded, size: 13, color: colors.accent),
-                const SizedBox(width: 5),
+                Icon(Icons.auto_awesome_rounded, size: 14, color: colors.accent),
+                const SizedBox(width: 4),
                 Text(
                   'Glass Specular',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: colors.inkPrimary,
                   ),
@@ -509,8 +509,8 @@ class _LiquidGlassMiniPreview extends StatelessWidget {
               useOwnLayer: true,
               quality: GlassQuality.standard,
               padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 7,
+                horizontal: 12,
+                vertical: 8,
               ),
               shape: const LiquidRoundedSuperellipse(
                 borderRadius: MeridianTheme.radiusControl,
@@ -528,7 +528,7 @@ class _LiquidGlassMiniPreview extends StatelessWidget {
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 4),
                   Container(
                     width: 68,
                     height: 4,
@@ -540,7 +540,7 @@ class _LiquidGlassMiniPreview extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,
               child: GlassButton.custom(
@@ -562,7 +562,7 @@ class _LiquidGlassMiniPreview extends StatelessWidget {
                 child: Text(
                   '预览',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: colors.inkPrimary,
                   ),
@@ -601,12 +601,12 @@ class _AppearanceModeCard extends StatelessWidget {
               Text(
                 '明暗外观',
                 style: TextStyle(
-                  fontSize: 15,
+                  fontSize: 16,
                   fontWeight: FontWeight.w600,
                   color: mc.inkPrimary,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 4),
               Text(
                 dark ? '当前为深色外观' : '当前为浅色外观',
                 style: TextStyle(fontSize: 12, color: mc.inkMuted),
@@ -618,7 +618,7 @@ class _AppearanceModeCard extends StatelessWidget {
             runSpacing: 8,
             children: [
               ChoiceChip(
-                avatar: const Icon(Icons.light_mode_outlined, size: 16),
+                avatar: const Icon(Icons.light_mode_rounded, size: 16),
                 label: const Text('浅色外观'),
                 selected: !dark,
                 onSelected: (_) {
@@ -626,7 +626,7 @@ class _AppearanceModeCard extends StatelessWidget {
                 },
               ),
               ChoiceChip(
-                avatar: const Icon(Icons.dark_mode_outlined, size: 16),
+                avatar: const Icon(Icons.dark_mode_rounded, size: 16),
                 label: const Text('深色外观'),
                 selected: dark,
                 onSelected: (_) {
@@ -671,7 +671,7 @@ class _BackdropSection extends StatelessWidget {
                   bg: mc.surfaceRecessed,
                 ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
             final crossCount = constraints.maxWidth >= 680 ? 4 : 2;
@@ -728,7 +728,7 @@ class _BackdropSwatchCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: mc.surface,
               borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
@@ -752,7 +752,7 @@ class _BackdropSwatchCard extends StatelessWidget {
                           ? Align(
                               alignment: Alignment.topRight,
                               child: Padding(
-                                padding: const EdgeInsets.all(6),
+                                padding: const EdgeInsets.all(8),
                                 child: Container(
                                   width: 20,
                                   height: 20,
@@ -762,7 +762,7 @@ class _BackdropSwatchCard extends StatelessWidget {
                                   ),
                                   child: const Icon(
                                     Icons.check_rounded,
-                                    size: 13,
+                                    size: 14,
                                     color: Colors.white,
                                   ),
                                 ),
@@ -772,7 +772,7 @@ class _BackdropSwatchCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Text(
@@ -780,7 +780,7 @@ class _BackdropSwatchCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                       color: selected ? mc.accent : mc.inkPrimary,
                     ),
@@ -834,16 +834,16 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
           children: [
             const MeridianSectionHeader(
               title: '实时 Liquid Glass 组件预览台',
-              icon: Icons.layers_outlined,
+              icon: Icons.layers_rounded,
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             ClipRRect(
               borderRadius: BorderRadius.circular(MeridianTheme.radiusStage),
               child: MeridianGlassBackground(
                 backdrop: widget.backdrop,
                 dark: dark,
                 child: Padding(
-                  padding: EdgeInsets.all(compact ? 14 : 20),
+                  padding: EdgeInsets.all(compact ? 16 : 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -851,8 +851,8 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                         alignment: Alignment.centerLeft,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
+                            horizontal: 12,
+                            vertical: 4,
                           ),
                           decoration: BoxDecoration(
                             color: dark
@@ -870,15 +870,15 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                             children: [
                               Icon(
                                 Icons.layers_rounded,
-                                size: 13,
+                                size: 14,
                                 color: mc.accent,
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
                                   '控制层 Premium 共享采样 · 内容卡 Solid 零着色器',
                                   style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     color: mc.inkPrimary,
                                   ),
@@ -916,12 +916,12 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                       );
                                     },
                                     selectedTextStyle: const TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                       color: Colors.white,
                                     ),
                                     unselectedTextStyle: TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w500,
                                       color: dark
                                           ? Colors.white.withValues(alpha: 0.78)
@@ -948,7 +948,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                     Text(
                                       '系统代理',
                                       style: TextStyle(
-                                        fontSize: 12.5,
+                                        fontSize: 12,
                                         fontWeight: FontWeight.w600,
                                         color: mc.inkPrimary,
                                       ),
@@ -978,7 +978,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                         useOwnLayer: false,
                                         size: 36,
                                         icon: Icon(
-                                          Icons.palette_outlined,
+                                          Icons.palette_rounded,
                                           color: mc.inkPrimary,
                                         ),
                                         onPressed: () {
@@ -1011,12 +1011,12 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                           ),
                                       child: Padding(
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
+                                          horizontal: 16,
                                         ),
                                         child: Text(
                                           '应用液态玻璃',
                                           style: TextStyle(
-                                            fontSize: 12.5,
+                                            fontSize: 12,
                                             fontWeight: FontWeight.w600,
                                             color: mc.inkPrimary,
                                           ),
@@ -1034,7 +1034,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                       MeridianCard(
                         surface: MeridianCardSurface.solid,
                         radius: MeridianTheme.radiusCard,
-                        padding: EdgeInsets.all(compact ? 14 : 16),
+                        padding: EdgeInsets.all(compact ? 12 : 16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -1052,7 +1052,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                     Text(
                                       'Meridian 控制面',
                                       style: TextStyle(
-                                        fontSize: 15,
+                                        fontSize: 16,
                                         fontWeight: FontWeight.w700,
                                         color: mc.inkPrimary,
                                       ),
@@ -1061,7 +1061,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                 ),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
+                                    horizontal: 12,
                                     vertical: 4,
                                   ),
                                   decoration: BoxDecoration(
@@ -1086,7 +1086,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                           shape: BoxShape.circle,
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
+                                      const SizedBox(width: 8),
                                       Text(
                                         connected ? '已连接' : '未连接',
                                         style: TextStyle(
@@ -1102,10 +1102,10 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 12),
                             Wrap(
                               spacing: 12,
-                              runSpacing: 6,
+                              runSpacing: 8,
                               alignment: WrapAlignment.spaceBetween,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
@@ -1120,7 +1120,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                                   '模式：${_modeLabels[_previewModeIndex]} · '
                                   '${_previewSystemProxy ? '代理已开启' : '代理已关闭'} · 共享单层采样',
                                   style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 12,
                                     color: mc.inkMuted,
                                   ),
                                 ),
