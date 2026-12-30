@@ -113,12 +113,12 @@ class LogFieldPill extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: 13, color: fg),
+                  Icon(icon, size: 14, color: fg),
                   const SizedBox(width: 4),
                 ],
                 Flexible(
@@ -254,7 +254,7 @@ class _StructuredLogDetailDialog extends StatelessWidget {
       if (onFilterTag != null && tag != null && tag.isNotEmpty)
         OutlinedButton.icon(
           key: const ValueKey<String>('log-detail-filter-tag'),
-          icon: const Icon(Icons.sell_outlined, size: 16),
+          icon: const Icon(Icons.sell_rounded, size: 16),
           label: const Text('按此标签筛选'),
           onPressed: () => closeThen(() => onFilterTag!(tag)),
         ),
@@ -263,7 +263,7 @@ class _StructuredLogDetailDialog extends StatelessWidget {
           contextId.isNotEmpty)
         OutlinedButton.icon(
           key: const ValueKey<String>('log-detail-filter-context'),
-          icon: const Icon(Icons.account_tree_outlined, size: 16),
+          icon: const Icon(Icons.account_tree_rounded, size: 16),
           label: const Text('追踪此会话 ID'),
           onPressed: () => closeThen(() => onFilterContextId!(contextId)),
         ),
@@ -309,7 +309,7 @@ class _StructuredLogDetailDialog extends StatelessWidget {
                   color: mc.inkPrimary,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               LogFieldPill(
                 pillKey: const ValueKey<String>('log-detail-level'),
                 label: log.entry.level.toUpperCase(),
@@ -328,7 +328,7 @@ class _StructuredLogDetailDialog extends StatelessWidget {
                 child: Text(
                   _rawLabel,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: mc.inkSecondary,
                   ),
@@ -342,20 +342,20 @@ class _StructuredLogDetailDialog extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Container(
             key: const ValueKey<String>('log-detail-raw'),
             width: double.infinity,
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: cs.outlineVariant),
             ),
             child: SelectableText(
               log.entry.message,
               style: MeridianTheme.mono(
-                size: 13,
+                size: 14,
                 weight: FontWeight.w400,
                 color: mc.inkPrimary,
                 height: 1.5,
@@ -378,7 +378,7 @@ class _DetailFieldRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -387,7 +387,7 @@ class _DetailFieldRow extends StatelessWidget {
             child: Text(
               label,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: mc.inkSecondary,
               ),
@@ -397,7 +397,7 @@ class _DetailFieldRow extends StatelessWidget {
             child: SelectableText(
               value,
               style: MeridianTheme.mono(
-                size: 13,
+                size: 14,
                 weight: FontWeight.w500,
                 color: mc.inkPrimary,
                 height: 1.4,
@@ -433,7 +433,7 @@ class _CopyIconButton extends StatelessWidget {
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
       icon: Icon(Icons.copy_rounded, size: 16, color: context.mc.inkMuted),
       onPressed: onPressed,
     );

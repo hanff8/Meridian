@@ -25,7 +25,7 @@ const double _kStatusWidth = 72;
 const double _kServerWidth = 108;
 const double _kSourceWidth = 88;
 const double _kLatencyWidth = 60;
-const double _kDnsRowExtent = 36.0;
+const double _kDnsRowExtent = 40.0;
 
 /// 表格最小宽度。窄屏（360×800）靠横向滚动完整展示每一列，绝不合并字段。
 const double _kTableMinWidth = 940;
@@ -363,7 +363,7 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
             onPressed: _openManualQuery,
           ),
           _HeaderAction(
-            icon: Icons.delete_sweep_outlined,
+            icon: Icons.delete_sweep_rounded,
             label: '清空',
             onPressed: all.isEmpty ? null : ctrl.clearDnsRecords,
           ),
@@ -380,7 +380,7 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
           );
         } else if (effectiveMode == DnsViewMode.active && active.isEmpty) {
           tableBody = MeridianEmptyState(
-            icon: Icons.dns_outlined,
+            icon: Icons.dns_rounded,
             title: ctrl.isConnected ? '暂无 DNS 解析记录' : '隧道尚未启动',
             subtitle: ctrl.isConnected
                 ? '有网络域名解析或 DNS 连接产生时将实时展示在此处'
@@ -413,7 +413,7 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
         }
 
         final padding = widget.embedded
-            ? EdgeInsets.fromLTRB(12, compact ? 8 : 10, 12, 12)
+            ? EdgeInsets.fromLTRB(12, compact ? 8 : 12, 12, 12)
             : MeridianTheme.pagePadding(context);
 
         return Padding(
@@ -423,20 +423,20 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
             children: [
               if (widget.embedded)
                 Wrap(
-                  spacing: 10,
+                  spacing: 8,
                   runSpacing: 8,
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Wrap(
                       spacing: 8,
-                      runSpacing: 6,
+                      runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [subTabBar, countBadge],
                     ),
                     Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
+                      spacing: 8,
+                      runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: actions,
                     ),
@@ -448,10 +448,10 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
                   badge: countBadge,
                   actions: actions,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Align(alignment: Alignment.centerLeft, child: subTabBar),
               ],
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               _DnsToolbar(
                 mode: effectiveMode,
                 searchController: _searchCtrl,
@@ -469,13 +469,13 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
                 onQueryChanged: (value) => setState(() => _query = value),
                 onResetFilters: _resetFilters,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Expanded(
                 child: RepaintBoundary(
                   child: MeridianCard(
                     surface: MeridianCardSurface.solid,
                     radius: 12,
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(12),
                     child: tableBody,
                   ),
                 ),
@@ -523,7 +523,7 @@ class _DnsViewModeSegmented extends StatelessWidget {
         border: Border.all(color: cs.outlineVariant),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(3),
+        padding: const EdgeInsets.all(4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -578,7 +578,7 @@ class _DnsViewModeItem extends StatelessWidget {
         child: AnimatedContainer(
           duration: duration,
           curve: MeridianMotion.standard,
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: selected ? cs.surface : Colors.transparent,
             borderRadius: radius,
@@ -590,17 +590,17 @@ class _DnsViewModeItem extends StatelessWidget {
                 label,
                 maxLines: 1,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: selected ? cs.onSurface : cs.onSurfaceVariant,
                 ),
               ),
               if (count != null) ...[
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1,
+                    horizontal: 4,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
                     color: selected
@@ -611,7 +611,7 @@ class _DnsViewModeItem extends StatelessWidget {
                   child: Text(
                     '$count',
                     style: MeridianTheme.mono(
-                      size: 10,
+                      size: 12,
                       weight: FontWeight.w700,
                       color: selected
                           ? cs.onSecondaryContainer
@@ -674,7 +674,7 @@ class _DnsToolbar extends StatelessWidget {
     final controlBorder = isGlass
         ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.5)
         : cs.outlineVariant;
-    final controlRadius = BorderRadius.circular(MeridianTheme.radiusControl);
+    final controlRadius = MeridianRadius.rSm;
 
     final statusItems = mode == DnsViewMode.active
         ? const <(String, String)>[
@@ -713,11 +713,11 @@ class _DnsToolbar extends StatelessWidget {
     Widget buildSearch(double width) {
       return SizedBox(
         width: width,
-        height: 34,
+        height: 32,
         child: TextField(
           controller: searchController,
           onChanged: onQueryChanged,
-          style: TextStyle(fontSize: 12.5, color: cs.onSurface),
+          style: TextStyle(fontSize: 12, color: cs.onSurface),
           cursorHeight: 14,
           decoration: InputDecoration(
             hintText: '过滤域名 / 解析结果 / 服务器 / 规则...',
@@ -749,11 +749,11 @@ class _DnsToolbar extends StatelessWidget {
                     },
                   ),
             suffixIconConstraints: const BoxConstraints(
-              minWidth: 28,
-              minHeight: 28,
+              minWidth: 32,
+              minHeight: 32,
             ),
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
+              horizontal: 12,
               vertical: 0,
             ),
             filled: true,
@@ -776,10 +776,13 @@ class _DnsToolbar extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.sm,
+        vertical: MeridianSpace.xs,
+      ),
       decoration: BoxDecoration(
         color: barFill,
-        borderRadius: controlRadius,
+        borderRadius: MeridianRadius.rMd,
         border: Border.all(color: controlBorder),
       ),
       child: LayoutBuilder(
@@ -797,7 +800,7 @@ class _DnsToolbar extends StatelessWidget {
                 children: [
                   Icon(
                     Icons.filter_list_rounded,
-                    size: 17,
+                    size: 16,
                     color: hasAnyFilter ? cs.primary : cs.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
@@ -857,7 +860,7 @@ class _DnsFilterResetButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
+    final radius = MeridianRadius.rSm;
     return Material(
       key: const ValueKey<String>('dns-filter-reset'),
       color: cs.surfaceContainerHigh,
@@ -869,22 +872,22 @@ class _DnsFilterResetButton extends StatelessWidget {
       child: InkWell(
         onTap: onPressed,
         child: SizedBox(
-          height: 34,
+          height: 32,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: MeridianSpace.sm),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
                   Icons.restart_alt_rounded,
-                  size: 15,
+                  size: MeridianIconSize.sm,
                   color: cs.onSurfaceVariant,
                 ),
                 const SizedBox(width: 4),
                 Text(
                   '重置',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: MeridianType.label,
                     fontWeight: FontWeight.w600,
                     color: cs.onSurface,
                   ),
@@ -919,10 +922,10 @@ class _DnsFilterDropdown extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final selectedActive = value != 'ALL';
-    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
+    final radius = MeridianRadius.rSm;
     return Container(
-      height: 34,
-      padding: const EdgeInsets.only(left: 10, right: 4),
+      height: 32,
+      padding: const EdgeInsets.only(left: 12, right: 4),
       decoration: BoxDecoration(
         color: selectedActive ? cs.primaryContainer : fillColor,
         borderRadius: radius,
@@ -940,14 +943,14 @@ class _DnsFilterDropdown extends StatelessWidget {
           borderRadius: radius,
           icon: Icon(
             Icons.expand_more_rounded,
-            size: 16,
+            size: MeridianIconSize.sm,
             color: selectedActive
                 ? cs.onPrimaryContainer
                 : cs.onSurfaceVariant,
           ),
           style: TextStyle(
-            fontSize: 12,
-            fontWeight: selectedActive ? FontWeight.w700 : FontWeight.w500,
+            fontSize: MeridianType.label,
+            fontWeight: selectedActive ? FontWeight.w700 : FontWeight.w600,
             color: selectedActive
                 ? cs.onPrimaryContainer
                 : cs.onSurface,
@@ -1074,7 +1077,7 @@ class _DnsTableHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: _kRowInset,
-        vertical: 6,
+        vertical: 8,
       ),
       child: Row(
         children: [
@@ -1210,7 +1213,7 @@ class _DnsRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: _kRowInset,
-            vertical: 6,
+            vertical: 8,
           ),
           child: Row(
             children: [
@@ -1221,7 +1224,7 @@ class _DnsRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: MeridianTheme.mono(
-                    size: 11.5,
+                    size: 12,
                     color: mc.inkMuted,
                     height: 1.25,
                   ),
@@ -1235,7 +1238,7 @@ class _DnsRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: MeridianTheme.mono(
-                    size: 12.5,
+                    size: 12,
                     weight: FontWeight.w600,
                     color: mc.inkPrimary,
                     height: 1.25,
@@ -1265,7 +1268,7 @@ class _DnsRow extends StatelessWidget {
                   children: [
                     if (record.answers.any(isFakeIp)) ...[
                       const _FakeIpPill(),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 4),
                     ],
                     Expanded(
                       child: Text(
@@ -1273,7 +1276,7 @@ class _DnsRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: MeridianTheme.mono(
-                          size: 11.5,
+                          size: 12,
                           color: record.isFailure ? mc.danger : mc.inkSecondary,
                           height: 1.25,
                         ),
@@ -1290,7 +1293,7 @@ class _DnsRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: MeridianTheme.mono(
-                    size: 11.5,
+                    size: 12,
                     color: mc.inkSecondary,
                     height: 1.25,
                   ),
@@ -1304,7 +1307,7 @@ class _DnsRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     color: mc.inkMuted,
                     height: 1.25,
                   ),
@@ -1318,7 +1321,7 @@ class _DnsRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     color: mc.inkMuted,
                     height: 1.25,
                   ),
@@ -1332,7 +1335,7 @@ class _DnsRow extends StatelessWidget {
                   textAlign: TextAlign.right,
                   maxLines: 1,
                   style: MeridianTheme.mono(
-                    size: 11.5,
+                    size: 12,
                     weight: FontWeight.w600,
                     color: record.latencyMs == null
                         ? mc.inkMuted
@@ -1383,7 +1386,7 @@ class _SortHeader extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           textAlign: textAlign,
           style: TextStyle(
-            fontSize: 10.5,
+            fontSize: 12,
             fontWeight: active ? FontWeight.w700 : FontWeight.w600,
             letterSpacing: 0.3,
             color: active ? mc.accent : mc.inkMuted,
@@ -1406,17 +1409,17 @@ class _FakeIpPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       decoration: BoxDecoration(
         color: mc.warningSoft,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: mc.warning.withValues(alpha: 0.4)),
       ),
       child: Text(
         'FakeIP',
         maxLines: 1,
         style: MeridianTheme.mono(
-          size: 9.5,
+          size: 12,
           weight: FontWeight.w700,
           color: mc.warning,
           height: 1.2,
@@ -1436,17 +1439,17 @@ class _TypePill extends StatelessWidget {
     final mc = context.mc;
     final label = text.isEmpty ? 'DNS' : text;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: mc.borderSubtle),
       ),
       child: Text(
         label,
         maxLines: 1,
         style: MeridianTheme.mono(
-          size: 10.5,
+          size: 12,
           weight: FontWeight.w700,
           color: mc.inkSecondary,
           height: 1.2,
@@ -1474,27 +1477,27 @@ class _StatusPill extends StatelessWidget {
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 5,
-            height: 5,
+            width: 4,
+            height: 4,
             decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 4),
           Flexible(
             child: Text(
               status.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: MeridianTheme.mono(
-                size: 10.5,
+                size: 12,
                 weight: FontWeight.w700,
                 color: tone,
                 height: 1.2,
@@ -1539,17 +1542,17 @@ class _HeaderAction extends StatelessWidget {
         hoverColor: enabled ? mc.surfaceHover : Colors.transparent,
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 15, color: fg),
-              const SizedBox(width: 6),
+              Icon(icon, size: 16, color: fg),
+              const SizedBox(width: 8),
               Text(
                 label,
                 maxLines: 1,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: fg,
                 ),
@@ -1600,7 +1603,7 @@ void _showDnsDetail(
     builder: (dialogContext) {
       return MeridianDialog(
         title: 'DNS 解析详情',
-        icon: Icons.dns_outlined,
+        icon: Icons.dns_rounded,
         maxWidth: 460,
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1608,7 +1611,7 @@ void _showDnsDetail(
           children: [
             if (record.answers.any(isFakeIp))
               Padding(
-                padding: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.only(bottom: 8),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: _FakeIpPill(),
@@ -1644,7 +1647,7 @@ void _showDnsDetail(
                   destination: record.domain.trim(),
                 );
               },
-              icon: const Icon(Icons.rule_folder_outlined, size: 15),
+              icon: const Icon(Icons.rule_folder_rounded, size: 16),
               label: const Text('添加分流规则'),
             ),
           TextButton(
@@ -1673,12 +1676,12 @@ class _DetailField extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 5),
+            padding: const EdgeInsets.only(top: 4),
             child: SizedBox(
               width: 78,
               child: Text(
@@ -1694,16 +1697,16 @@ class _DetailField extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: InkWell(
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(8),
               onTap: onCopy,
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 8,
-                  vertical: 5,
+                  vertical: 4,
                 ),
                 decoration: BoxDecoration(
                   color: mc.surfaceRecessed,
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1719,7 +1722,7 @@ class _DetailField extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Icon(Icons.copy_rounded, size: 13, color: mc.inkMuted),
+                    Icon(Icons.copy_rounded, size: 14, color: mc.inkMuted),
                   ],
                 ),
               ),
@@ -1882,7 +1885,7 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
                 onSubmitted: (_) {
                   if (connected && !querying) _submit();
                 },
-                style: TextStyle(fontSize: 13, color: mc.inkPrimary),
+                style: TextStyle(fontSize: 14, color: mc.inkPrimary),
                 decoration: InputDecoration(
                   labelText: '域名',
                   hintText: '例如 example.com',
@@ -1895,20 +1898,20 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
               ),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: 8,
+                runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     '常用域名',
-                    style: TextStyle(fontSize: 11, color: mc.inkMuted),
+                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
                   ),
                   for (final domain in _quickDomains)
                     ActionChip(
                       label: Text(
                         domain,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           color: mc.inkSecondary,
                         ),
                       ),
@@ -1917,16 +1920,16 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: BorderSide(color: mc.border),
                       backgroundColor: mc.surfaceRecessed,
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                     ),
                 ],
               ),
               if (_history.entries.isNotEmpty) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Text(
                   '最近查询',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: mc.inkMuted,
                   ),
@@ -1943,14 +1946,14 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
                           ),
                   ),
               ],
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 initialValue: _recordType,
                 decoration: const InputDecoration(labelText: '记录类型'),
                 icon: Icon(
                   Icons.expand_more_rounded,
-                  size: 18,
+                  size: 20,
                   color: mc.inkMuted,
                 ),
                 items: [
@@ -1960,7 +1963,7 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
                       child: Text(
                         type,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 14,
                           color: mc.inkPrimary,
                           fontFeatures: const <FontFeature>[
                             FontFeature.tabularFigures(),
@@ -1978,7 +1981,7 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
                       },
               ),
               if (!connected) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 _InlineNotice(
                   icon: Icons.power_settings_new_rounded,
                   message: '请先启动代理后再查询 DNS',
@@ -2015,11 +2018,11 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
                         color: mc.accent,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Text(
                       '正在查询…',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 12,
                         color: mc.inkSecondary,
                       ),
                     ),
@@ -2102,7 +2105,7 @@ class _ManualResult extends StatelessWidget {
     final hasFakeIp = result.answers.any((answer) => isFakeIp(answer.data));
 
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: mc.surfaceRecessed,
         borderRadius: BorderRadius.circular(8),
@@ -2112,8 +2115,8 @@ class _ManualResult extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               MeridianPill(
@@ -2142,7 +2145,7 @@ class _ManualResult extends StatelessWidget {
             const SizedBox(height: 8),
             for (final answer in result.answers)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2151,7 +2154,7 @@ class _ManualResult extends StatelessWidget {
                       child: Text(
                         answer.type.isEmpty ? '—' : answer.type,
                         style: MeridianTheme.mono(
-                          size: 11,
+                          size: 12,
                           weight: FontWeight.w700,
                           color: mc.accent,
                         ),
@@ -2161,7 +2164,7 @@ class _ManualResult extends StatelessWidget {
                       child: Text(
                         answer.data.isEmpty ? '—' : answer.data,
                         style: MeridianTheme.mono(
-                          size: 11.5,
+                          size: 12,
                           color: mc.inkPrimary,
                         ),
                       ),
@@ -2170,7 +2173,7 @@ class _ManualResult extends StatelessWidget {
                     Text(
                       'TTL ${answer.ttl}',
                       style: MeridianTheme.mono(
-                        size: 10.5,
+                        size: 12,
                         color: mc.inkMuted,
                       ),
                     ),
@@ -2195,10 +2198,10 @@ class _HistoryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return InkWell(
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(8),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
           children: [
             Expanded(
@@ -2207,7 +2210,7 @@ class _HistoryRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: MeridianTheme.mono(
-                  size: 11.5,
+                  size: 12,
                   color: mc.inkSecondary,
                   height: 1.25,
                 ),
@@ -2217,7 +2220,7 @@ class _HistoryRow extends StatelessWidget {
             Text(
               entry.status,
               style: MeridianTheme.mono(
-                size: 10.5,
+                size: 12,
                 color: mc.inkMuted,
                 height: 1.25,
               ),
@@ -2226,7 +2229,7 @@ class _HistoryRow extends StatelessWidget {
             Text(
               '${entry.elapsedMs}ms',
               style: MeridianTheme.mono(
-                size: 10.5,
+                size: 12,
                 weight: FontWeight.w600,
                 color: mc.accent,
                 height: 1.25,
@@ -2254,7 +2257,7 @@ class _InlineNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: tone.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(8),
@@ -2263,13 +2266,13 @@ class _InlineNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 15, color: tone),
+          Icon(icon, size: 16, color: tone),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 12,
                 height: 1.4,
                 color: mc.inkSecondary,
               ),

@@ -561,9 +561,9 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   compact ? 12 : 16,
-                  compact ? 10 : 12,
+                  compact ? 8 : 12,
                   compact ? 12 : 16,
-                  10,
+                  8,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -582,7 +582,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                       onQuickRule: _openQuickDynamicRule,
                       onCloseAll: ctrl.closeAllConnections,
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     _ConnectionsFilterStrip(
                       searchController: _searchCtrl,
                       query: _query,
@@ -693,7 +693,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(12, compact ? 10 : 12, 12, 6),
+          padding: EdgeInsets.fromLTRB(12, compact ? 8 : 12, 12, 8),
           child: _RequestsPrimaryTabBar(
             selected: _primaryTab,
             activeConnectionsCount: activeConnCount,
@@ -750,7 +750,7 @@ class _RequestsPrimaryTabBar extends StatelessWidget {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(3),
+          padding: const EdgeInsets.all(4),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -763,10 +763,10 @@ class _RequestsPrimaryTabBar extends StatelessWidget {
                 duration: duration,
                 onTap: () => onChanged(RequestsPrimaryTab.connections),
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 4),
               _PrimaryTabItem(
                 key: const ValueKey<String>('requests-tab-dns'),
-                icon: Icons.dns_outlined,
+                icon: Icons.dns_rounded,
                 label: RequestsPrimaryTab.dns.label,
                 count: dnsRecordsCount,
                 selected: selected == RequestsPrimaryTab.dns,
@@ -811,7 +811,7 @@ class _PrimaryTabItem extends StatelessWidget {
         child: AnimatedContainer(
           duration: duration,
           curve: MeridianMotion.standard,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: selected ? cs.surface : Colors.transparent,
             borderRadius: radius,
@@ -821,22 +821,22 @@ class _PrimaryTabItem extends StatelessWidget {
             children: [
               Icon(
                 icon,
-                size: 15,
+                size: 16,
                 color: selected ? cs.primary : cs.onSurfaceVariant,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Text(
                 label,
                 maxLines: 1,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: selected ? cs.onSurface : cs.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: selected
                       ? cs.primaryContainer
@@ -846,7 +846,7 @@ class _PrimaryTabItem extends StatelessWidget {
                 child: Text(
                   '$count',
                   style: MeridianTheme.mono(
-                    size: 10.5,
+                    size: 12,
                     weight: FontWeight.w700,
                     color: selected
                         ? cs.onPrimaryContainer
@@ -901,15 +901,15 @@ class _ConnectionsTopBar extends StatelessWidget {
     final isClosedMode = viewMode == ConnectionViewMode.closed;
 
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 34),
+      constraints: const BoxConstraints(minHeight: 32),
       child: Wrap(
-        spacing: 10,
+        spacing: 8,
         runSpacing: 8,
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
         Wrap(
-          spacing: 10,
+          spacing: 8,
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
@@ -928,19 +928,19 @@ class _ConnectionsTopBar extends StatelessWidget {
         ),
         if (isClosedMode)
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _TopActionButton(
                 key: const ValueKey<String>('conn-clear-closed'),
-                icon: Icons.delete_sweep_outlined,
+                icon: Icons.delete_sweep_rounded,
                 label: '清空历史',
                 onPressed: closedCount > 0 ? onClearClosed : null,
               ),
               if (connected)
                 _TopActionButton(
-                  icon: Icons.add_moderator_outlined,
+                  icon: Icons.add_moderator_rounded,
                   label: '快速规则',
                   onPressed: onQuickRule,
                 ),
@@ -948,8 +948,8 @@ class _ConnectionsTopBar extends StatelessWidget {
           )
         else if (connected)
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _TopActionButton(
@@ -959,7 +959,7 @@ class _ConnectionsTopBar extends StatelessWidget {
                 onPressed: onTogglePaused,
               ),
               _TopActionButton(
-                icon: Icons.add_moderator_outlined,
+                icon: Icons.add_moderator_rounded,
                 label: '快速规则',
                 onPressed: onQuickRule,
               ),
@@ -1010,7 +1010,7 @@ class _ViewModeSegmented extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(3),
+        padding: const EdgeInsets.all(4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1064,7 +1064,7 @@ class _ViewModeItem extends StatelessWidget {
         child: AnimatedContainer(
           duration: duration,
           curve: MeridianMotion.standard,
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: selected ? cs.surface : Colors.transparent,
             borderRadius: itemRadius,
@@ -1076,17 +1076,17 @@ class _ViewModeItem extends StatelessWidget {
                 label,
                 maxLines: 1,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: selected ? cs.onSurface : cs.onSurfaceVariant,
                 ),
               ),
               if (badgeCount != null) ...[
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1,
+                    horizontal: 4,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
                     color: selected
@@ -1097,7 +1097,7 @@ class _ViewModeItem extends StatelessWidget {
                   child: Text(
                     '$badgeCount',
                     style: MeridianTheme.mono(
-                      size: 10,
+                      size: 12,
                       weight: FontWeight.w700,
                       color: selected
                           ? cs.onSecondaryContainer
@@ -1174,12 +1174,12 @@ class _TopActionButton extends StatelessWidget {
       child: InkWell(
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 15, color: iconColor ?? fg),
-              const SizedBox(width: 5),
+              Icon(icon, size: 16, color: iconColor ?? fg),
+              const SizedBox(width: 4),
               Text(
                 label,
                 style: TextStyle(
@@ -1243,7 +1243,7 @@ class _ConnectionsFilterStrip extends StatelessWidget {
     final controlFill = isGlass
         ? cs.surfaceContainerLow.withValues(alpha: isDark ? 0.46 : 0.68)
         : cs.surfaceContainerLow;
-    final controlRadius = BorderRadius.circular(MeridianTheme.radiusControl);
+    final controlRadius = MeridianRadius.rSm;
 
     final activeFilterCount =
         (query.trim().isNotEmpty ? 1 : 0) +
@@ -1259,11 +1259,11 @@ class _ConnectionsFilterStrip extends StatelessWidget {
     Widget buildSearch(double width) {
       return SizedBox(
         width: width,
-        height: 34,
+        height: 32,
         child: TextField(
           controller: searchController,
           onChanged: onQueryChanged,
-          style: TextStyle(fontSize: 12.5, color: cs.onSurface),
+          style: TextStyle(fontSize: 12, color: cs.onSurface),
           cursorHeight: 14,
           decoration: InputDecoration(
             hintText: '搜索目标、进程、规则或策略',
@@ -1298,11 +1298,11 @@ class _ConnectionsFilterStrip extends StatelessWidget {
                     },
                   ),
             suffixIconConstraints: const BoxConstraints(
-              minWidth: 28,
-              minHeight: 28,
+              minWidth: 32,
+              minHeight: 32,
             ),
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
+              horizontal: 12,
               vertical: 0,
             ),
             filled: true,
@@ -1325,10 +1325,13 @@ class _ConnectionsFilterStrip extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.sm,
+        vertical: MeridianSpace.xs,
+      ),
       decoration: BoxDecoration(
         color: barFill,
-        borderRadius: controlRadius,
+        borderRadius: MeridianRadius.rMd,
         border: Border.all(color: controlBorder),
       ),
       child: LayoutBuilder(
@@ -1346,7 +1349,7 @@ class _ConnectionsFilterStrip extends StatelessWidget {
                 children: [
                   Icon(
                     Icons.filter_list_rounded,
-                    size: 17,
+                    size: 16,
                     color: hasAnyFilter ? cs.primary : cs.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
@@ -1439,7 +1442,7 @@ class _ConnFilterResetButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
+    final radius = MeridianRadius.rSm;
     return Material(
       key: const ValueKey<String>('conn-filter-reset'),
       color: cs.surfaceContainerHigh,
@@ -1451,22 +1454,22 @@ class _ConnFilterResetButton extends StatelessWidget {
       child: InkWell(
         onTap: onPressed,
         child: SizedBox(
-          height: 34,
+          height: 32,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: MeridianSpace.sm),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
                   Icons.restart_alt_rounded,
-                  size: 15,
+                  size: MeridianIconSize.sm,
                   color: cs.onSurfaceVariant,
                 ),
                 const SizedBox(width: 4),
                 Text(
                   '重置',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: MeridianType.label,
                     fontWeight: FontWeight.w600,
                     color: cs.onSurface,
                   ),
@@ -1502,11 +1505,11 @@ class _CompactFilterDropdown extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final selectedActive = value != 'ALL';
     return Container(
-      height: 34,
-      padding: const EdgeInsets.only(left: 10, right: 4),
+      height: 32,
+      padding: const EdgeInsets.only(left: 12, right: 4),
       decoration: BoxDecoration(
         color: selectedActive ? cs.primaryContainer : fillColor,
-        borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
+        borderRadius: MeridianRadius.rSm,
         border: Border.all(
           color: selectedActive
               ? cs.primary.withValues(alpha: 0.42)
@@ -1518,17 +1521,17 @@ class _CompactFilterDropdown extends StatelessWidget {
           key: dropdownKey,
           value: value,
           isDense: true,
-          borderRadius: BorderRadius.circular(MeridianTheme.radiusControl),
+          borderRadius: MeridianRadius.rSm,
           icon: Icon(
             Icons.expand_more_rounded,
-            size: 16,
+            size: MeridianIconSize.sm,
             color: selectedActive
                 ? cs.onPrimaryContainer
                 : cs.onSurfaceVariant,
           ),
           style: TextStyle(
-            fontSize: 12,
-            fontWeight: selectedActive ? FontWeight.w700 : FontWeight.w500,
+            fontSize: MeridianType.label,
+            fontWeight: selectedActive ? FontWeight.w700 : FontWeight.w600,
             color: selectedActive
                 ? cs.onPrimaryContainer
                 : cs.onSurface,

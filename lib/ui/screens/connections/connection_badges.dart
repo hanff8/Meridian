@@ -92,7 +92,7 @@ class ConnectionProcessBadge extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
-    final borderRadius = BorderRadius.circular(5);
+    final borderRadius = BorderRadius.circular(4);
 
     if (isHost) {
       final tint = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
@@ -138,7 +138,7 @@ class ConnectionProcessBadge extends StatelessWidget {
 
   Widget _buildFallback(BuildContext context, String trimmed, String lower) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final borderRadius = BorderRadius.circular(5);
+    final borderRadius = BorderRadius.circular(4);
     final spec = _matchProcessIcon(lower);
     if (spec != null) {
       final fg = isDark ? spec.darkColor : spec.lightColor;
@@ -309,7 +309,7 @@ class ConnectionProcessBadge extends StatelessWidget {
       'nekobox',
     ])) {
       return const _ProcessIconSpec(
-        icon: Icons.shield_outlined,
+        icon: Icons.shield_rounded,
         lightColor: Color(0xFF0891B2),
         darkColor: Color(0xFF22D3EE),
       );
@@ -482,10 +482,10 @@ class ConnectionRuleBadge extends StatelessWidget {
     final pill = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 108),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         decoration: BoxDecoration(
           color: colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(5),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(
             color: colorScheme.outlineVariant,
             width: 0.75,
@@ -497,7 +497,7 @@ class ConnectionRuleBadge extends StatelessWidget {
           softWrap: false,
           overflow: TextOverflow.ellipsis,
           style: MeridianTheme.mono(
-            size: 9.5,
+            size: 12,
             weight: FontWeight.w700,
             color: mc.inkSecondary,
             height: 1.2,
@@ -513,7 +513,7 @@ class ConnectionRuleBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           pill,
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           Flexible(
             child: Text(
               trimmedPayload,
@@ -521,7 +521,7 @@ class ConnectionRuleBadge extends StatelessWidget {
               softWrap: false,
               overflow: TextOverflow.ellipsis,
               style: MeridianTheme.mono(
-                size: 11.5,
+                size: 12,
                 weight: FontWeight.w500,
                 color: mc.inkPrimary,
                 height: 1.25,
@@ -558,17 +558,17 @@ class ConnectionMethodPill extends StatelessWidget {
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
         normalized.isEmpty ? 'TCP' : normalized,
         maxLines: 1,
         softWrap: false,
         style: MeridianTheme.mono(
-          size: 10,
+          size: 12,
           weight: FontWeight.w700,
           color: fg,
           height: 1.15,
@@ -640,7 +640,7 @@ class ConnectionClosedPill extends StatelessWidget {
     final mc = context.mc;
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(999),
@@ -654,7 +654,7 @@ class ConnectionClosedPill extends StatelessWidget {
         maxLines: 1,
         softWrap: false,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 12,
           fontWeight: FontWeight.w600,
           color: mc.inkMuted,
           height: 1.15,

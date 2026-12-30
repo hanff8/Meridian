@@ -18,7 +18,7 @@ import '../widgets/meridian_components.dart';
 import '../widgets/structured_log_widgets.dart';
 
 // 行内栅格常量：时间戳 / 级别 / 来源列宽与间距统一，保证纵向对齐轴一致。
-const double _kColGap = 10;
+const double _kColGap = 8;
 const double _kRowInset = 8;
 const double _kTimeWidth = 54;
 const double _kLevelWidth = 54;
@@ -445,20 +445,20 @@ class _LogsScreenState extends State<LogsScreen> {
                           },
                   ),
                   _HeaderAction(
-                    icon: Icons.file_download_outlined,
+                    icon: Icons.file_download_rounded,
                     label: '导出 .log',
                     onPressed: entries.isEmpty
                         ? null
                         : () => _exportLogs(entries),
                   ),
                   _HeaderAction(
-                    icon: Icons.delete_sweep_outlined,
+                    icon: Icons.delete_sweep_rounded,
                     label: '清空',
                     onPressed: logs.isEmpty ? null : ctrl.clearLogs,
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               _LogToolbar(
                 searchController: _searchCtrl,
                 keyword: _keyword,
@@ -674,7 +674,7 @@ class _LogToolbar extends StatelessWidget {
     final controlBorder = isGlass
         ? Colors.white.withValues(alpha: isDark ? 0.14 : 0.5)
         : cs.outlineVariant;
-    final controlRadius = BorderRadius.circular(MeridianTheme.radiusControl);
+    final controlRadius = MeridianRadius.rSm;
 
     final activeFilterCount =
         (levelFilter != _LogLevelFilter.all ? 1 : 0) +
@@ -752,9 +752,13 @@ class _LogToolbar extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           '内核级别',
-          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+          style: TextStyle(
+            fontSize: MeridianType.label,
+            fontWeight: FontWeight.w600,
+            color: cs.onSurfaceVariant,
+          ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 8),
         _LogFilterDropdown<String>(
           dropdownKey: const ValueKey<String>('logs-kernel-level-dropdown'),
           value: kernelLevel,
@@ -781,7 +785,8 @@ class _LogToolbar extends StatelessWidget {
           tooltip: '清除会话追踪',
           maxWidth: 240,
           onTap: onClearContextId,
-        ),      if (activeFilterCount > 0)
+        ),
+      if (activeFilterCount > 0)
         MeridianPill(
           text: '筛选 $activeFilterCount 项',
           fg: cs.onPrimaryContainer,
@@ -798,11 +803,11 @@ class _LogToolbar extends StatelessWidget {
     Widget buildSearch(double maxWidth) {
       return SizedBox(
         width: maxWidth,
-        height: 34,
+        height: 32,
         child: TextField(
           controller: searchController,
           onChanged: onKeywordChanged,
-          style: TextStyle(fontSize: 12.5, color: cs.onSurface),
+          style: TextStyle(fontSize: 12, color: cs.onSurface),
           cursorHeight: 14,
           decoration: InputDecoration(
             hintText: '搜索内容或 module:dns tag:HK...',
@@ -834,11 +839,11 @@ class _LogToolbar extends StatelessWidget {
                     },
                   ),
             suffixIconConstraints: const BoxConstraints(
-              minWidth: 28,
-              minHeight: 28,
+              minWidth: 32,
+              minHeight: 32,
             ),
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
+              horizontal: 12,
               vertical: 0,
             ),
             filled: true,
@@ -861,10 +866,13 @@ class _LogToolbar extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.sm,
+        vertical: MeridianSpace.xs,
+      ),
       decoration: BoxDecoration(
         color: barFill,
-        borderRadius: controlRadius,
+        borderRadius: MeridianRadius.rMd,
         border: Border.all(color: controlBorder),
       ),
       child: LayoutBuilder(
@@ -882,7 +890,7 @@ class _LogToolbar extends StatelessWidget {
                 children: [
                   Icon(
                     Icons.filter_list_rounded,
-                    size: 17,
+                    size: 16,
                     color: hasAnyFilter ? cs.primary : cs.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
@@ -925,10 +933,10 @@ class _LogFilterDropdown<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
+    final radius = MeridianRadius.rSm;
     return Container(
-      height: 34,
-      padding: const EdgeInsets.only(left: 10, right: 4),
+      height: 32,
+      padding: const EdgeInsets.only(left: 12, right: 4),
       decoration: BoxDecoration(
         color: active ? cs.primaryContainer : fillColor,
         borderRadius: radius,
@@ -945,13 +953,13 @@ class _LogFilterDropdown<T> extends StatelessWidget {
           dropdownColor: cs.surfaceContainerHigh,
           icon: Icon(
             Icons.expand_more_rounded,
-            size: 16,
+            size: MeridianIconSize.sm,
             color: active ? cs.onPrimaryContainer : cs.onSurfaceVariant,
           ),
           style: TextStyle(
             fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-            fontSize: 12,
-            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            fontSize: MeridianType.label,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w600,
             color: active ? cs.onPrimaryContainer : cs.onSurface,
           ),
           items: [
@@ -989,7 +997,7 @@ class _FilterResetButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(MeridianTheme.radiusControl);
+    final radius = MeridianRadius.rSm;
     return Material(
       key: buttonKey,
       color: cs.surfaceContainerHigh,
@@ -1001,22 +1009,22 @@ class _FilterResetButton extends StatelessWidget {
       child: InkWell(
         onTap: onPressed,
         child: SizedBox(
-          height: 34,
+          height: 32,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: MeridianSpace.sm),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
                   Icons.restart_alt_rounded,
-                  size: 15,
+                  size: MeridianIconSize.sm,
                   color: cs.onSurfaceVariant,
                 ),
                 const SizedBox(width: 4),
                 Text(
                   '重置',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: MeridianType.label,
                     fontWeight: FontWeight.w600,
                     color: cs.onSurface,
                   ),
@@ -1048,7 +1056,7 @@ class _BackToLatestButton extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1057,7 +1065,7 @@ class _BackToLatestButton extends StatelessWidget {
                 size: 16,
                 color: colorScheme.onPrimaryContainer,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Text(
                 '回到最新（恢复实时跟随）',
                 style: TextStyle(
@@ -1117,7 +1125,7 @@ class _LogLine extends StatelessWidget {
       child: Text(
         time,
         style: MeridianTheme.mono(
-          size: 10.5,
+          size: 12,
           weight: FontWeight.w400,
           color: mc.inkMuted.withValues(alpha: 0.85),
           height: 1.45,
@@ -1134,15 +1142,15 @@ class _LogLine extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: levelBg,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(8),
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
             child: Text(
               level,
               maxLines: 1,
               style: MeridianTheme.mono(
-                size: 10.5,
+                size: 12,
                 weight: FontWeight.w700,
                 color: levelColor,
                 height: 1.45,
@@ -1158,7 +1166,7 @@ class _LogLine extends StatelessWidget {
     return Text(
       message,
       style: MeridianTheme.mono(
-        size: 13,
+        size: 14,
         weight: FontWeight.w400,
         color: mc.inkPrimary,
         height: 1.45,
@@ -1174,7 +1182,7 @@ class _LogLine extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.right,
-        style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted, height: 1.45),
+        style: MeridianTheme.mono(size: 12, color: mc.inkMuted, height: 1.45),
       ),
     );
   }
@@ -1185,7 +1193,7 @@ class _LogLine extends StatelessWidget {
       tooltip: '查看结构化字段',
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
       icon: Icon(Icons.data_object_rounded, size: 16, color: mc.inkSecondary),
       onPressed: onDetailTap,
     );
@@ -1213,7 +1221,7 @@ class _LogLine extends StatelessWidget {
         LogFieldPill(
           pillKey: ValueKey<String>('logs-row-tag-$sequence'),
           label: tag,
-          icon: Icons.sell_outlined,
+          icon: Icons.sell_rounded,
           fg: mc.inkSecondary,
           bg: mc.surfaceRecessed,
           borderColor: mc.border,
@@ -1278,12 +1286,12 @@ class _LogLine extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Wrap(
-                  spacing: 6,
+                  spacing: 8,
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: _fieldPills(mc),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 _bodyText(mc),
               ],
             ),
@@ -1309,14 +1317,14 @@ class _LogLine extends StatelessWidget {
               _detailButton(mc),
             ],
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
           Wrap(
-            spacing: 6,
+            spacing: 8,
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: _fieldPills(mc),
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 4),
           _bodyText(mc),
         ],
       );
@@ -1324,10 +1332,10 @@ class _LogLine extends StatelessWidget {
 
     return Material(
       color: striped ? mc.surface.withValues(alpha: 0.5) : Colors.transparent,
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(8),
         hoverColor: mc.surfaceHover,
         splashColor: Colors.transparent,
         highlightColor: Colors.transparent,
@@ -1336,7 +1344,7 @@ class _LogLine extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: _kRowInset,
-            vertical: 5,
+            vertical: 4,
           ),
           child: content,
         ),
@@ -1380,17 +1388,17 @@ class _HeaderAction extends StatelessWidget {
         hoverColor: enabled ? mc.surfaceHover : Colors.transparent,
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 15, color: fg),
-              const SizedBox(width: 6),
+              Icon(icon, size: 16, color: fg),
+              const SizedBox(width: 8),
               Text(
                 label,
                 maxLines: 1,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: fg,
                 ),

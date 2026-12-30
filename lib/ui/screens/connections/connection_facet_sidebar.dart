@@ -166,7 +166,7 @@ class _ConnectionFacetContent extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: _FacetModeToggle(
             mode: facetMode,
             onChanged: onFacetModeChanged,
@@ -196,7 +196,7 @@ class _ConnectionFacetContent extends StatelessWidget {
           child: detailItems.isEmpty
               ? Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
+                    horizontal: 12,
                     vertical: 16,
                   ),
                   child: Text(
@@ -205,8 +205,8 @@ class _ConnectionFacetContent extends StatelessWidget {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
-                  itemExtent: 38,
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  itemExtent: 40,
                   itemCount: detailItems.length,
                   itemBuilder: (context, index) {
                     final item = detailItems[index];
@@ -239,7 +239,7 @@ class _FacetModeToggle extends StatelessWidget {
     final duration = MeridianMotion.duration(context, MeridianMotion.short2);
 
     return Container(
-      padding: const EdgeInsets.all(3),
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: isGlass
             ? colorScheme.surfaceContainerHighest.withValues(
@@ -292,9 +292,9 @@ class _ToggleSegment extends StatelessWidget {
         child: AnimatedContainer(
           duration: duration,
           curve: MeridianMotion.standardDecelerate,
-          height: 28,
+          height: 32,
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
             color: selected ? colorScheme.primary : Colors.transparent,
             borderRadius: BorderRadius.circular(MeridianTheme.radiusBadge),
@@ -305,7 +305,7 @@ class _ToggleSegment extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             softWrap: false,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               color: selected ? colorScheme.onPrimary : mc.inkSecondary,
               height: 1.15,
@@ -326,13 +326,13 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
       child: Text(
         title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: FontWeight.w600,
           color: color,
           letterSpacing: 0.2,
@@ -377,11 +377,11 @@ class _FacetRow extends StatelessWidget {
           color: selected
               ? colorScheme.onSecondaryContainer.withValues(alpha: 0.12)
               : colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(5),
+          borderRadius: BorderRadius.circular(4),
         ),
         child: Icon(
           isHost ? Icons.public_rounded : Icons.layers_rounded,
-          size: 13,
+          size: 14,
           color: selected ? colorScheme.onSecondaryContainer : mc.inkSecondary,
         ),
       );
@@ -395,7 +395,7 @@ class _FacetRow extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Material(
         color: bgColor,
         borderRadius: BorderRadius.circular(MeridianTheme.radiusBadge),
@@ -417,7 +417,7 @@ class _FacetRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 12,
                         fontWeight: selected
                             ? FontWeight.w600
                             : FontWeight.w500,
@@ -425,11 +425,11 @@ class _FacetRow extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   Text(
                     '${item.count}',
                     style: MeridianTheme.mono(
-                      size: 11,
+                      size: 12,
                       weight: selected ? FontWeight.w700 : FontWeight.w500,
                       color: countColor,
                       height: 1.1,

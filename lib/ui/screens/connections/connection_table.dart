@@ -24,11 +24,11 @@ const double _kActionIconSize = 24;
 
 const double _kDotGap = 4;
 const double _kColGap = 8;
-const double _kTrailingGap = 6;
+const double _kTrailingGap = 8;
 const double _kRowInset = 8;
 const double _kMinTableWidth = 980;
 const double _kCardBreakpoint = 640;
-const double _kDesktopRowExtent = 42.0;
+const double _kDesktopRowExtent = 44.0;
 
 /// 实时连接数据视图：宽屏渲染高密度斑马纹表格，窄屏渲染无横向滚动的紧凑 M3 卡片。
 class ConnectionTable extends StatefulWidget {
@@ -201,7 +201,7 @@ class ConnectionTableHeader extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: _kRowInset,
-          vertical: 7,
+          vertical: 8,
         ),
         child: _ConnectionColumnsRow(
           dot: const SizedBox.shrink(),
@@ -371,7 +371,7 @@ class _SortHeaderCell extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           textAlign: textAlign,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: active ? FontWeight.w700 : FontWeight.w600,
             letterSpacing: 0.2,
             color: active ? mc.accent : mc.inkMuted,
@@ -431,7 +431,7 @@ class _ConnectionTableRow extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.clip,
         style: MeridianTheme.mono(
-          size: 11,
+          size: 12,
           color: closed ? mc.inkMuted.withValues(alpha: 0.72) : mc.inkMuted,
           height: 1.2,
         ),
@@ -441,9 +441,9 @@ class _ConnectionTableRow extends StatelessWidget {
           ConnectionProcessBadge(
             label: entry.processDisplay,
             processPath: entry.processPath,
-            size: 18,
+            size: 20,
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               entry.processDisplay,
@@ -478,7 +478,7 @@ class _ConnectionTableRow extends StatelessWidget {
             ),
           ),
           if (closed) ...[
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             const ConnectionClosedPill(),
           ],
         ],
@@ -493,7 +493,7 @@ class _ConnectionTableRow extends StatelessWidget {
       chain: ConnectionPolicyText(
         text: entry.chainDisplay,
         policyKind: entry.policyKind,
-        fontSize: 11.5,
+        fontSize: 12,
       ),
       upload: FittedBox(
         fit: BoxFit.scaleDown,
@@ -502,7 +502,7 @@ class _ConnectionTableRow extends StatelessWidget {
           formatBytes(item.uploadBytes),
           maxLines: 1,
           style: MeridianTheme.mono(
-            size: 11,
+            size: 12,
             color: closed
                 ? mc.inkMuted.withValues(alpha: 0.72)
                 : (item.uploadBytes == 0 ? mc.inkMuted : mc.inkSecondary),
@@ -517,7 +517,7 @@ class _ConnectionTableRow extends StatelessWidget {
           formatBytes(item.downloadBytes),
           maxLines: 1,
           style: MeridianTheme.mono(
-            size: 11,
+            size: 12,
             color: closed
                 ? mc.inkMuted.withValues(alpha: 0.72)
                 : (item.downloadBytes == 0 ? mc.inkMuted : mc.inkSecondary),
@@ -532,7 +532,7 @@ class _ConnectionTableRow extends StatelessWidget {
           ageText,
           maxLines: 1,
           style: MeridianTheme.mono(
-            size: 11,
+            size: 12,
             color: closed ? mc.inkMuted.withValues(alpha: 0.72) : mc.inkMuted,
             height: 1.2,
           ),
@@ -543,7 +543,7 @@ class _ConnectionTableRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           _CompactActionIcon(
-            icon: Icons.add_moderator_outlined,
+            icon: Icons.add_moderator_rounded,
             tooltip: '快速添加分流规则',
             hoverColor: mc.accentSoft,
             iconColor: closed ? mc.inkMuted.withValues(alpha: 0.72) : null,
@@ -571,7 +571,7 @@ class _ConnectionTableRow extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: _kRowInset,
-              vertical: 6,
+              vertical: 8,
             ),
             // 直接使用降饱和 alpha 前景色表达已关闭态，避免每行额外 saveLayer。
             child: columns,
@@ -625,17 +625,17 @@ class _ConnectionCompactCard extends StatelessWidget {
             '↑ ${formatBytes(item.uploadBytes)}',
             maxLines: 1,
             style: MeridianTheme.mono(
-              size: 10,
+              size: 12,
               color: closed ? mc.inkMuted.withValues(alpha: 0.76) : mc.signalUp,
               height: 1.2,
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           Text(
             '↓ ${formatBytes(item.downloadBytes)}',
             maxLines: 1,
             style: MeridianTheme.mono(
-              size: 10,
+              size: 12,
               color: closed ? mc.inkMuted.withValues(alpha: 0.76) : mc.accent,
               height: 1.2,
             ),
@@ -645,17 +645,17 @@ class _ConnectionCompactCard extends StatelessWidget {
             ageText,
             maxLines: 1,
             style: MeridianTheme.mono(
-              size: 10,
+              size: 12,
               color: closed ? mc.inkMuted.withValues(alpha: 0.76) : mc.inkMuted,
               height: 1.2,
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           Text(
             entry.timeFormatted,
             maxLines: 1,
             style: MeridianTheme.mono(
-              size: 10,
+              size: 12,
               color: closed ? mc.inkMuted.withValues(alpha: 0.76) : mc.inkMuted,
               height: 1.2,
             ),
@@ -665,7 +665,7 @@ class _ConnectionCompactCard extends StatelessWidget {
     );
 
     final cardContent = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -678,13 +678,13 @@ class _ConnectionCompactCard extends StatelessWidget {
                 speed: entry.totalSpeed,
                 closed: closed,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               ConnectionProcessBadge(
             label: entry.processDisplay,
             processPath: entry.processPath,
-            size: 18,
+            size: 20,
           ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   item.destination,
@@ -700,9 +700,9 @@ class _ConnectionCompactCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               ConnectionMethodPill(method: entry.methodLabel),
-              const SizedBox(width: 2),
+              const SizedBox(width: 4),
               _CompactActionIcon(
                 icon: Icons.close_rounded,
                 tooltip: '终止此连接',
@@ -712,7 +712,7 @@ class _ConnectionCompactCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           Row(
             children: [
               Flexible(
@@ -722,22 +722,22 @@ class _ConnectionCompactCard extends StatelessWidget {
                   payload: entry.rulePayload,
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Flexible(
                 flex: 2,
                 child: ConnectionPolicyText(
                   text: entry.chainDisplay,
                   policyKind: entry.policyKind,
-                  fontSize: 11,
+                  fontSize: 12,
                 ),
               ),
               if (closed) ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 const ConnectionClosedPill(),
               ],
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           if (hasProcess)
             Row(
               children: [
@@ -748,7 +748,7 @@ class _ConnectionCompactCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 12,
                       color: closed
                           ? mc.inkMuted.withValues(alpha: 0.76)
                           : mc.inkMuted,
