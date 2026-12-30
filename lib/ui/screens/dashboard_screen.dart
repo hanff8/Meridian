@@ -82,7 +82,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return SingleChildScrollView(
       padding: shortDesktop
-          ? padding.copyWith(top: 14, bottom: 12)
+          ? padding.copyWith(top: MeridianSpace.sm, bottom: MeridianSpace.sm)
           : glass && size.width < 820
           ? padding.copyWith(
               bottom: padding.bottom + MediaQuery.paddingOf(context).bottom,
@@ -106,7 +106,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   scale <= 1.05;
               final medium = !wide && width >= 680;
               final compactHeader = width < 480;
-              final gap = width < 600 || shortDesktop ? 12.0 : 14.0;
+              final gap = width < 600 || shortDesktop
+                  ? MeridianSpace.sm
+                  : MeridianSpace.md;
               final useCustomGrid =
                   _editMode || controller.hasCustomDashboardLayout;
               final controls = _ControlBentoCluster(
@@ -164,14 +166,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             key: const ValueKey('dashboard-reset-tiles'),
                             tooltip: '恢复默认',
                             onPressed: controller.resetDashboardTiles,
-                            icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                            icon: const Icon(
+                              Icons.restart_alt_rounded,
+                              size: MeridianIconSize.md,
+                            ),
                             color: mc.inkSecondary,
                             visualDensity: VisualDensity.compact,
                           )
                         : TextButton.icon(
                             key: const ValueKey('dashboard-reset-tiles'),
                             onPressed: controller.resetDashboardTiles,
-                            icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                            icon: const Icon(
+                              Icons.restart_alt_rounded,
+                              size: MeridianIconSize.sm,
+                            ),
                             label: const Text('恢复默认'),
                             style: TextButton.styleFrom(
                               foregroundColor: mc.inkSecondary,
@@ -190,7 +198,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             key: const ValueKey('dashboard-edit-done'),
                             tooltip: '完成',
                             onPressed: () => setState(() => _editMode = false),
-                            icon: const Icon(Icons.check_rounded, size: 18),
+                            icon: const Icon(
+                              Icons.check_rounded,
+                              size: MeridianIconSize.md,
+                            ),
                             color: mc.accent,
                             style: IconButton.styleFrom(
                               backgroundColor: mc.accentSoft,
@@ -198,14 +209,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               side: BorderSide(
                                 color: mc.accent.withValues(alpha: 0.4),
                               ),
-                              minimumSize: const Size(38, 38),
+                              minimumSize: const Size(40, 40),
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
                           )
                         : TextButton.icon(
                             key: const ValueKey('dashboard-edit-done'),
                             onPressed: () => setState(() => _editMode = false),
-                            icon: const Icon(Icons.check_rounded, size: 17),
+                            icon: const Icon(
+                              Icons.check_rounded,
+                              size: MeridianIconSize.sm,
+                            ),
                             label: const Text('完成'),
                             style: TextButton.styleFrom(
                               foregroundColor: mc.accent,
@@ -229,26 +243,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         Text(
                           '当前配置',
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: MeridianType.subtitle,
                             fontWeight: FontWeight.w600,
                             color: context.mc.inkSecondary,
                           ),
                         ),
                       if (resetButton != null) ...[
-                        const SizedBox(width: 6),
+                        const SizedBox(width: MeridianSpace.xs),
                         resetButton,
                       ],
                       if (doneButton != null) ...[
-                        const SizedBox(width: 6),
+                        const SizedBox(width: MeridianSpace.xs),
                         doneButton,
                       ],
-                      const SizedBox(width: 6),
+                      const SizedBox(width: MeridianSpace.xs),
                       Flexible(
                         child: Align(
                           alignment: Alignment.centerRight,
                           child: TextButton.icon(
                             onPressed: widget.onOpenProfiles,
-                            icon: const Icon(Icons.layers_outlined, size: 18),
+                            icon: const Icon(
+                              Icons.layers_rounded,
+                              size: MeridianIconSize.md,
+                            ),
                             label: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -259,8 +276,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                const SizedBox(width: 6),
-                                const Icon(Icons.expand_more_rounded, size: 17),
+                                const SizedBox(width: MeridianSpace.xs),
+                                const Icon(
+                                  Icons.expand_more_rounded,
+                                  size: MeridianIconSize.sm,
+                                ),
                               ],
                             ),
                             style: TextButton.styleFrom(
@@ -361,7 +381,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ] else ...[
                     SizedBox(
                       height:
-                          (width < 460 ? 198.0 : 220.0) * scale.clamp(1.0, 1.6),
+                          (width < 460 ? 200.0 : 224.0) * scale.clamp(1.0, 1.6),
                       child: _wrapLongPressToEdit(hero),
                     ),
                     SizedBox(height: gap),
@@ -473,10 +493,10 @@ class _CustomizableBentoGrid extends StatelessWidget {
       children: [
         if (editMode && hiddenTiles.isNotEmpty) ...[
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: MeridianSpace.allSm,
             decoration: BoxDecoration(
               color: mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: MeridianRadius.rMd,
               border: Border.all(color: mc.border),
             ),
             child: Column(
@@ -485,20 +505,24 @@ class _CustomizableBentoGrid extends StatelessWidget {
                 Text(
                   '已隐藏磁贴',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: MeridianType.label,
                     fontWeight: FontWeight.w600,
                     color: mc.inkSecondary,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: MeridianSpace.xs),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: MeridianSpace.xs,
+                  runSpacing: MeridianSpace.xs,
                   children: [
                     for (final tile in hiddenTiles)
                       ActionChip(
                         key: ValueKey('tile-restore-${tile.id.id}'),
-                        avatar: Icon(Icons.add_rounded, size: 15, color: mc.accent),
+                        avatar: Icon(
+                          Icons.add_rounded,
+                          size: MeridianIconSize.sm,
+                          color: mc.accent,
+                        ),
                         label: Text(tile.id.label),
                         onPressed: () => _toggleVisible(tile.id, true),
                       ),
@@ -511,10 +535,13 @@ class _CustomizableBentoGrid extends StatelessWidget {
         ],
         if (visibleTiles.isEmpty)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+            padding: const EdgeInsets.symmetric(
+              horizontal: MeridianSpace.lg,
+              vertical: MeridianSpace.xl,
+            ),
             decoration: BoxDecoration(
               color: mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: MeridianRadius.rLg,
               border: Border.all(color: mc.border),
             ),
             alignment: Alignment.center,
@@ -524,14 +551,20 @@ class _CustomizableBentoGrid extends StatelessWidget {
                 Text(
                   editMode ? '全部磁贴已隐藏，点击上方标签即可恢复显示。' : '当前未显示任何磁贴。',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: mc.inkMuted),
+                  style: TextStyle(
+                    fontSize: MeridianType.body,
+                    color: mc.inkMuted,
+                  ),
                 ),
                 if (!editMode && onResetTiles != null) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: MeridianSpace.sm),
                   TextButton.icon(
                     key: const ValueKey('dashboard-empty-reset-tiles'),
                     onPressed: onResetTiles,
-                    icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                    icon: const Icon(
+                      Icons.restart_alt_rounded,
+                      size: MeridianIconSize.sm,
+                    ),
                     label: const Text('恢复默认'),
                   ),
                 ],
@@ -597,7 +630,7 @@ class _EditableBentoTile extends StatelessWidget {
         final hovering = candidateData.isNotEmpty;
         return Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: MeridianRadius.rLg,
             border: Border.all(
               color: hovering
                   ? mc.accent
@@ -608,13 +641,18 @@ class _EditableBentoTile extends StatelessWidget {
                 ? mc.accentSoft.withValues(alpha: 0.35)
                 : mc.surfaceRecessed.withValues(alpha: 0.45),
           ),
-          padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
+          padding: const EdgeInsets.fromLTRB(
+            MeridianSpace.xs,
+            MeridianSpace.xxs,
+            MeridianSpace.xs,
+            MeridianSpace.xs,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
-                height: 30,
+                height: 32,
                 child: Row(
                   children: [
                     Draggable<DashboardTileId>(
@@ -624,23 +662,27 @@ class _EditableBentoTile extends StatelessWidget {
                         color: Colors.transparent,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
+                            horizontal: MeridianSpace.sm,
+                            vertical: MeridianSpace.xs,
                           ),
                           decoration: BoxDecoration(
                             color: mc.surface,
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: MeridianRadius.rMd,
                             border: Border.all(color: mc.accent),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(tile.id.icon, size: 15, color: mc.accent),
-                              const SizedBox(width: 6),
+                              Icon(
+                                tile.id.icon,
+                                size: MeridianIconSize.sm,
+                                color: mc.accent,
+                              ),
+                              const SizedBox(width: MeridianSpace.xs),
                               Text(
                                 tile.id.label,
                                 style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: MeridianType.label,
                                   fontWeight: FontWeight.w600,
                                   color: mc.inkPrimary,
                                 ),
@@ -652,10 +694,12 @@ class _EditableBentoTile extends StatelessWidget {
                       childWhenDragging: Opacity(
                         opacity: 0.4,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: MeridianSpace.xxs,
+                          ),
                           child: Icon(
                             Icons.drag_indicator_rounded,
-                            size: 16,
+                            size: MeridianIconSize.sm,
                             color: mc.inkMuted,
                           ),
                         ),
@@ -663,24 +707,30 @@ class _EditableBentoTile extends StatelessWidget {
                       child: MouseRegion(
                         cursor: SystemMouseCursors.grab,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: MeridianSpace.xxs,
+                          ),
                           child: Icon(
                             Icons.drag_indicator_rounded,
-                            size: 16,
+                            size: MeridianIconSize.sm,
                             color: mc.inkSecondary,
                           ),
                         ),
                       ),
                     ),
-                    Icon(tile.id.icon, size: 14, color: mc.accent),
-                    const SizedBox(width: 5),
+                    Icon(
+                      tile.id.icon,
+                      size: MeridianIconSize.xs,
+                      color: mc.accent,
+                    ),
+                    const SizedBox(width: MeridianSpace.xxs),
                     Expanded(
                       child: Text(
                         tile.id.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: MeridianType.label,
                           fontWeight: FontWeight.w600,
                           color: mc.inkSecondary,
                         ),
@@ -690,21 +740,21 @@ class _EditableBentoTile extends StatelessWidget {
                       message: '调整尺寸（当前：${tile.size.shortLabel}）',
                       child: InkWell(
                         key: ValueKey('tile-size-${tile.id.id}'),
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: MeridianRadius.rSm,
                         onTap: onCycleSize,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
+                            horizontal: MeridianSpace.xs,
+                            vertical: MeridianSpace.xxs,
                           ),
                           decoration: BoxDecoration(
                             color: mc.accentSoft,
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: MeridianRadius.rSm,
                           ),
                           child: Text(
                             tile.size.shortLabel,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: MeridianType.label,
                               fontWeight: FontWeight.w700,
                               color: mc.accent,
                             ),
@@ -712,27 +762,27 @@ class _EditableBentoTile extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 2),
+                    const SizedBox(width: MeridianSpace.xxs),
                     IconButton(
                       key: ValueKey('tile-hide-${tile.id.id}'),
                       tooltip: '隐藏磁贴',
                       onPressed: onHide,
                       icon: Icon(
-                        Icons.visibility_off_outlined,
-                        size: 15,
+                        Icons.visibility_off_rounded,
+                        size: MeridianIconSize.sm,
                         color: mc.inkSecondary,
                       ),
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints.tightFor(
-                        width: 26,
-                        height: 26,
+                        width: 28,
+                        height: 28,
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: MeridianSpace.xxs),
               child,
             ],
           ),
@@ -781,8 +831,8 @@ class _TelemetryMatrix extends StatelessWidget {
             final shortTile = shortHeight && columns == 4;
             final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
             final rowHeight = shortTile
-                ? 104.0 * scale.clamp(1.0, 2.0)
-                : (compactTile ? 124.0 : 128.0) * scale.clamp(1.0, 1.9);
+                ? 112.0 * scale.clamp(1.0, 2.0)
+                : 128.0 * scale.clamp(1.0, 1.9);
             final cards = <Widget>[
               _MetricCard(
                 icon: Icons.memory_rounded,
@@ -812,7 +862,7 @@ class _TelemetryMatrix extends StatelessWidget {
                 ),
               ),
               _MetricCard(
-                icon: Icons.dns_outlined,
+                icon: Icons.dns_rounded,
                 title: 'DNS 解析',
                 accent: mc.warning,
                 compact: compactTile,
@@ -842,13 +892,13 @@ class _TelemetryMatrix extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: MeridianTheme.tabular(
-                          size: compactTile ? 10 : 10.5,
+                          size: MeridianType.caption,
                           weight: FontWeight.w500,
                           color: mc.inkMuted,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: MeridianSpace.xs),
                     Expanded(
                       child: Text(
                         '↓${_compactRate(controller.peakDownBps)} ↑${_compactRate(controller.peakUpBps)}',
@@ -856,7 +906,7 @@ class _TelemetryMatrix extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
                         style: MeridianTheme.tabular(
-                          size: compactTile ? 10.5 : 11,
+                          size: MeridianType.caption,
                           weight: FontWeight.w600,
                           color: mc.inkSecondary,
                         ),
@@ -876,8 +926,8 @@ class _TelemetryMatrix extends StatelessWidget {
                   glass
                       ? Divider(
                           height: 1,
-                          indent: 14,
-                          endIndent: 14,
+                          indent: MeridianSpace.md,
+                          endIndent: MeridianSpace.md,
                           color: mc.border,
                         )
                       : SizedBox(height: gap),
@@ -895,7 +945,7 @@ class _TelemetryMatrix extends StatelessWidget {
                               ? Container(
                                   width: 1,
                                   margin: const EdgeInsets.symmetric(
-                                    vertical: 18,
+                                    vertical: MeridianSpace.md,
                                   ),
                                   color: mc.border,
                                 )
@@ -931,7 +981,7 @@ class _TelemetryMatrix extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: MeridianTheme.tabular(
-        size: 11.5,
+        size: MeridianType.caption,
         weight: FontWeight.w500,
         color: color ?? mc.inkMuted,
       ),
@@ -968,15 +1018,15 @@ class _MetricCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
-    final padH = compact ? 12.0 : 15.0;
-    final padV = short ? 10.0 : (compact ? 11.0 : 13.0);
-    final badgeSize = (compact || short) ? 26.0 : 30.0;
+    final padH = compact ? MeridianSpace.sm : MeridianSpace.md;
+    final padV = (short || compact) ? MeridianSpace.sm : MeridianSpace.md;
+    final badgeSize = (compact || short) ? 28.0 : 32.0;
     final tile = Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: MeridianRadius.rLg,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: MeridianRadius.rLg,
         hoverColor: mc.surfaceHover,
         onTap: onTap,
         child: Padding(
@@ -991,23 +1041,27 @@ class _MetricCard extends StatelessWidget {
                     height: badgeSize,
                     decoration: BoxDecoration(
                       color: accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: MeridianRadius.rSm,
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       icon,
-                      size: (compact || short) ? 15 : 16,
+                      size: (compact || short)
+                          ? MeridianIconSize.sm
+                          : MeridianIconSize.md,
                       color: accent,
                     ),
                   ),
-                  SizedBox(width: compact ? 6 : 9),
+                  const SizedBox(width: MeridianSpace.xs),
                   Expanded(
                     child: Text(
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: compact ? 12.5 : 13.5,
+                        fontSize: compact
+                            ? MeridianType.label
+                            : MeridianType.subtitle,
                         fontWeight: FontWeight.w600,
                         color: colorScheme.onSurfaceVariant,
                       ),
@@ -1016,7 +1070,7 @@ class _MetricCard extends StatelessWidget {
                   if (onTap != null)
                     Icon(
                       Icons.chevron_right_rounded,
-                      size: compact ? 16 : 18,
+                      size: compact ? MeridianIconSize.sm : MeridianIconSize.md,
                       color: mc.inkMuted,
                     ),
                 ],
@@ -1032,13 +1086,15 @@ class _MetricCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: MeridianTheme.tabular(
-                        size: short ? 21 : (compact ? 20 : 24),
+                        size: (short || compact)
+                            ? MeridianType.headline
+                            : MeridianType.display,
                         weight: FontWeight.w700,
                         color: colorScheme.onSurface,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: MeridianSpace.xs),
                   Flexible(
                     flex: 0,
                     child: Text(
@@ -1046,14 +1102,14 @@ class _MetricCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: compact ? 10.5 : 11.5,
+                        fontSize: MeridianType.caption,
                         color: mc.inkMuted,
                       ),
                     ),
                   ),
                 ],
               ),
-              SizedBox(height: short ? 4 : 6),
+              const SizedBox(height: MeridianSpace.xxs),
               footer,
             ],
           ),
@@ -1061,7 +1117,11 @@ class _MetricCard extends StatelessWidget {
       ),
     );
     if (context.isLiquidGlass) return tile;
-    return MeridianCard(radius: 16, padding: EdgeInsets.zero, child: tile);
+    return MeridianCard(
+      radius: MeridianRadius.lg,
+      padding: EdgeInsets.zero,
+      child: tile,
+    );
   }
 }
 
@@ -1159,23 +1219,27 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
     return Row(
       children: [
         Container(
-          width: 30,
-          height: 30,
+          width: 32,
+          height: 32,
           decoration: BoxDecoration(
             color: mc.accentSoft,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: MeridianRadius.rSm,
           ),
           alignment: Alignment.center,
-          child: Icon(Icons.radar_rounded, size: 16, color: mc.accent),
+          child: Icon(
+            Icons.radar_rounded,
+            size: MeridianIconSize.sm,
+            color: mc.accent,
+          ),
         ),
-        const SizedBox(width: 9),
+        const SizedBox(width: MeridianSpace.xs),
         Expanded(
           child: Text(
             '出站节点 IP 检测',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 15,
+              fontSize: MeridianType.title,
               fontWeight: FontWeight.w600,
               color: mc.inkPrimary,
             ),
@@ -1188,13 +1252,13 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
             onPressed: detecting ? null : controller.detectOutboundIp,
             icon: detecting
                 ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 1.8),
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : Icon(
                     Icons.travel_explore_rounded,
-                    size: 18,
+                    size: MeridianIconSize.md,
                     color: mc.accent,
                   ),
           )
@@ -1203,14 +1267,17 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
             onPressed: detecting ? null : controller.detectOutboundIp,
             icon: detecting
                 ? const SizedBox(
-                    width: 13,
-                    height: 13,
-                    child: CircularProgressIndicator(strokeWidth: 1.8),
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.travel_explore_rounded, size: 15),
+                : const Icon(
+                    Icons.travel_explore_rounded,
+                    size: MeridianIconSize.sm,
+                  ),
             label: Text(
               detecting ? '检测中…' : (info == null ? '检测 IP' : '重新检测'),
-              style: const TextStyle(fontSize: 12.5),
+              style: const TextStyle(fontSize: MeridianType.label),
             ),
             style: OutlinedButton.styleFrom(
               visualDensity: VisualDensity.compact,
@@ -1223,7 +1290,7 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
           onPressed: () => setState(() => _masked = !_masked),
           icon: Icon(
             _masked ? Icons.visibility_off_rounded : Icons.visibility_rounded,
-            size: 17,
+            size: MeridianIconSize.sm,
             color: mc.inkSecondary,
           ),
         ),
@@ -1233,7 +1300,7 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
           onPressed: info == null ? null : _copyIp,
           icon: Icon(
             Icons.copy_rounded,
-            size: 16,
+            size: MeridianIconSize.sm,
             color: info == null ? mc.inkMuted : mc.inkSecondary,
           ),
         ),
@@ -1269,12 +1336,12 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
         final egressBg = directEgress ? mc.warningSoft : mc.accentSoft;
 
         final badges = Wrap(
-          spacing: 8,
-          runSpacing: 6,
+          spacing: MeridianSpace.xs,
+          runSpacing: MeridianSpace.xs,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             MeridianPill(
-              icon: directEgress ? Icons.link_rounded : Icons.shield_outlined,
+              icon: directEgress ? Icons.link_rounded : Icons.shield_rounded,
               text: directEgress ? '直连出口' : '代理出口',
               fg: egressFg,
               bg: egressBg,
@@ -1312,15 +1379,15 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
         return MeridianCard(
           surface: MeridianCardSurface.solid,
           glassTier: MeridianGlassTier.secondary,
-          radius: 16,
-          padding: EdgeInsets.all(MeridianTheme.isCompact(context) ? 14 : 16),
+          radius: MeridianRadius.lg,
+          padding: MeridianSpace.allMd,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               header,
-              const SizedBox(height: 10),
+              const SizedBox(height: MeridianSpace.sm),
               badges,
-              const SizedBox(height: 10),
+              const SizedBox(height: MeridianSpace.sm),
               body,
             ],
           ),
@@ -1357,23 +1424,26 @@ class _DetectedIpView extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: MeridianTheme.mono(
-                  size: 20,
+                  size: MeridianType.headline,
                   weight: FontWeight.w700,
                   color: mc.inkPrimary,
                 ),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: MeridianSpace.xs),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              padding: const EdgeInsets.symmetric(
+                horizontal: MeridianSpace.xs,
+                vertical: MeridianSpace.xxs,
+              ),
               decoration: BoxDecoration(
                 color: mc.latencyBg(latency),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: MeridianRadius.rSm,
               ),
               child: Text(
                 latency > 0 ? '$latency ms' : '-- ms',
                 style: MeridianTheme.mono(
-                  size: 11,
+                  size: MeridianType.label,
                   weight: FontWeight.w600,
                   color: mc.latencyColor(latency),
                 ),
@@ -1381,12 +1451,12 @@ class _DetectedIpView extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: MeridianSpace.sm),
         LayoutBuilder(
           builder: (context, constraints) {
             // 全宽展示（≥900）时排成四列，避免两个格子被拉得过宽；
             // 常规宽度两列，360dp 窄屏退化为单列。
-            const spacing = 10.0;
+            const spacing = MeridianSpace.xs;
             final columns = constraints.maxWidth >= 900
                 ? 4
                 : constraints.maxWidth >= 240
@@ -1396,7 +1466,7 @@ class _DetectedIpView extends StatelessWidget {
                 (constraints.maxWidth - spacing * (columns - 1)) / columns;
             return Wrap(
               spacing: spacing,
-              runSpacing: 10,
+              runSpacing: MeridianSpace.xs,
               children: [
                 SizedBox(
                   width: cellWidth,
@@ -1426,12 +1496,12 @@ class _DetectedIpView extends StatelessWidget {
             );
           },
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: MeridianSpace.xs),
         Text(
           '经本地 Mixed :$mixedPort 探测 · 结果反映当前出口节点',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+          style: TextStyle(fontSize: MeridianType.caption, color: mc.inkMuted),
         ),
       ],
     );
@@ -1449,10 +1519,13 @@ class _InfoCell extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.sm,
+        vertical: MeridianSpace.xs,
+      ),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: MeridianRadius.rMd,
         border: Border.all(color: mc.borderSubtle),
       ),
       child: Column(
@@ -1463,15 +1536,15 @@ class _InfoCell extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 10, color: mc.inkMuted),
+            style: TextStyle(fontSize: MeridianType.caption, color: mc.inkMuted),
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: MeridianSpace.xxs),
           Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: MeridianTheme.mono(
-              size: 12,
+              size: MeridianType.label,
               weight: FontWeight.w600,
               color: mc.inkPrimary,
             ),
@@ -1517,7 +1590,7 @@ class _EmptyIpView extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: MeridianSpace.xs),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -1526,16 +1599,16 @@ class _EmptyIpView extends StatelessWidget {
             height: 32,
             decoration: BoxDecoration(
               color: tint.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: MeridianRadius.rSm,
             ),
             alignment: Alignment.center,
             child: Icon(
-              hasError ? Icons.error_outline_rounded : Icons.public_rounded,
-              size: 17,
+              hasError ? Icons.error_rounded : Icons.public_rounded,
+              size: MeridianIconSize.sm,
               color: tint,
             ),
           ),
-          const SizedBox(width: 11),
+          const SizedBox(width: MeridianSpace.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1546,18 +1619,18 @@ class _EmptyIpView extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: MeridianType.subtitle,
                     fontWeight: FontWeight.w600,
                     color: mc.inkPrimary,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: MeridianSpace.xxs),
                 Text(
                   subtitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: MeridianType.label,
                     height: 1.35,
                     color: hasError ? mc.danger : mc.inkMuted,
                   ),
@@ -1566,11 +1639,17 @@ class _EmptyIpView extends StatelessWidget {
             ),
           ),
           if (connected && showAction && !hasError) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: MeridianSpace.xs),
             TextButton.icon(
               onPressed: () => onDetect(),
-              icon: const Icon(Icons.play_arrow_rounded, size: 15),
-              label: const Text('检测 IP', style: TextStyle(fontSize: 12)),
+              icon: const Icon(
+                Icons.play_arrow_rounded,
+                size: MeridianIconSize.sm,
+              ),
+              label: const Text(
+                '检测 IP',
+                style: TextStyle(fontSize: MeridianType.label),
+              ),
               style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
             ),
           ],
@@ -1617,7 +1696,7 @@ class _TrafficHeroCard extends StatelessWidget {
     final driver = controller.settings.isMobilePlatform
         ? 'sing-box'
         : controller.engineStatus.driverName;
-    final radius = glass ? 24.0 : MeridianTheme.radiusCard;
+    final radius = glass ? MeridianRadius.xl : MeridianRadius.lg;
     final info = controller.outboundIpInfo;
     final globeLabel = info == null
         ? null
@@ -1682,7 +1761,7 @@ class _TrafficHeroCard extends StatelessWidget {
             LayoutBuilder(
               builder: (context, box) {
                 final compact = box.maxWidth < 460;
-                final inset = compact ? 20.0 : 28.0;
+                final inset = compact ? MeridianSpace.md : MeridianSpace.lg;
                 final switchDuration = MeridianMotion.duration(
                   context,
                   MeridianMotion.short2,
@@ -1700,14 +1779,14 @@ class _TrafficHeroCard extends StatelessWidget {
                                 FadeTransition(opacity: anim, child: child),
                             child: Icon(
                               connected
-                                  ? Icons.shield_outlined
-                                  : Icons.shield_moon_outlined,
+                                  ? Icons.shield_rounded
+                                  : Icons.shield_moon_rounded,
                               key: ValueKey<bool>(connected),
-                              size: 17,
+                              size: MeridianIconSize.sm,
                               color: foreground,
                             ),
                           ),
-                          const SizedBox(width: 7),
+                          const SizedBox(width: MeridianSpace.xs),
                           Flexible(
                             child: Text(
                               controller.settings.isMobilePlatform
@@ -1716,7 +1795,7 @@ class _TrafficHeroCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: MeridianTheme.tabular(
-                                size: 13,
+                                size: MeridianType.label,
                                 weight: FontWeight.w600,
                                 color: foreground,
                               ),
@@ -1724,7 +1803,7 @@ class _TrafficHeroCard extends StatelessWidget {
                           ),
                           if (connected &&
                               controller.engineStatus.startedAt != null) ...[
-                            const SizedBox(width: 12),
+                            const SizedBox(width: MeridianSpace.sm),
                             Flexible(
                               child: ActiveListenableBuilder(
                                 listenable:
@@ -1732,7 +1811,7 @@ class _TrafficHeroCard extends StatelessWidget {
                                 builder: (context, _) => Text(
                                   _uptime(),
                                   style: MeridianTheme.tabular(
-                                    size: 13,
+                                    size: MeridianType.label,
                                     color: foreground,
                                   ),
                                 ),
@@ -1768,28 +1847,30 @@ class _TrafficHeroCard extends StatelessWidget {
                                 key: ValueKey<TunnelLifecycleState>(state),
                                 style: TextStyle(
                                   color: foreground,
-                                  fontSize: compact ? 28 : 35,
+                                  fontSize: compact
+                                      ? MeridianType.display
+                                      : MeridianType.hero,
                                   fontWeight: FontWeight.w700,
                                   height: 1.15,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: MeridianSpace.sm),
                             AnimatedContainer(
                               duration: MeridianMotion.duration(
                                 context,
                                 MeridianMotion.medium1,
                               ),
                               curve: MeridianMotion.standard,
-                              width: 9,
-                              height: 9,
+                              width: 8,
+                              height: 8,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: statusColor,
                                 boxShadow: [
                                   BoxShadow(
                                     color: statusColor.withValues(alpha: .22),
-                                    spreadRadius: 5,
+                                    spreadRadius: 4,
                                   ),
                                 ],
                               ),
@@ -1797,7 +1878,7 @@ class _TrafficHeroCard extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: MeridianSpace.xs),
                       ConstrainedBox(
                         constraints: BoxConstraints(
                           maxWidth: box.maxWidth * .58,
@@ -1808,7 +1889,7 @@ class _TrafficHeroCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: foreground.withValues(alpha: .86),
-                            fontSize: compact ? 12 : 13.5,
+                            fontSize: MeridianType.label,
                           ),
                         ),
                       ),
@@ -1895,7 +1976,7 @@ class _TrafficHeroCard extends StatelessWidget {
                                   : 'label-connect',
                             ),
                             style: const TextStyle(
-                              fontSize: 15,
+                              fontSize: MeridianType.body,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -1953,7 +2034,7 @@ class _ControlBentoCluster extends StatelessWidget {
             title: Text(
               '路由与 DNS',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: MeridianType.title,
                 fontWeight: FontWeight.w600,
                 color: mc.inkPrimary,
               ),
@@ -1988,14 +2069,14 @@ class _ControlBentoCluster extends StatelessWidget {
 
     if (mobile) {
       final tunTile = _BentoStatusTile(
-        icon: Icons.vpn_lock_outlined,
+        icon: Icons.vpn_lock_rounded,
         title: 'TUN 网卡',
         caption: '三层隧道接管',
         pillText: '系统管理',
         highlighted: true,
       );
       final bottomRow = SizedBox(
-        height: 92 * scale.clamp(1.0, 1.7),
+        height: 104 * scale.clamp(1.0, 1.7),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -2040,7 +2121,7 @@ class _ControlBentoCluster extends StatelessWidget {
         SizedBox(width: innerGap),
         Expanded(
           child: _BentoToggleTile(
-            icon: Icons.vpn_lock_outlined,
+            icon: Icons.vpn_lock_rounded,
             title: 'TUN 网卡',
             caption: '${settings.tunStack.label} · MTU ${settings.tunMtu}',
             value: settings.tunEnabled,
@@ -2063,7 +2144,7 @@ class _ControlBentoCluster extends StatelessWidget {
           ),
         );
         final startup = _BentoMiniToggleTile(
-          icon: Icons.rocket_launch_outlined,
+          icon: Icons.rocket_launch_rounded,
           title: '开机自启',
           value: settings.launchAtStartup,
           compact: tight,
@@ -2168,25 +2249,28 @@ class _BentoToggleTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     final colorScheme = Theme.of(context).colorScheme;
-    final badgeSize = compact ? 28.0 : 30.0;
+    final badgeSize = compact ? 28.0 : 32.0;
     return MeridianCard(
       surface: MeridianCardSurface.solid,
-      radius: 16,
+      radius: MeridianRadius.lg,
       highlighted: value,
       highlightColor: mc.accent,
       padding: EdgeInsets.zero,
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: MeridianRadius.rLg,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: MeridianRadius.rLg,
           hoverColor: mc.surfaceHover,
           onTap: () => onChanged(!value),
           child: Padding(
             padding: compact
-                ? const EdgeInsets.fromLTRB(13, 8, 10, 8)
-                : const EdgeInsets.fromLTRB(13, 10, 10, 10),
+                ? const EdgeInsets.symmetric(
+                    horizontal: MeridianSpace.sm,
+                    vertical: MeridianSpace.xs,
+                  )
+                : MeridianSpace.allSm,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2200,12 +2284,12 @@ class _BentoToggleTile extends StatelessWidget {
                         color: value
                             ? mc.accentSoft
                             : colorScheme.surfaceContainer,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: MeridianRadius.rSm,
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         icon,
-                        size: compact ? 16 : 17,
+                        size: MeridianIconSize.sm,
                         color: value ? mc.accent : mc.inkSecondary,
                       ),
                     ),
@@ -2227,18 +2311,18 @@ class _BentoToggleTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: MeridianType.subtitle,
                         fontWeight: FontWeight.w600,
                         color: mc.inkPrimary,
                       ),
                     ),
-                    SizedBox(height: compact ? 1 : 2),
+                    const SizedBox(height: MeridianSpace.xxs),
                     Text(
                       caption,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: MeridianTheme.tabular(
-                        size: 11,
+                        size: MeridianType.caption,
                         weight: FontWeight.w500,
                         color: mc.inkMuted,
                       ),
@@ -2275,34 +2359,44 @@ class _BentoMiniToggleTile extends StatelessWidget {
     final mc = context.mc;
     return MeridianCard(
       surface: MeridianCardSurface.solid,
-      radius: 16,
+      radius: MeridianRadius.lg,
       highlighted: value,
       highlightColor: mc.accent,
       padding: EdgeInsets.zero,
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: MeridianRadius.rLg,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: MeridianRadius.rLg,
           hoverColor: mc.surfaceHover,
           onTap: () => onChanged(!value),
           child: Container(
-            constraints: BoxConstraints(minHeight: compact ? 42 : 48),
+            constraints: BoxConstraints(minHeight: compact ? 40 : 48),
             padding: compact
-                ? const EdgeInsets.fromLTRB(12, 5, 8, 5)
-                : const EdgeInsets.fromLTRB(12, 6, 8, 6),
+                ? const EdgeInsets.symmetric(
+                    horizontal: MeridianSpace.sm,
+                    vertical: MeridianSpace.xxs,
+                  )
+                : const EdgeInsets.symmetric(
+                    horizontal: MeridianSpace.sm,
+                    vertical: MeridianSpace.xs,
+                  ),
             child: Row(
               children: [
-                Icon(icon, size: 15, color: value ? mc.accent : mc.inkMuted),
-                const SizedBox(width: 6),
+                Icon(
+                  icon,
+                  size: MeridianIconSize.sm,
+                  color: value ? mc.accent : mc.inkMuted,
+                ),
+                const SizedBox(width: MeridianSpace.xs),
                 Expanded(
                   child: Text(
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: MeridianType.label,
                       fontWeight: FontWeight.w600,
                       color: value ? mc.inkPrimary : mc.inkSecondary,
                     ),
@@ -2344,23 +2438,23 @@ class _BentoStatusTile extends StatelessWidget {
     final mc = context.mc;
     return MeridianCard(
       surface: MeridianCardSurface.solid,
-      radius: 16,
+      radius: MeridianRadius.lg,
       highlighted: highlighted,
       highlightColor: mc.accent,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: MeridianSpace.allSm,
       child: Row(
         children: [
           Container(
-            width: 34,
-            height: 34,
+            width: 32,
+            height: 32,
             decoration: BoxDecoration(
               color: mc.accentSoft,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: MeridianRadius.rSm,
             ),
             alignment: Alignment.center,
-            child: Icon(icon, size: 18, color: mc.accent),
+            child: Icon(icon, size: MeridianIconSize.md, color: mc.accent),
           ),
-          const SizedBox(width: 11),
+          const SizedBox(width: MeridianSpace.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2372,22 +2466,25 @@ class _BentoStatusTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: MeridianType.subtitle,
                     fontWeight: FontWeight.w600,
                     color: mc.inkPrimary,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: MeridianSpace.xxs),
                 Text(
                   caption,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                  style: TextStyle(
+                    fontSize: MeridianType.caption,
+                    color: mc.inkMuted,
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: MeridianSpace.xs),
           MeridianPill(text: pillText, fg: mc.accent, bg: mc.accentSoft),
         ],
       ),
@@ -2413,10 +2510,13 @@ class _RoutingModeBentoTile extends StatelessWidget {
     final active = value != RoutingMode.direct;
     return MeridianCard(
       surface: MeridianCardSurface.solid,
-      radius: 16,
+      radius: MeridianRadius.lg,
       padding: compact
-          ? const EdgeInsets.fromLTRB(13, 8, 13, 9)
-          : const EdgeInsets.fromLTRB(13, 10, 13, 11),
+          ? const EdgeInsets.symmetric(
+              horizontal: MeridianSpace.sm,
+              vertical: MeridianSpace.xs,
+            )
+          : MeridianSpace.allSm,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -2424,44 +2524,47 @@ class _RoutingModeBentoTile extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: compact ? 26 : 28,
-                height: compact ? 26 : 28,
+                width: 28,
+                height: 28,
                 decoration: BoxDecoration(
                   color: active
                       ? mc.accentSoft
                       : Theme.of(context).colorScheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: MeridianRadius.rSm,
                 ),
                 alignment: Alignment.center,
                 child: Icon(
                   Icons.alt_route_rounded,
-                  size: compact ? 15 : 16,
+                  size: MeridianIconSize.sm,
                   color: active ? mc.accent : mc.inkSecondary,
                 ),
               ),
-              const SizedBox(width: 9),
+              const SizedBox(width: MeridianSpace.xs),
               Text(
                 '路由模式',
                 maxLines: 1,
                 style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: MeridianType.subtitle,
                   fontWeight: FontWeight.w600,
                   color: mc.inkPrimary,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: MeridianSpace.xs),
               Expanded(
                 child: Text(
                   value.summary,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 11, color: mc.inkMuted),
+                  style: TextStyle(
+                    fontSize: MeridianType.caption,
+                    color: mc.inkMuted,
+                  ),
                 ),
               ),
             ],
           ),
-          SizedBox(height: compact ? 7 : 9),
+          const SizedBox(height: MeridianSpace.xs),
           _RoutingModeSelector(
             value: value,
             onChanged: onChanged,
@@ -2520,7 +2623,7 @@ class _MobileKeepAliveTileState extends State<_MobileKeepAliveTile> {
 
     return MeridianCard(
       surface: MeridianCardSurface.solid,
-      radius: 16,
+      radius: MeridianRadius.lg,
       highlighted: _ignoringBatteryOptimizations,
       highlightColor: mc.signalUp,
       padding: EdgeInsets.zero,
@@ -2530,14 +2633,14 @@ class _MobileKeepAliveTileState extends State<_MobileKeepAliveTile> {
             : '点击申请忽略电池优化，避免后台被系统回收',
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: MeridianRadius.rLg,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: MeridianRadius.rLg,
             hoverColor: mc.surfaceHover,
             onTap: _requesting ? null : _requestIgnoreBatteryOptimizations,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: MeridianSpace.allSm,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -2545,29 +2648,29 @@ class _MobileKeepAliveTileState extends State<_MobileKeepAliveTile> {
                   Row(
                     children: [
                       Container(
-                        width: 26,
-                        height: 26,
+                        width: 28,
+                        height: 28,
                         decoration: BoxDecoration(
                           color: (connected || _ignoringBatteryOptimizations)
                               ? mc.signalUpSoft
                               : Theme.of(context).colorScheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: MeridianRadius.rSm,
                         ),
                         alignment: Alignment.center,
                         child: Icon(
                           Icons.battery_saver_rounded,
-                          size: 15,
+                          size: MeridianIconSize.sm,
                           color: accent,
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: MeridianSpace.xs),
                       Expanded(
                         child: Text(
                           'VPN 保活',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: MeridianType.subtitle,
                             fontWeight: FontWeight.w600,
                             color: mc.inkPrimary,
                           ),
@@ -2575,8 +2678,8 @@ class _MobileKeepAliveTileState extends State<_MobileKeepAliveTile> {
                       ),
                       if (_requesting)
                         SizedBox(
-                          width: 11,
-                          height: 11,
+                          width: 12,
+                          height: 12,
                           child: CircularProgressIndicator(
                             strokeWidth: 1.5,
                             valueColor: AlwaysStoppedAnimation<Color>(
@@ -2589,20 +2692,20 @@ class _MobileKeepAliveTileState extends State<_MobileKeepAliveTile> {
                           _ignoringBatteryOptimizations
                               ? Icons.verified_rounded
                               : Icons.touch_app_rounded,
-                          size: 13,
+                          size: MeridianIconSize.xs,
                           color: _ignoringBatteryOptimizations
                               ? mc.signalUp
                               : mc.inkMuted,
                         ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: MeridianSpace.xxs),
                   Text(
                     'VPN 自动注入\n${_ignoringBatteryOptimizations ? '已忽略电池优化' : '建议忽略电池优化'}',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 10,
+                      fontSize: MeridianType.caption,
                       height: 1.25,
                       color: mc.inkMuted,
                     ),
@@ -2640,18 +2743,18 @@ class _MobilePerAppTile extends StatelessWidget {
     final mc = context.mc;
     return MeridianCard(
       surface: MeridianCardSurface.solid,
-      radius: 16,
+      radius: MeridianRadius.lg,
       padding: EdgeInsets.zero,
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: MeridianRadius.rLg,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: MeridianRadius.rLg,
           hoverColor: mc.surfaceHover,
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: MeridianSpace.allSm,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -2659,27 +2762,27 @@ class _MobilePerAppTile extends StatelessWidget {
                 Row(
                   children: [
                     Container(
-                      width: 26,
-                      height: 26,
+                      width: 28,
+                      height: 28,
                       decoration: BoxDecoration(
                         color: mc.accentSoft,
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: MeridianRadius.rSm,
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         Icons.apps_rounded,
-                        size: 15,
+                        size: MeridianIconSize.sm,
                         color: mc.accent,
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: MeridianSpace.xs),
                     Expanded(
                       child: Text(
                         '分应用代理',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: MeridianType.subtitle,
                           fontWeight: FontWeight.w600,
                           color: mc.inkPrimary,
                         ),
@@ -2687,17 +2790,20 @@ class _MobilePerAppTile extends StatelessWidget {
                     ),
                     Icon(
                       Icons.chevron_right_rounded,
-                      size: 16,
+                      size: MeridianIconSize.sm,
                       color: mc.inkMuted,
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: MeridianSpace.xs),
                 Text(
                   _summary,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: mc.inkMuted),
+                  style: TextStyle(
+                    fontSize: MeridianType.caption,
+                    color: mc.inkMuted,
+                  ),
                 ),
               ],
             ),
@@ -2725,10 +2831,10 @@ class _RoutingModeSelector extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final duration = MeridianMotion.duration(context, MeridianMotion.short2);
     return Container(
-      padding: const EdgeInsets.all(3),
+      padding: MeridianSpace.allXxs,
       decoration: BoxDecoration(
         color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: MeridianRadius.rMd,
         border: Border.all(color: mc.borderSubtle),
       ),
       child: Row(
@@ -2737,22 +2843,24 @@ class _RoutingModeSelector extends StatelessWidget {
             Expanded(
               child: Material(
                 color: Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: MeridianRadius.rSm,
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: MeridianRadius.rSm,
                   onTap: mode == value ? null : () => onChanged(mode),
                   child: AnimatedContainer(
                     duration: duration,
                     curve: MeridianMotion.standard,
-                    height: compact ? 28 : 30,
+                    height: compact ? 28 : 32,
                     alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: MeridianSpace.xxs,
+                    ),
                     decoration: BoxDecoration(
                       color: mode == value
                           ? (dark ? mc.accentSoft : mc.surface)
                           : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: MeridianRadius.rSm,
                       border: mode == value
                           ? Border.all(
                               color: mc.accent.withValues(
@@ -2767,7 +2875,7 @@ class _RoutingModeSelector extends StatelessWidget {
                         mode.label,
                         maxLines: 1,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: MeridianType.label,
                           fontWeight: mode == value
                               ? FontWeight.w700
                               : FontWeight.w500,
@@ -2802,29 +2910,29 @@ class _CurrentOutboundBar extends StatelessWidget {
 
     return MeridianCard(
       surface: MeridianCardSurface.glass,
-      radius: 16,
+      radius: MeridianRadius.lg,
       padding: EdgeInsets.zero,
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: MeridianRadius.rLg,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: MeridianRadius.rLg,
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
+            padding: MeridianSpace.allMd,
             child: Row(
               children: [
                 StrategyGroupAvatar(
                   tag: tag,
                   customIconKey: customIconKey,
                   groupType: matchedGroup?.type,
-                  size: 38,
-                  borderRadius: 12,
+                  size: 40,
+                  borderRadius: MeridianRadius.md,
                   backgroundColor: connected ? mc.signalUpSoft : mc.accentSoft,
                   iconColor: connected ? mc.signalUp : mc.accent,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: MeridianSpace.sm),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2832,9 +2940,12 @@ class _CurrentOutboundBar extends StatelessWidget {
                     children: [
                       Text(
                         '当前出口',
-                        style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                        style: TextStyle(
+                          fontSize: MeridianType.label,
+                          color: mc.inkMuted,
+                        ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: MeridianSpace.xxs),
                       Tooltip(
                         message: node?.endpointLabel ?? tag,
                         child: Text(
@@ -2842,7 +2953,7 @@ class _CurrentOutboundBar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: MeridianType.title,
                             fontWeight: FontWeight.w700,
                             color: mc.inkPrimary,
                           ),
@@ -2851,7 +2962,7 @@ class _CurrentOutboundBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: MeridianSpace.xs),
                 // 延迟只跟随 NodeLatencyNotifier，测速高频刷新不会牵动整张卡片。
                 ListenableBuilder(
                   listenable: controller.nodeLatency,
@@ -2862,8 +2973,12 @@ class _CurrentOutboundBar extends StatelessWidget {
                     testing: controller.isTestingTag(tag),
                   ),
                 ),
-                const SizedBox(width: 2),
-                Icon(Icons.chevron_right_rounded, size: 20, color: mc.inkMuted),
+                const SizedBox(width: MeridianSpace.xxs),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: MeridianIconSize.md,
+                  color: mc.inkMuted,
+                ),
               ],
             ),
           ),
@@ -2898,10 +3013,13 @@ class _ActiveLatencyChip extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: testing ? null : () => controller.testNodeDelay(tag),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+          padding: const EdgeInsets.symmetric(
+            horizontal: MeridianSpace.xs,
+            vertical: MeridianSpace.xs,
+          ),
           decoration: BoxDecoration(
             color: mc.latencyBg(delay),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: MeridianRadius.rSm,
             border: Border.all(
               color: hasDelay
                   ? mc.latencyColor(delay).withValues(alpha: 0.32)
@@ -2910,8 +3028,8 @@ class _ActiveLatencyChip extends StatelessWidget {
           ),
           child: testing
               ? SizedBox(
-                  width: 11,
-                  height: 11,
+                  width: 12,
+                  height: 12,
                   child: CircularProgressIndicator(
                     strokeWidth: 1.6,
                     valueColor: AlwaysStoppedAnimation<Color>(mc.accent),
@@ -2922,14 +3040,14 @@ class _ActiveLatencyChip extends StatelessWidget {
                   children: [
                     Icon(
                       Icons.speed_rounded,
-                      size: 15,
+                      size: MeridianIconSize.sm,
                       color: mc.latencyColor(delay),
                     ),
-                    const SizedBox(width: 3),
+                    const SizedBox(width: MeridianSpace.xxs),
                     Text(
                       hasDelay ? 'HTTP $delay ms' : '测速',
                       style: MeridianTheme.tabular(
-                        size: 12,
+                        size: MeridianType.label,
                         weight: FontWeight.w600,
                         color: mc.latencyColor(delay),
                       ),
@@ -3087,25 +3205,28 @@ class _AlertBanner extends StatelessWidget {
     final bg = isError ? mc.dangerSoft : mc.accentSoft;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.md,
+        vertical: MeridianSpace.sm,
+      ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: MeridianRadius.rMd,
         border: Border.all(color: fg.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
           Icon(
-            isError ? Icons.error_outline_rounded : Icons.info_outline_rounded,
-            size: 18,
+            isError ? Icons.error_rounded : Icons.info_rounded,
+            size: MeridianIconSize.md,
             color: fg,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: MeridianSpace.sm),
           Expanded(
             child: Text(
               message,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: MeridianType.label,
                 fontWeight: FontWeight.w500,
                 color: mc.inkPrimary,
               ),
@@ -3113,7 +3234,11 @@ class _AlertBanner extends StatelessWidget {
           ),
           IconButton(
             onPressed: onDismiss,
-            icon: Icon(Icons.close_rounded, size: 16, color: mc.inkSecondary),
+            icon: Icon(
+              Icons.close_rounded,
+              size: MeridianIconSize.sm,
+              color: mc.inkSecondary,
+            ),
             visualDensity: VisualDensity.compact,
             tooltip: '关闭提示',
           ),

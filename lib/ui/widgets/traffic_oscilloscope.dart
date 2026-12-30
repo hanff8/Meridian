@@ -63,9 +63,9 @@ class TrafficOscilloscope extends StatelessWidget {
     final isMobileCompact = MeridianTheme.isCompact(context);
     final isTight = compact || isMobileCompact;
     final cardPadding = compact
-        ? const EdgeInsets.symmetric(horizontal: 14, vertical: 12)
-        : EdgeInsets.all(isMobileCompact ? 16 : 20);
-    final chartHeight = isMobileCompact ? 125.0 : (compact ? 118.0 : 112.0);
+        ? MeridianSpace.allSm
+        : MeridianSpace.allMd;
+    final chartHeight = isMobileCompact ? 128.0 : (compact ? 120.0 : 112.0);
 
     Widget rate(
       String label,
@@ -78,16 +78,20 @@ class TrafficOscilloscope extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            width: isTight ? 32 : 36,
-            height: isTight ? 32 : 36,
+            width: MeridianSpace.xl,
+            height: MeridianSpace.xl,
             decoration: BoxDecoration(
               color: badgeBg,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: MeridianRadius.rSm,
             ),
             alignment: Alignment.center,
-            child: Icon(icon, size: isTight ? 17 : 18, color: color),
+            child: Icon(
+              icon,
+              size: isTight ? MeridianIconSize.sm : MeridianIconSize.md,
+              color: color,
+            ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: MeridianSpace.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -99,14 +103,16 @@ class TrafficOscilloscope extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 1),
+                const SizedBox(height: MeridianSpace.xxs),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
                     formatBytes(bps, perSecond: true),
                     style: MeridianTheme.tabular(
-                      size: isTight ? 20 : 24,
+                      size: isTight
+                          ? MeridianType.headline
+                          : MeridianType.display,
                       weight: FontWeight.w700,
                       color: colorScheme.onSurface,
                     ),
@@ -134,7 +140,7 @@ class TrafficOscilloscope extends StatelessWidget {
               bg: colorScheme.surfaceContainerHighest,
             ),
           ),
-          SizedBox(height: compact ? 10 : 16),
+          SizedBox(height: compact ? MeridianSpace.sm : MeridianSpace.md),
           Row(
             children: [
               rate(
@@ -144,7 +150,7 @@ class TrafficOscilloscope extends StatelessWidget {
                 mc.accentSoft,
                 Icons.south_west_rounded,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: MeridianSpace.sm),
               rate(
                 '上行',
                 currentUpBps,
@@ -154,7 +160,7 @@ class TrafficOscilloscope extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(height: compact ? 10 : 14),
+          SizedBox(height: compact ? MeridianSpace.sm : MeridianSpace.md),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -187,7 +193,7 @@ class TrafficOscilloscope extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: MeridianSpace.sm),
               SizedBox(
                 height: chartHeight,
                 child: Column(
@@ -221,7 +227,7 @@ class _ScaleLabel extends StatelessWidget {
     return Text(
       text,
       style: MeridianTheme.tabular(
-        size: 11,
+        size: MeridianType.caption,
         weight: FontWeight.w500,
         color: mc.inkMuted,
       ),
