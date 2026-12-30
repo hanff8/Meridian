@@ -69,7 +69,7 @@ void main() {
     expect(styled, findsWidgets);
     final style = tester.widget<AnimatedDefaultTextStyle>(styled.first).style;
     expect(style.fontFamily, 'MeridianSans');
-    expect(style.fontSize, 13.5);
+    expect(style.fontSize, 14.0);
 
     final rendered = tester.widget<RichText>(
       find

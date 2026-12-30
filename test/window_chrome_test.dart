@@ -538,7 +538,10 @@ void main() {
     final pillFinder = find.descendant(
       of: sidebarPanel,
       matching: find.byWidgetPredicate(
-        (w) => w is MeridianSpecularRim && w.highlighted && w.radius == 20,
+        (w) =>
+            w is MeridianSpecularRim &&
+            w.highlighted &&
+            w.radius == MeridianRadius.md,
       ),
     );
     expect(pillFinder, findsOneWidget);
@@ -586,7 +589,10 @@ void main() {
     final pillFinder = find.descendant(
       of: sidebarPanel,
       matching: find.byWidgetPredicate(
-        (w) => w is MeridianSpecularRim && w.highlighted && w.radius == 20,
+        (w) =>
+            w is MeridianSpecularRim &&
+            w.highlighted &&
+            w.radius == MeridianRadius.md,
       ),
     );
     expect(tester.getRect(sidebarPanel).width, 216.0);
@@ -755,7 +761,10 @@ void main() {
     final pillFinder = find.descendant(
       of: sidebarPanel,
       matching: find.byWidgetPredicate(
-        (w) => w is MeridianSpecularRim && w.highlighted && w.radius == 20,
+        (w) =>
+            w is MeridianSpecularRim &&
+            w.highlighted &&
+            w.radius == MeridianRadius.md,
       ),
     );
 
@@ -874,7 +883,10 @@ void main() {
           final dockRimFinder = find.descendant(
             of: sidebarPanel,
             matching: find.byWidgetPredicate(
-              (w) => w is MeridianSpecularRim && w.radius == 14,
+              (w) =>
+                  w is MeridianSpecularRim &&
+                  w.radius == MeridianRadius.md &&
+                  w.child is Container,
             ),
           );
           expect(dockRimFinder, findsOneWidget);

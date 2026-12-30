@@ -476,6 +476,16 @@ void main() {
       await pumpNodes(tester, controller, const Size(360, 800));
 
       // proxy 默认展开，auto 保持折叠；折叠标题栏仍给出当前节点与延迟。
+      // v2 间距与字号放大后，360×800 视口下 auto 卡片需先滚动入视口。
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('group-now-auto')),
+        120,
+        scrollable: find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pumpAndSettle();
       final autoNow = tester.widget<Text>(
         find.byKey(const ValueKey('group-now-auto')),
       );

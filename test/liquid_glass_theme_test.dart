@@ -115,8 +115,8 @@ void main() {
     });
 
     testWidgets('MeridianTheme 圆角令牌统一且缓存单例保持不变', (tester) async {
-      expect(MeridianTheme.radiusFloatingRail, 20.0);
-      expect(MeridianTheme.radiusStage, 18.0);
+      expect(MeridianTheme.radiusFloatingRail, 24.0);
+      expect(MeridianTheme.radiusStage, 16.0);
       expect(MeridianTheme.radiusCard, 16.0);
       expect(MeridianTheme.radiusControl, 12.0);
       expect(MeridianTheme.radiusBadge, 8.0);
