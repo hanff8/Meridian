@@ -245,7 +245,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
     if (AppSettings.isMobileHost) return _buildMobileReadOnly(context);
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(22),
+      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -267,7 +267,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           MeridianAnimatedVisibility(
             visible: _error != null,
             child: Padding(
@@ -302,7 +302,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
             hasBackup: _hasBackup,
             onRollback: _hasBackup ? _rollback : null,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           for (final channel in CoreChannel.values) ...[
             _ChannelCard(
               channel: channel,
@@ -318,7 +318,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
             ),
             if (channel != CoreChannel.values.last) const SizedBox(height: 12),
           ],
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           _DownloadOptionsCard(
             viaProxy: _viaProxy,
             proxyPort: widget.controller.settings.mixedPort,
@@ -332,7 +332,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
                       mirrorPrefix: _mirrorCtrl.text.trim(),
                     ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           _SourceCard(
             controller: _repoCtrl,
             onSave: _downloading ? null : _saveRepo,
@@ -353,7 +353,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
     final version =
         status.coreVersion.isEmpty ? '随应用打包' : status.coreVersion;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(22),
+      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -361,7 +361,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
             title: '核心管理',
             subtitle: '移动端内核随安装包分发，仅展示只读版本信息',
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           MeridianCard(
             radius: 12,
             padding: const EdgeInsets.all(16),
@@ -375,9 +375,9 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
                 ),
                 const SizedBox(height: 12),
                 _MobileInfoLine(label: '驱动', value: status.driverName),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 _MobileInfoLine(label: 'sing-box', value: version),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 FutureBuilder<String>(
                   future: widget.controller.mobileEngine.getDeviceAbi(),
                   builder: (context, snapshot) => _MobileInfoLine(
@@ -387,7 +387,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
                         : '由原生端提供',
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 const _MobileInfoLine(
                   label: '编译特性',
                   value:
@@ -396,7 +396,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
                 const SizedBox(height: 12),
                 Text(
                   '下载、替换与回滚按钮在移动端不可用。',
-                  style: TextStyle(fontSize: 11, color: mc.inkMuted),
+                  style: TextStyle(fontSize: 12, color: mc.inkMuted),
                 ),
               ],
             ),
@@ -453,7 +453,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
         maxWidth: 460,
         content: SelectableText(
           path,
-          style: MeridianTheme.mono(size: 12.5, color: ctx.mc.inkPrimary),
+          style: MeridianTheme.mono(size: 12, color: ctx.mc.inkPrimary),
         ),
         actions: [
           TextButton(
@@ -475,7 +475,7 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
         maxWidth: 460,
         content: SelectableText(
           url,
-          style: MeridianTheme.mono(size: 12.5, color: ctx.mc.inkPrimary),
+          style: MeridianTheme.mono(size: 12, color: ctx.mc.inkPrimary),
         ),
         actions: [
           TextButton(
@@ -500,24 +500,24 @@ class _Banner extends StatelessWidget {
     final fg = isError ? mc.danger : mc.signalUp;
     final bg = isError ? mc.dangerSoft : mc.signalUpSoft;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: fg.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
           Icon(
-            isError ? Icons.error_outline_rounded : Icons.check_circle_outline,
-            size: 17,
+            isError ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded,
+            size: 16,
             color: fg,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
               message,
-              style: TextStyle(fontSize: 12.5, color: mc.inkPrimary),
+              style: TextStyle(fontSize: 12, color: mc.inkPrimary),
             ),
           ),
         ],
@@ -570,7 +570,7 @@ class _InstalledCard extends StatelessWidget {
                     ),
                     child: const Text(
                       '查看路径',
-                      style: TextStyle(fontSize: 12.5),
+                      style: TextStyle(fontSize: 12),
                     ),
                   )
                 : null,
@@ -580,25 +580,24 @@ class _InstalledCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: 12,
-                vertical: 14,
+                vertical: 16,
               ),
               decoration: BoxDecoration(
                 color: mc.surfaceRecessed,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: mc.borderSubtle),
+                borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
                 children: [
                   Icon(
-                    Icons.download_outlined,
-                    size: 17,
+                    Icons.download_rounded,
+                    size: 16,
                     color: mc.inkMuted,
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       '尚未安装核心，请从下方任一通道下载',
-                      style: TextStyle(fontSize: 12.5, color: mc.inkMuted),
+                      style: TextStyle(fontSize: 12, color: mc.inkMuted),
                     ),
                   ),
                 ],
@@ -615,12 +614,12 @@ class _InstalledCard extends StatelessWidget {
                           ? '未知版本'
                           : 'v${installed!.version}',
                       style: MeridianTheme.mono(
-                        size: 17,
+                        size: 16,
                         weight: FontWeight.w600,
                         color: mc.inkPrimary,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 12),
                     MeridianPill(
                       text: _formatSize(installed!.sizeBytes),
                       fg: mc.inkSecondary,
@@ -632,13 +631,13 @@ class _InstalledCard extends StatelessWidget {
                   installed!.path,
                   maxLines: 2,
                   style: MeridianTheme.mono(
-                    size: 11,
+                    size: 12,
                     color: mc.inkMuted,
                   ),
                 ),
                 if (status == CoreUpdateStatus.updateAvailable &&
                     latest != null) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Text(
                     '可更新至 v${latest!.version}（${latest!.tag}）',
                     style: TextStyle(
@@ -649,7 +648,7 @@ class _InstalledCard extends StatelessWidget {
                   ),
                 ],
                 if (hasBackup && onRollback != null) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: OutlinedButton.icon(
@@ -657,7 +656,7 @@ class _InstalledCard extends StatelessWidget {
                       icon: const Icon(Icons.restore_rounded, size: 16),
                       label: const Text(
                         '回滚到上一版本',
-                        style: TextStyle(fontSize: 12.5),
+                        style: TextStyle(fontSize: 12),
                       ),
                       style: OutlinedButton.styleFrom(
                         visualDensity: VisualDensity.compact,
@@ -733,16 +732,16 @@ class _ChannelCard extends StatelessWidget {
                 height: 26,
                 decoration: BoxDecoration(
                   color: tint.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 alignment: Alignment.center,
                 child: Icon(
-                  isAlpha ? Icons.science_outlined : Icons.verified_outlined,
-                  size: 15,
+                  isAlpha ? Icons.science_rounded : Icons.verified_rounded,
+                  size: 16,
                   color: tint,
                 ),
               ),
-              const SizedBox(width: 9),
+              const SizedBox(width: 8),
               Text(
                 channel.label,
                 style: TextStyle(
@@ -763,7 +762,7 @@ class _ChannelCard extends StatelessWidget {
           if (rel == null)
             Text(
               '未获取到该通道的发布信息',
-              style: TextStyle(fontSize: 12.5, color: mc.inkMuted),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
             )
           else ...[
             Row(
@@ -773,16 +772,16 @@ class _ChannelCard extends StatelessWidget {
                 Text(
                   rel.tag,
                   style: MeridianTheme.mono(
-                    size: 15,
+                    size: 16,
                     weight: FontWeight.w600,
                     color: mc.inkPrimary,
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 if (rel.publishedAt != null)
                   Text(
                     _formatDate(rel.publishedAt!),
-                    style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
                   ),
                 const Spacer(),
                 if (installedVersion.isNotEmpty &&
@@ -795,7 +794,7 @@ class _ChannelCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             if (busy && progress != null) ...[
               LinearProgressIndicator(
                 value: progress!.totalBytes > 0 ? progress!.ratio : null,
@@ -805,12 +804,12 @@ class _ChannelCard extends StatelessWidget {
                     Theme.of(context).colorScheme.secondaryContainer,
                 color: tint,
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 progress!.label,
-                style: MeridianTheme.mono(size: 11, color: mc.inkMuted),
+                style: MeridianTheme.mono(size: 12, color: mc.inkMuted),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
             ],
             Wrap(
               spacing: 8,
@@ -830,7 +829,7 @@ class _ChannelCard extends StatelessWidget {
                 ),
                 OutlinedButton.icon(
                   onPressed: () => onOpenUrl(rel.htmlUrl),
-                  icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
                   label: const Text('发布页'),
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -868,13 +867,13 @@ class _MobileInfoLine extends StatelessWidget {
           width: 72,
           child: Text(
             label,
-            style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+            style: TextStyle(fontSize: 12, color: mc.inkSecondary),
           ),
         ),
         Expanded(
           child: Text(
             value,
-            style: MeridianTheme.mono(size: 11.5, color: mc.inkPrimary),
+            style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
           ),
         ),
       ],
@@ -908,11 +907,11 @@ class _DownloadOptionsCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           MeridianSectionHeader(
-            icon: Icons.download_for_offline_outlined,
+            icon: Icons.download_for_offline_rounded,
             iconColor: mc.accent,
             title: '下载选项',
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -923,16 +922,16 @@ class _DownloadOptionsCard extends StatelessWidget {
                     Text(
                       '通过当前代理下载',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: mc.inkPrimary,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Text(
                       '经本机 Mixed 入站 127.0.0.1:$proxyPort 访问 GitHub',
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         height: 1.5,
                         color: mc.inkSecondary,
                       ),
@@ -949,7 +948,7 @@ class _DownloadOptionsCard extends StatelessWidget {
           const SizedBox(height: 12),
           TextField(
             controller: mirrorController,
-            style: MeridianTheme.mono(size: 12.5),
+            style: MeridianTheme.mono(size: 12),
             decoration: const InputDecoration(
               labelText: '自定义 GitHub 镜像加速前缀（可选）',
               hintText: 'https://ghproxy.net/',
@@ -1000,23 +999,23 @@ class _SourceCard extends StatelessWidget {
             iconColor: mc.accent,
             title: '核心来源',
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Text(
             'GitHub 仓库，格式 owner/repo。默认官方 '
             '${CoreDownloadService.defaultRepo}，可改为镜像或 fork。',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               height: 1.5,
               color: mc.inkMuted,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: TextField(
                   controller: controller,
-                  style: MeridianTheme.mono(size: 12.5),
+                  style: MeridianTheme.mono(size: 12),
                   decoration: const InputDecoration(
                     hintText: 'SagerNet/sing-box',
                     isDense: true,

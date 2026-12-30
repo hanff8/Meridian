@@ -39,14 +39,14 @@ class AppTitleBar extends StatelessWidget {
           message: '外观与主题',
           child: GlassIconButton(
             size: 32,
-            iconSize: 17,
+            iconSize: MeridianIconSize.sm,
             shape: GlassIconButtonShape.circle,
             useOwnLayer: false,
             onPressed: () => _openThemeGallery(context, ctrl),
-            icon: Icon(Icons.palette_outlined, color: mc.accent),
+            icon: Icon(Icons.palette_rounded, color: mc.accent),
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: MeridianSpace.xs),
         ValueListenableBuilder<bool>(
           valueListenable: ctrl.darkModeListenable,
           builder: (context, darkMode, _) {
@@ -54,7 +54,7 @@ class AppTitleBar extends StatelessWidget {
               message: darkMode ? '切换浅色主题' : '切换暗色主题',
               child: GlassIconButton(
                 size: 32,
-                iconSize: 17,
+                iconSize: MeridianIconSize.sm,
                 shape: GlassIconButtonShape.circle,
                 useOwnLayer: false,
                 onPressed: ctrl.toggleDarkMode,
@@ -77,8 +77,8 @@ class AppTitleBar extends StatelessWidget {
                   ),
                   child: Icon(
                     darkMode
-                        ? Icons.light_mode_outlined
-                        : Icons.dark_mode_outlined,
+                        ? Icons.light_mode_rounded
+                        : Icons.dark_mode_rounded,
                     key: ValueKey<bool>(darkMode),
                     color: mc.inkPrimary,
                   ),
@@ -116,15 +116,15 @@ class AppTitleBar extends StatelessWidget {
             tooltip: '外观与主题',
             onPressed: () => _openThemeGallery(context, ctrl),
             visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 34, height: 32),
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
             padding: EdgeInsets.zero,
             icon: Icon(
-              Icons.palette_outlined,
-              size: 18,
+              Icons.palette_rounded,
+              size: MeridianIconSize.md,
               color: isGlass ? colorScheme.primary : mc.inkSecondary,
             ),
           ),
-          const SizedBox(width: 2),
+          const SizedBox(width: MeridianSpace.xxs),
           ValueListenableBuilder<bool>(
             valueListenable: ctrl.darkModeListenable,
             builder: (context, darkMode, _) {
@@ -133,7 +133,7 @@ class AppTitleBar extends StatelessWidget {
                 onPressed: ctrl.toggleDarkMode,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints.tightFor(
-                  width: 34,
+                  width: 32,
                   height: 32,
                 ),
                 padding: EdgeInsets.zero,
@@ -156,10 +156,10 @@ class AppTitleBar extends StatelessWidget {
                   ),
                   child: Icon(
                     darkMode
-                        ? Icons.light_mode_outlined
-                        : Icons.dark_mode_outlined,
+                        ? Icons.light_mode_rounded
+                        : Icons.dark_mode_rounded,
                     key: ValueKey<bool>(darkMode),
-                    size: 18.5,
+                    size: MeridianIconSize.md,
                     color: mc.inkSecondary,
                   ),
                 ),
@@ -188,12 +188,12 @@ class AppTitleBar extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       const MeridianBrandMark(size: 28),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: MeridianSpace.sm),
                       Text(
                         title,
                         style: TextStyle(
                           fontFamily: theme.textTheme.titleMedium?.fontFamily,
-                          fontSize: 17,
+                          fontSize: MeridianType.title,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.2,
                           color: mc.inkPrimary,
@@ -212,10 +212,10 @@ class AppTitleBar extends StatelessWidget {
                 child: Center(
                   child: glassButtons != null
                       ? MeridianGlassControlGroup(
-                          radius: 999,
+                          radius: MeridianRadius.full,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 2,
+                            horizontal: MeridianSpace.xxs,
+                            vertical: MeridianSpace.xxs,
                           ),
                           showShadow: false,
                           child: glassButtons,
@@ -228,8 +228,8 @@ class AppTitleBar extends StatelessWidget {
                           ),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
+                              horizontal: MeridianSpace.xxs,
+                              vertical: MeridianSpace.xxs,
                             ),
                             child: actionButtons,
                           ),

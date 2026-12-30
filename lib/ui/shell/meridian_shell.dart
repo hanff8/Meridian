@@ -152,7 +152,7 @@ class _MeridianShellState extends State<MeridianShell> {
               title: Text(
                 tab.label,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: MeridianType.title,
                   fontWeight: FontWeight.w600,
                   color: mc.inkPrimary,
                 ),
@@ -315,7 +315,7 @@ class _MeridianShellState extends State<MeridianShell> {
                               child: Column(
                                 children: [
                                   if (!kIsWeb && Platform.isMacOS)
-                                    const SizedBox(height: 10),
+                                    const SizedBox(height: MeridianSpace.sm),
                                   Expanded(
                                     child: RepaintBoundary(
                                       child: _TabStage(
@@ -387,27 +387,27 @@ class _MeridianShellState extends State<MeridianShell> {
             surfaceTintColor: Colors.transparent,
             elevation: 0,
             toolbarHeight: 56,
-            titleSpacing: 14,
+            titleSpacing: MeridianSpace.md,
             // 360dp 窄屏下「品牌名 + 状态胶囊」会撑破 AppBar title，
             // 因此两者都可收缩，状态胶囊在极窄时省略文字。
             title: Row(
               children: [
-                const MeridianBrandMark(size: 30),
-                const SizedBox(width: 8),
+                const MeridianBrandMark(size: 28),
+                const SizedBox(width: MeridianSpace.xs),
                 Flexible(
                   child: Text(
                     'Meridian',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 19,
+                      fontSize: MeridianType.headline,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.2,
                       color: mc.inkPrimary,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: MeridianSpace.xs),
                 Flexible(
                   flex: 0,
                   child: ListenableBuilder(
@@ -453,10 +453,10 @@ class _MeridianShellState extends State<MeridianShell> {
                     ),
                     child: Icon(
                       darkMode
-                          ? Icons.light_mode_outlined
-                          : Icons.dark_mode_outlined,
+                          ? Icons.light_mode_rounded
+                          : Icons.dark_mode_rounded,
                       key: ValueKey<bool>(darkMode),
-                      size: 21,
+                      size: MeridianIconSize.md,
                     ),
                   ),
                 ),
@@ -501,22 +501,22 @@ class _MeridianShellState extends State<MeridianShell> {
                         _openTab(_mobilePrimaryTabs[idx]),
                     destinations: const [
                       NavigationDestination(
-                        icon: Icon(Icons.grid_view_outlined),
+                        icon: Icon(Icons.grid_view_rounded),
                         selectedIcon: Icon(Icons.grid_view_rounded),
                         label: '控制台',
                       ),
                       NavigationDestination(
-                        icon: Icon(Icons.hub_outlined),
+                        icon: Icon(Icons.hub_rounded),
                         selectedIcon: Icon(Icons.hub_rounded),
                         label: '策略组',
                       ),
                       NavigationDestination(
-                        icon: Icon(Icons.layers_outlined),
+                        icon: Icon(Icons.layers_rounded),
                         selectedIcon: Icon(Icons.layers_rounded),
                         label: '配置',
                       ),
                       NavigationDestination(
-                        icon: Icon(Icons.widgets_outlined),
+                        icon: Icon(Icons.widgets_rounded),
                         selectedIcon: Icon(Icons.widgets_rounded),
                         label: '工具',
                       ),
@@ -568,10 +568,10 @@ class _MobileNavSpec {
 }
 
 const List<_MobileNavSpec> _mobileNavSpecs = <_MobileNavSpec>[
-  _MobileNavSpec(Icons.grid_view_outlined, Icons.grid_view_rounded, '控制台'),
-  _MobileNavSpec(Icons.hub_outlined, Icons.hub_rounded, '策略组'),
-  _MobileNavSpec(Icons.layers_outlined, Icons.layers_rounded, '配置'),
-  _MobileNavSpec(Icons.widgets_outlined, Icons.widgets_rounded, '工具'),
+  _MobileNavSpec(Icons.grid_view_rounded, Icons.grid_view_rounded, '控制台'),
+  _MobileNavSpec(Icons.hub_rounded, Icons.hub_rounded, '策略组'),
+  _MobileNavSpec(Icons.layers_rounded, Icons.layers_rounded, '配置'),
+  _MobileNavSpec(Icons.widgets_rounded, Icons.widgets_rounded, '工具'),
 ];
 
 /// Liquid Glass 移动端悬浮圆角玻璃底栏：单个 [MeridianGlassChromePanel]
@@ -639,10 +639,15 @@ class _MobileGlassNavBarState extends State<_MobileGlassNavBar>
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        padding: const EdgeInsets.fromLTRB(
+          MeridianSpace.md,
+          0,
+          MeridianSpace.md,
+          MeridianSpace.sm,
+        ),
         child: MeridianGlassChromePanel(
-          radius: 34,
-          padding: const EdgeInsets.all(5),
+          radius: MeridianRadius.xl,
+          padding: MeridianSpace.allXxs,
           child: Stack(
             children: [
               Positioned.fill(
@@ -673,7 +678,7 @@ class _MobileGlassNavBarState extends State<_MobileGlassNavBar>
                           scaleY: squashY,
                           alignment: Alignment.center,
                           child: MeridianSpecularRim(
-                            radius: 28,
+                            radius: MeridianRadius.xl,
                             dark: dark,
                             highlighted: true,
                             accent: mc.accent,
@@ -785,7 +790,10 @@ class _MobileGlassNavItemState extends State<_MobileGlassNavItem> {
           duration: shortDuration,
           curve: MeridianMotion.standard,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 5),
+            padding: const EdgeInsets.symmetric(
+              vertical: MeridianSpace.xs,
+              horizontal: MeridianSpace.xxs,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -801,12 +809,12 @@ class _MobileGlassNavItemState extends State<_MobileGlassNavItem> {
                       widget.selected
                           ? widget.spec.selectedIcon
                           : widget.spec.icon,
-                      size: 22,
+                      size: MeridianIconSize.md,
                       color: color ?? fg,
                     ),
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: MeridianSpace.xxs),
                 AnimatedDefaultTextStyle(
                   duration: emphasisDuration,
                   curve: MeridianMotion.standard,
@@ -814,7 +822,7 @@ class _MobileGlassNavItemState extends State<_MobileGlassNavItem> {
                       (Theme.of(context).textTheme.bodyMedium ??
                               DefaultTextStyle.of(context).style)
                           .copyWith(
-                            fontSize: 11.5,
+                            fontSize: MeridianType.label,
                             height: 1.1,
                             fontWeight: widget.selected
                                 ? FontWeight.w700
@@ -1394,13 +1402,15 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
 
         final Widget pillSurface = isGlass
             ? MeridianSpecularRim(
-                radius: 20,
+                radius: MeridianRadius.md,
                 dark: isDark,
                 highlighted: true,
                 accent: colorScheme.primary,
                 child: DecoratedBox(
                   decoration: ShapeDecoration(
-                    shape: const StadiumBorder(),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: MeridianRadius.rMd,
+                    ),
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -1427,7 +1437,9 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
             : DecoratedBox(
                 decoration: ShapeDecoration(
                   color: colorScheme.secondaryContainer,
-                  shape: const StadiumBorder(),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: MeridianRadius.rMd,
+                  ),
                 ),
               );
 
@@ -1475,8 +1487,8 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
 
         return Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: isCompact ? 8 : 10,
-            vertical: 10,
+            horizontal: isCompact ? MeridianSpace.xs : MeridianSpace.sm,
+            vertical: MeridianSpace.sm,
           ),
           child: ListenableBuilder(
             listenable: controller,
@@ -1486,14 +1498,14 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
               final monitorItems = <_NavItemSpec>[
                 const _NavItemSpec(
                   tab: MeridianTab.dashboard,
-                  icon: Icons.grid_view_outlined,
+                  icon: Icons.grid_view_rounded,
                   selectedIcon: Icons.grid_view_rounded,
                   label: '控制台',
                 ),
                 _NavItemSpec(
                   tab: MeridianTab.nodes,
-                  icon: Icons.account_tree_outlined,
-                  selectedIcon: Icons.account_tree_rounded,
+                  icon: Icons.hub_rounded,
+                  selectedIcon: Icons.hub_rounded,
                   label: '策略组',
                   badge: '${controller.displayGroups.length}',
                 ),
@@ -1532,7 +1544,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                 ),
                 _NavItemSpec(
                   tab: MeridianTab.kernelConfigs,
-                  icon: Icons.layers_outlined,
+                  icon: Icons.layers_rounded,
                   selectedIcon: Icons.layers_rounded,
                   label: '内核配置',
                   badge: '${controller.kernelConfigs.length}',
@@ -1545,20 +1557,20 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                 ),
                 _NavItemSpec(
                   tab: MeridianTab.ruleSets,
-                  icon: Icons.rule_folder_outlined,
+                  icon: Icons.rule_folder_rounded,
                   selectedIcon: Icons.rule_folder_rounded,
                   label: '规则集',
                   badge: '${controller.settings.routeRuleSets.length}',
                 ),
                 const _NavItemSpec(
                   tab: MeridianTab.templateDeploy,
-                  icon: Icons.cloud_upload_outlined,
+                  icon: Icons.cloud_upload_rounded,
                   selectedIcon: Icons.cloud_upload_rounded,
                   label: '模板与部署',
                 ),
                 const _NavItemSpec(
                   tab: MeridianTab.substore,
-                  icon: Icons.dns_outlined,
+                  icon: Icons.dns_rounded,
                   selectedIcon: Icons.dns_rounded,
                   label: 'Sub-Store',
                 ),
@@ -1567,7 +1579,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
               const systemItems = <_NavItemSpec>[
                 _NavItemSpec(
                   tab: MeridianTab.settings,
-                  icon: Icons.settings_outlined,
+                  icon: Icons.settings_rounded,
                   selectedIcon: Icons.settings_rounded,
                   label: '设置',
                 ),
@@ -1579,20 +1591,20 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                   // Header row with subtle label and collapse/expand button
                   if (isCompact)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.only(bottom: MeridianSpace.xs),
                       child: Center(
                         child: IconButton(
                           tooltip: '展开侧边栏',
                           onPressed: widget.onToggleCollapse,
                           visualDensity: VisualDensity.compact,
                           constraints: const BoxConstraints.tightFor(
-                            width: 36,
-                            height: 34,
+                            width: 32,
+                            height: 32,
                           ),
                           padding: EdgeInsets.zero,
                           icon: Icon(
                             Icons.keyboard_double_arrow_right_rounded,
-                            size: 18,
+                            size: MeridianIconSize.md,
                             color: colorScheme.onSurfaceVariant,
                           ),
                         ),
@@ -1600,7 +1612,12 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                     )
                   else
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 2, 8),
+                      padding: const EdgeInsets.fromLTRB(
+                        MeridianSpace.sm,
+                        0,
+                        MeridianSpace.xxs,
+                        MeridianSpace.xs,
+                      ),
                       child: Row(
                         children: [
                           Expanded(
@@ -1609,7 +1626,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: MeridianType.label,
                                 fontWeight: FontWeight.w600,
                                 letterSpacing: 0.4,
                                 color: colorScheme.onSurfaceVariant.withValues(
@@ -1629,7 +1646,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                             padding: EdgeInsets.zero,
                             icon: Icon(
                               Icons.keyboard_double_arrow_left_rounded,
-                              size: 18,
+                              size: MeridianIconSize.md,
                               color: colorScheme.onSurfaceVariant,
                             ),
                           ),
@@ -1639,7 +1656,9 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                   Expanded(
                     child: SingleChildScrollView(
                       padding: isGlass
-                          ? const EdgeInsets.symmetric(vertical: 2)
+                          ? const EdgeInsets.symmetric(
+                              vertical: MeridianSpace.xxs,
+                            )
                           : EdgeInsets.zero,
                       child: Stack(
                         key: _navStackKey,
@@ -1656,7 +1675,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                             children: [
                               if (!isCompact) ...[
                                 const _SidebarSectionLabel(label: '运行监控'),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: MeridianSpace.xs),
                               ],
                               for (final item in monitorItems) ...[
                                 _SidebarNavButton(
@@ -1672,12 +1691,12 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                                   compact: isCompact,
                                   onTap: () => widget.onSelect(item.tab),
                                 ),
-                                const SizedBox(height: 3),
+                                const SizedBox(height: MeridianSpace.xxs),
                               ],
                               if (isCompact)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
-                                    vertical: 8,
+                                    vertical: MeridianSpace.xs,
                                   ),
                                   child: Center(
                                     child: Container(
@@ -1688,9 +1707,9 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                                   ),
                                 )
                               else ...[
-                                const SizedBox(height: 18),
+                                const SizedBox(height: MeridianSpace.md),
                                 const _SidebarSectionLabel(label: '配置与工具'),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: MeridianSpace.xs),
                               ],
                               for (final item in configItems) ...[
                                 _SidebarNavButton(
@@ -1706,12 +1725,12 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                                   compact: isCompact,
                                   onTap: () => widget.onSelect(item.tab),
                                 ),
-                                const SizedBox(height: 3),
+                                const SizedBox(height: MeridianSpace.xxs),
                               ],
                               if (isCompact)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
-                                    vertical: 8,
+                                    vertical: MeridianSpace.xs,
                                   ),
                                   child: Center(
                                     child: Container(
@@ -1722,9 +1741,9 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                                   ),
                                 )
                               else ...[
-                                const SizedBox(height: 18),
+                                const SizedBox(height: MeridianSpace.md),
                                 const _SidebarSectionLabel(label: '系统'),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: MeridianSpace.xs),
                               ],
                               for (final item in systemItems) ...[
                                 _SidebarNavButton(
@@ -1740,7 +1759,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                                   compact: isCompact,
                                   onTap: () => widget.onSelect(item.tab),
                                 ),
-                                const SizedBox(height: 3),
+                                const SizedBox(height: MeridianSpace.xxs),
                               ],
                             ],
                           ),
@@ -1748,7 +1767,7 @@ class _DesktopSidebarState extends State<_DesktopSidebar>
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: MeridianSpace.sm),
                   // Bottom Live Telemetry Status Dock
                   RepaintBoundary(
                     child: _SidebarStatusDock(
@@ -1944,17 +1963,20 @@ class _NavBadgePill extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.xs,
+        vertical: MeridianSpace.xxs,
+      ),
       decoration: ShapeDecoration(
         color: selected
             ? colorScheme.primary.withValues(alpha: 0.14)
             : colorScheme.surfaceContainerHighest,
-        shape: const StadiumBorder(),
+        shape: const RoundedRectangleBorder(borderRadius: MeridianRadius.rSm),
       ),
       child: Text(
         text,
         style: MeridianTheme.tabular(
-          size: 11.5,
+          size: MeridianType.label,
           weight: selected ? FontWeight.w700 : FontWeight.w600,
           color: selected
               ? colorScheme.onSecondaryContainer
@@ -1993,7 +2015,7 @@ class _SidebarStatusDock extends StatelessWidget {
 
     final decoration = isGlass
         ? BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: MeridianRadius.rMd,
             gradient: isDark
                 ? LinearGradient(
                     begin: Alignment.topLeft,
@@ -2027,7 +2049,7 @@ class _SidebarStatusDock extends StatelessWidget {
             color: isDark
                 ? colorScheme.surfaceContainer
                 : colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: MeridianRadius.rMd,
             border: Border.all(
               color: colorScheme.outlineVariant.withValues(alpha: 0.72),
             ),
@@ -2046,7 +2068,7 @@ class _SidebarStatusDock extends StatelessWidget {
     Widget wrapGlassRim(Widget card) {
       if (!isGlass) return card;
       return MeridianSpecularRim(
-        radius: 14,
+        radius: MeridianRadius.md,
         dark: isDark,
         highlighted: connected,
         accent: dockAccent,
@@ -2060,7 +2082,7 @@ class _SidebarStatusDock extends StatelessWidget {
             '${controller.lifecycleState.label} · :${controller.effectiveMixedPort}',
         child: wrapGlassRim(
           Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.symmetric(vertical: MeridianSpace.sm),
             decoration: decoration,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -2079,10 +2101,10 @@ class _SidebarStatusDock extends StatelessWidget {
                     boxShadow: statusDotShadows,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: MeridianSpace.xs),
                 Icon(
                   Icons.speed_rounded,
-                  size: 15,
+                  size: MeridianIconSize.sm,
                   color: connected ? mc.accent : colorScheme.onSurfaceVariant,
                 ),
               ],
@@ -2098,23 +2120,27 @@ class _SidebarStatusDock extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: isGlass
           ? MeridianTheme.tabular(
-              size: 11.5,
+              size: MeridianType.label,
               weight: FontWeight.w600,
               color: isDark
                   ? Colors.white.withValues(alpha: 0.86)
                   : colorScheme.onSurface.withValues(alpha: 0.82),
             )
           : MeridianTheme.tabular(
-              size: 12,
+              size: MeridianType.label,
               color: colorScheme.onSurfaceVariant,
             ),
     );
 
     final Widget portBadge = isGlass
         ? Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 1.5),
+            padding: const EdgeInsets.symmetric(
+              horizontal: MeridianSpace.xs,
+              vertical: MeridianSpace.xxs,
+            ),
             decoration: ShapeDecoration(
-              shape: StadiumBorder(
+              shape: RoundedRectangleBorder(
+                borderRadius: MeridianRadius.rSm,
                 side: BorderSide(
                   color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.68),
                   width: 0.75,
@@ -2135,7 +2161,7 @@ class _SidebarStatusDock extends StatelessWidget {
 
     return wrapGlassRim(
       Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        padding: MeridianSpace.allSm,
         decoration: decoration,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2148,32 +2174,32 @@ class _SidebarStatusDock extends StatelessWidget {
                     MeridianMotion.medium1,
                   ),
                   curve: MeridianMotion.standard,
-                  width: 7.5,
-                  height: 7.5,
+                  width: 8,
+                  height: 8,
                   decoration: BoxDecoration(
                     color: connected ? mc.signalUp : mc.inkMuted,
                     shape: BoxShape.circle,
                     boxShadow: statusDotShadows,
                   ),
                 ),
-                const SizedBox(width: 7),
+                const SizedBox(width: MeridianSpace.xs),
                 Expanded(
                   child: Text(
                     controller.lifecycleState.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: MeridianType.label,
                       fontWeight: FontWeight.w600,
                       color: colorScheme.onSurface,
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: MeridianSpace.xxs),
                 Flexible(flex: 0, child: portBadge),
               ],
             ),
-            const SizedBox(height: 9),
+            const SizedBox(height: MeridianSpace.xs),
             Divider(
               height: 1,
               color: isGlass
@@ -2182,7 +2208,7 @@ class _SidebarStatusDock extends StatelessWidget {
                         : Colors.black.withValues(alpha: 0.08))
                   : colorScheme.outlineVariant,
             ),
-            const SizedBox(height: 9),
+            const SizedBox(height: MeridianSpace.xs),
             RepaintBoundary(
               child: _SidebarThroughputRow(telemetry: controller.telemetry),
             ),
@@ -2253,28 +2279,36 @@ class _SidebarThroughputRowState extends State<_SidebarThroughputRow> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.south_rounded, size: 12, color: mc.accent),
-              const SizedBox(width: 4),
+              Icon(
+                Icons.south_rounded,
+                size: MeridianIconSize.xs,
+                color: mc.accent,
+              ),
+              const SizedBox(width: MeridianSpace.xxs),
               Text(
                 formatBytes(_downBps, perSecond: true),
                 style: MeridianTheme.mono(
-                  size: 11,
+                  size: MeridianType.caption,
                   weight: FontWeight.w600,
                   color: mc.accent,
                 ),
               ),
             ],
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: MeridianSpace.sm),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.north_rounded, size: 12, color: mc.signalUp),
-              const SizedBox(width: 4),
+              Icon(
+                Icons.north_rounded,
+                size: MeridianIconSize.xs,
+                color: mc.signalUp,
+              ),
+              const SizedBox(width: MeridianSpace.xxs),
               Text(
                 formatBytes(_upBps, perSecond: true),
                 style: MeridianTheme.mono(
-                  size: 11,
+                  size: MeridianType.caption,
                   weight: FontWeight.w600,
                   color: mc.signalUp,
                 ),
@@ -2296,11 +2330,11 @@ class _SidebarSectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      padding: const EdgeInsets.symmetric(horizontal: MeridianSpace.sm),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11.5,
+          fontSize: MeridianType.label,
           fontWeight: FontWeight.w600,
           letterSpacing: 0.4,
           color: colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
@@ -2423,7 +2457,10 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
               height: 40,
               decoration: ShapeDecoration(
                 color: showFallbackBg ? selectedBg : Colors.transparent,
-                shape: StadiumBorder(side: selectedBorderSide),
+                shape: RoundedRectangleBorder(
+                  borderRadius: MeridianRadius.rMd,
+                  side: selectedBorderSide,
+                ),
               ),
               child: AnimatedScale(
                 scale: _pressed ? 0.97 : 1.0,
@@ -2431,13 +2468,17 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
                 curve: MeridianMotion.standard,
                 child: Material(
                   color: Colors.transparent,
-                  shape: const StadiumBorder(),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: MeridianRadius.rMd,
+                  ),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: widget.onTap,
                     onHighlightChanged: _setPressed,
                     hoverColor: hoverColor,
-                    customBorder: const StadiumBorder(),
+                    customBorder: const RoundedRectangleBorder(
+                      borderRadius: MeridianRadius.rMd,
+                    ),
                     child: Center(child: iconWidget),
                   ),
                 ),
@@ -2457,7 +2498,10 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
         curve: MeridianMotion.standard,
         decoration: ShapeDecoration(
           color: showFallbackBg ? selectedBg : Colors.transparent,
-          shape: StadiumBorder(side: selectedBorderSide),
+          shape: RoundedRectangleBorder(
+            borderRadius: MeridianRadius.rMd,
+            side: selectedBorderSide,
+          ),
         ),
         child: AnimatedScale(
           scale: _pressed ? 0.97 : 1.0,
@@ -2465,17 +2509,21 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
           curve: MeridianMotion.standard,
           child: Material(
             color: Colors.transparent,
-            shape: const StadiumBorder(),
+            shape: const RoundedRectangleBorder(
+              borderRadius: MeridianRadius.rMd,
+            ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: widget.onTap,
               onHighlightChanged: _setPressed,
               hoverColor: hoverColor,
-              customBorder: const StadiumBorder(),
+              customBorder: const RoundedRectangleBorder(
+                borderRadius: MeridianRadius.rMd,
+              ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
+                  horizontal: MeridianSpace.sm,
+                  vertical: MeridianSpace.xs,
                 ),
                 child: Row(
                   children: [
@@ -2487,11 +2535,11 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
                         selected
                             ? (widget.selectedIcon ?? widget.icon)
                             : widget.icon,
-                        size: 19,
+                        size: MeridianIconSize.md,
                         color: ink,
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: MeridianSpace.sm),
                     Expanded(
                       child: AnimatedDefaultTextStyle(
                         duration: duration,
@@ -2502,7 +2550,7 @@ class _SidebarNavButtonState extends State<_SidebarNavButton> {
                             (Theme.of(context).textTheme.bodyMedium ??
                                     DefaultTextStyle.of(context).style)
                                 .copyWith(
-                                  fontSize: 13.5,
+                                  fontSize: MeridianType.body,
                                   fontWeight: selected
                                       ? FontWeight.w700
                                       : FontWeight.w400,

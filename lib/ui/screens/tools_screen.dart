@@ -101,7 +101,7 @@ class ToolsScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const MeridianPageHeader(title: '工具'),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           _ToolGroup(
             title: '诊断与监控',
             children: [
@@ -119,7 +119,7 @@ class ToolsScreen extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           _ToolGroup(
             title: '分流与配置',
             children: [
@@ -130,31 +130,31 @@ class ToolsScreen extends StatelessWidget {
                 onTap: () => _open(context, MeridianTab.routing),
               ),
               _ToolTile(
-                icon: Icons.rule_folder_outlined,
+                icon: Icons.rule_folder_rounded,
                 title: '规则集',
                 subtitle: '规则集商店、官方库同步与本地缓存管理',
                 onTap: () => _open(context, MeridianTab.ruleSets),
               ),
               _ToolTile(
-                icon: Icons.cloud_upload_outlined,
+                icon: Icons.cloud_upload_rounded,
                 title: '模板与部署',
                 subtitle: '配置草稿生成与 OpenWrt 推送',
                 onTap: () => _open(context, MeridianTab.templateDeploy),
               ),
               _ToolTile(
-                icon: Icons.storefront_outlined,
+                icon: Icons.storefront_rounded,
                 title: 'Sub-Store',
                 subtitle: '内置完整 Sub-Store 后端与订阅管理',
                 onTap: () => _open(context, MeridianTab.substore),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           _ToolGroup(
             title: '应用与核心',
             children: [
               _ToolTile(
-                icon: Icons.palette_outlined,
+                icon: Icons.palette_rounded,
                 title: '外观与主题',
                 subtitle: 'Material 3 / Liquid Glass 风格与背景氛围预览',
                 onTap: () => Navigator.of(context).push(
@@ -164,7 +164,7 @@ class ToolsScreen extends StatelessWidget {
                 ),
               ),
               _ToolTile(
-                icon: Icons.settings_outlined,
+                icon: Icons.settings_rounded,
                 title: '设置',
                 subtitle: '软件偏好与本机内核运行（端口、TUN、引擎）',
                 onTap: () => _open(context, MeridianTab.settings),
@@ -201,7 +201,7 @@ class _ToolGroup extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 6),
+          padding: const EdgeInsets.only(left: 4, bottom: 8),
           child: Text(
             title,
             style: theme.textTheme.labelMedium?.copyWith(
@@ -214,7 +214,7 @@ class _ToolGroup extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 4),
           backgroundColor: colorScheme.surfaceContainerLow,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(16),
             child: Material(
               type: MaterialType.transparency,
               child: Column(
@@ -267,7 +267,7 @@ class _ToolTile extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 58),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(
               children: [
                 Container(
@@ -275,12 +275,12 @@ class _ToolTile extends StatelessWidget {
                   height: 36,
                   decoration: BoxDecoration(
                     color: colorScheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   alignment: Alignment.center,
                   child: Icon(
                     icon,
-                    size: 19,
+                    size: 20,
                     color: colorScheme.onSecondaryContainer,
                   ),
                 ),
@@ -293,16 +293,16 @@ class _ToolTile extends StatelessWidget {
                       Text(
                         title,
                         style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: colorScheme.onSurface,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 4),
                       Text(
                         subtitle,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           height: 1.35,
                           color: mc.inkMuted,
                         ),
@@ -313,7 +313,7 @@ class _ToolTile extends StatelessWidget {
                 const SizedBox(width: 8),
                 Icon(
                   Icons.chevron_right_rounded,
-                  size: 18,
+                  size: 20,
                   color: colorScheme.onSurfaceVariant,
                 ),
               ],
@@ -361,7 +361,7 @@ class _KernelInfoDialog extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             '移动端内核由 gomobile 随安装包一起分发，不支持在应用内下载或替换。',
-            style: TextStyle(fontSize: 11.5, height: 1.5, color: mc.inkMuted),
+            style: TextStyle(fontSize: 12, height: 1.5, color: mc.inkMuted),
           ),
         ],
       ),
@@ -387,7 +387,7 @@ class _KernelInfoDialog extends StatelessWidget {
         Expanded(
           child: Text(
             value,
-            style: MeridianTheme.mono(size: 12.5, color: mc.inkPrimary),
+            style: MeridianTheme.mono(size: 12, color: mc.inkPrimary),
           ),
         ),
       ],

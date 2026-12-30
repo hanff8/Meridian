@@ -131,16 +131,16 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                   controller: nameCtrl,
                   decoration: const InputDecoration(labelText: '配置名称'),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: MeridianSpace.sm),
                 TextField(
                   controller: descCtrl,
                   decoration: const InputDecoration(labelText: '配置说明（可选）'),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: MeridianSpace.md),
                 Text(
                   '1. 订阅源绑定',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: MeridianType.subtitle,
                     fontWeight: FontWeight.w700,
                     color: context.mc.inkPrimary,
                   ),
@@ -170,8 +170,8 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                     )
                   else
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
+                      spacing: MeridianSpace.xs,
+                      runSpacing: MeridianSpace.xs,
                       children: [
                         for (final sub in subs)
                           FilterChip(
@@ -202,11 +202,11 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                   value: prefixSub,
                   onChanged: (v) => setDialogState(() => prefixSub = v),
                 ),
-                const Divider(height: 20),
+                const Divider(height: MeridianSpace.lg),
                 Text(
                   '2. 策略组与分流意图',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: MeridianType.subtitle,
                     fontWeight: FontWeight.w700,
                     color: context.mc.inkPrimary,
                   ),
@@ -225,10 +225,10 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                   value: enableRegion,
                   onChanged: (v) => setDialogState(() => enableRegion = v),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: MeridianSpace.xs),
                 Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                  spacing: MeridianSpace.xs,
+                  runSpacing: MeridianSpace.xs,
                   children: [
                     for (final app in appCatalog)
                       FilterChip(
@@ -244,7 +244,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: MeridianSpace.sm),
                 DropdownButtonFormField<KernelFinalPolicy>(
                   initialValue: finalPolicy,
                   decoration: const InputDecoration(labelText: '兜底出口策略'),
@@ -256,7 +256,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                     if (v != null) setDialogState(() => finalPolicy = v);
                   },
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: MeridianSpace.sm),
                 DropdownButtonFormField<KernelRuleSource>(
                   initialValue: ruleSource,
                   decoration: const InputDecoration(labelText: '分流规则源'),
@@ -305,7 +305,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                   value: overrideInbound,
                   onChanged: (v) => setDialogState(() => overrideInbound = v),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: MeridianSpace.sm),
                 TextField(
                   controller: overridesCtrl,
                   maxLines: 4,
@@ -393,7 +393,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                     setDialogState(() => errorText = '保存失败: $e');
                   }
                 },
-                icon: const Icon(Icons.check_rounded, size: 17),
+                icon: const Icon(Icons.check_rounded, size: MeridianIconSize.sm),
                 label: const Text('保存配置'),
               ),
             ],
@@ -433,7 +433,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                 controller: nameCtrl,
                 decoration: const InputDecoration(labelText: '配置名称'),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: MeridianSpace.sm),
               SwitchListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
@@ -442,11 +442,11 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                 value: takeover,
                 onChanged: (v) => setDialogState(() => takeover = v),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: MeridianSpace.sm),
               TextField(
                 controller: jsonCtrl,
                 maxLines: 12,
-                style: MeridianTheme.mono(size: 12.5),
+                style: MeridianTheme.mono(size: MeridianType.label),
                 decoration: const InputDecoration(
                   labelText: '完整 sing-box JSON 配置原文',
                   alignLabelWithHint: true,
@@ -489,7 +489,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                   setDialogState(() => errorText = '$e');
                 }
               },
-              icon: const Icon(Icons.check_rounded, size: 17),
+              icon: const Icon(Icons.check_rounded, size: MeridianIconSize.sm),
               label: const Text('校验并保存'),
             ),
           ],
@@ -603,17 +603,17 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
       if (active != null)
         OutlinedButton.icon(
           onPressed: () => _openCompiledPreview(active),
-          icon: const Icon(Icons.code_rounded, size: 17),
+          icon: const Icon(Icons.code_rounded, size: MeridianIconSize.sm),
           label: const Text('检视运行配置'),
         ),
       OutlinedButton.icon(
         onPressed: () => _openRawEditor(),
-        icon: const Icon(Icons.data_object_rounded, size: 17),
+        icon: const Icon(Icons.data_object_rounded, size: MeridianIconSize.sm),
         label: const Text('导入原生 JSON'),
       ),
       FilledButton.icon(
         onPressed: () => _openManagedEditor(),
-        icon: const Icon(Icons.add_rounded, size: 17),
+        icon: const Icon(Icons.add_rounded, size: MeridianIconSize.sm),
         label: const Text('新建托管配置'),
       ),
     ];
@@ -643,7 +643,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                   children: [
                     Text(
                       'sing-box v${targetVer.normalized} · ${configs.length} 套配置',
-                      style: TextStyle(fontSize: 12.5, color: mc.inkSecondary),
+                      style: TextStyle(fontSize: MeridianType.label, color: mc.inkSecondary),
                     ),
                     Wrap(spacing: 8, runSpacing: 8, children: actionButtons),
                   ],
@@ -707,7 +707,8 @@ class _KernelConfigCard extends StatelessWidget {
         highlighted: isActive,
         highlightColor: colorScheme.primary,
         backgroundColor: cardBg,
-        padding: const EdgeInsets.all(16),
+        padding: MeridianSpace.cardPadding,
+        radius: MeridianRadius.lg,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -715,14 +716,14 @@ class _KernelConfigCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
+                    spacing: MeridianSpace.xs,
+                    runSpacing: MeridianSpace.xxs,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         config.name,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: MeridianType.title,
                           fontWeight: FontWeight.w700,
                           color: colorScheme.onSurface,
                         ),
@@ -746,12 +747,6 @@ class _KernelConfigCard extends StatelessWidget {
                         fg: mc.inkSecondary,
                         bg: mc.surfaceRecessed,
                       ),
-                      if (config.isBuiltIn)
-                        MeridianPill(
-                          text: '内置预设',
-                          fg: mc.inkMuted,
-                          bg: mc.surfaceRecessed,
-                        ),
                     ],
                   ),
                 ),
@@ -763,98 +758,98 @@ class _KernelConfigCard extends StatelessWidget {
               ],
             ),
             if (config.description.isNotEmpty) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: MeridianSpace.xxs),
               Text(
                 config.description,
-                style: TextStyle(fontSize: 12.5, color: mc.inkSecondary),
+                style: TextStyle(fontSize: MeridianType.label, color: mc.inkSecondary),
               ),
             ],
-            const SizedBox(height: 10),
+            const SizedBox(height: MeridianSpace.sm),
             if (config.isManaged)
               Wrap(
-                spacing: 10,
-                runSpacing: 6,
+                spacing: MeridianSpace.sm,
+                runSpacing: MeridianSpace.xxs,
                 children: [
                   Text(
                     bindingLabel,
-                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                    style: TextStyle(fontSize: MeridianType.label, color: mc.inkSecondary),
                   ),
                   Text(
                     managed.inboundOverride.enabled
                         ? '入站：方案独立覆写'
                         : '入站：继承本机运行参数',
-                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                    style: TextStyle(fontSize: MeridianType.label, color: mc.inkSecondary),
                   ),
                   Text(
                     '分流：${managed.route.ruleSource.label}',
-                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                    style: TextStyle(fontSize: MeridianType.label, color: mc.inkSecondary),
                   ),
                   if (managed.dns.enableFakeIp)
                     Text(
                       'DNS：FakeIP',
-                      style: TextStyle(fontSize: 12, color: colorScheme.primary),
+                      style: TextStyle(fontSize: MeridianType.label, color: colorScheme.primary),
                     ),
                 ],
               )
             else
               Wrap(
-                spacing: 12,
-                runSpacing: 6,
+                spacing: MeridianSpace.sm,
+                runSpacing: MeridianSpace.xxs,
                 children: [
                   Text(
                     config.raw.takeoverLocalInbounds
                         ? '入站：接管本机 Mixed / TUN'
                         : '入站：按原文运行',
-                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                    style: TextStyle(fontSize: MeridianType.label, color: mc.inkSecondary),
                   ),
                   if (config.raw.hasSourceUrl)
                     Text(
                       '来源：${config.raw.sourceUrl}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                      style: TextStyle(fontSize: MeridianType.label, color: mc.inkMuted),
                     ),
                 ],
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: MeridianSpace.sm),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: MeridianSpace.xs,
+              runSpacing: MeridianSpace.xs,
               children: [
                 if (onOpenRouting != null)
                   FilledButton.tonalIcon(
                     onPressed: onOpenRouting,
-                    icon: const Icon(Icons.alt_route_rounded, size: 16),
+                    icon: const Icon(Icons.alt_route_rounded, size: MeridianIconSize.sm),
                     label: const Text('编辑路由与 DNS'),
                   ),
                 OutlinedButton.icon(
                   onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  icon: const Icon(Icons.edit_rounded, size: MeridianIconSize.sm),
                   label: Text(config.isManaged ? '编辑方案' : '编辑原文'),
                 ),
                 OutlinedButton.icon(
                   onPressed: onPreview,
-                  icon: const Icon(Icons.dashboard_customize_outlined, size: 16),
+                  icon: const Icon(Icons.dashboard_customize_rounded, size: MeridianIconSize.sm),
                   label: const Text('查看配置'),
                 ),
                 if (onRefreshRaw != null)
                   OutlinedButton.icon(
                     onPressed: onRefreshRaw,
-                    icon: const Icon(Icons.sync_rounded, size: 16),
+                    icon: const Icon(Icons.sync_rounded, size: MeridianIconSize.sm),
                     label: const Text('拉取更新'),
                   ),
                 if (onOpenDeploy != null &&
                     config.scenario == KernelConfigScenario.openwrtRouter)
                   OutlinedButton.icon(
                     onPressed: onOpenDeploy,
-                    icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                    icon: const Icon(Icons.cloud_upload_rounded, size: MeridianIconSize.sm),
                     label: const Text('部署到 OpenWrt'),
                   ),
                 if (onDelete != null)
                   TextButton.icon(
                     onPressed: onDelete,
                     style: TextButton.styleFrom(foregroundColor: mc.danger),
-                    icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                    icon: const Icon(Icons.delete_rounded, size: MeridianIconSize.sm),
                     label: const Text('删除'),
                   ),
               ],
