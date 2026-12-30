@@ -3,6 +3,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'meridian_tokens.dart';
+
+export 'meridian_tokens.dart';
+
 @immutable
 class MeridianColors extends ThemeExtension<MeridianColors> {
   const MeridianColors({
@@ -223,11 +227,11 @@ extension MeridianContextExt on BuildContext {
 
 class MeridianTheme {
   /// 统一圆角令牌（供卡片、浮层舞台、悬浮导航栏、控件与徽章复用）。
-  static const double radiusFloatingRail = 20.0;
-  static const double radiusStage = 18.0;
-  static const double radiusCard = 16.0;
-  static const double radiusControl = 12.0;
-  static const double radiusBadge = 8.0;
+  static const double radiusFloatingRail = MeridianRadius.xl;
+  static const double radiusStage = MeridianRadius.lg;
+  static const double radiusCard = MeridianRadius.lg;
+  static const double radiusControl = MeridianRadius.md;
+  static const double radiusBadge = MeridianRadius.sm;
 
   static List<String> get _sansFallback => <String>[
     'MeridianSans',
@@ -249,11 +253,11 @@ class MeridianTheme {
   static bool isCompact(BuildContext context) =>
       MediaQuery.sizeOf(context).width < 600;
 
-  /// 页面外边距：桌面 20px，窄屏 14px，为 360dp 手机释放更多横向内容空间。
+  /// 页面外边距：宽屏（>= 960）24px，窄屏 16px，严格落在 4/8pt 栅格上。
   static EdgeInsets pagePadding(BuildContext context) => EdgeInsets.all(
-    isCompact(context)
-        ? 16
-        : (MediaQuery.sizeOf(context).width >= 1160 ? 26 : 18),
+    MediaQuery.sizeOf(context).width >= 960
+        ? MeridianSpace.lg
+        : MeridianSpace.md,
   );
 
   /// 使用 M3 tonal surface 层级与 1px 细描边替代高斯模糊阴影，
@@ -261,7 +265,7 @@ class MeridianTheme {
   static List<BoxShadow> cardShadowFor(MeridianColors mc) => const <BoxShadow>[];
 
   static TextStyle mono({
-    double size = 12.5,
+    double size = MeridianType.label,
     FontWeight weight = FontWeight.w500,
     Color? color,
     double height = 1.35,
@@ -278,7 +282,7 @@ class MeridianTheme {
   }
 
   static TextStyle tabular({
-    double size = 14,
+    double size = MeridianType.body,
     FontWeight weight = FontWeight.w600,
     Color? color,
     double height = 1.25,
@@ -408,15 +412,15 @@ class MeridianTheme {
       bodyLarge: TextStyle(
         fontFamily: primaryFont,
         fontFamilyFallback: sans,
-        fontSize: 14.5,
+        fontSize: 14,
         fontWeight: FontWeight.w400,
-        height: 1.45,
+        height: 1.5,
         color: colorScheme.onSurface,
       ),
       bodyMedium: TextStyle(
         fontFamily: primaryFont,
         fontFamilyFallback: sans,
-        fontSize: 13.5,
+        fontSize: 14,
         fontWeight: FontWeight.w400,
         height: 1.45,
         color: colorScheme.onSurfaceVariant,
@@ -432,7 +436,7 @@ class MeridianTheme {
       labelLarge: TextStyle(
         fontFamily: primaryFont,
         fontFamilyFallback: sans,
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: FontWeight.w600,
         color: colorScheme.onSurface,
       ),
@@ -446,8 +450,8 @@ class MeridianTheme {
       labelSmall: TextStyle(
         fontFamily: primaryFont,
         fontFamilyFallback: sans,
-        fontSize: 11,
-        fontWeight: FontWeight.w400,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
         color: palette.inkMuted,
       ),
     );
@@ -476,7 +480,7 @@ class MeridianTheme {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
-        titleTextStyle: textTheme.titleMedium?.copyWith(fontSize: 17),
+        titleTextStyle: textTheme.titleMedium,
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: colorScheme.surfaceContainerLow,
@@ -498,7 +502,7 @@ class MeridianTheme {
         }),
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
-            size: 22,
+            size: MeridianIconSize.lg,
             color: states.contains(WidgetState.selected)
                 ? colorScheme.onSecondaryContainer
                 : colorScheme.onSurfaceVariant,
@@ -512,10 +516,12 @@ class MeridianTheme {
         indicatorColor: colorScheme.primary,
         indicatorSize: TabBarIndicatorSize.label,
         indicator: UnderlineTabIndicator(
-          borderSide: BorderSide(color: colorScheme.primary, width: 3),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
+          borderSide: BorderSide(color: colorScheme.primary, width: 2),
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(MeridianRadius.xs),
+          ),
         ),
-        splashBorderRadius: BorderRadius.circular(10),
+        splashBorderRadius: MeridianRadius.rMd,
         labelStyle: textTheme.labelLarge,
         unselectedLabelStyle: textTheme.labelLarge?.copyWith(
           fontWeight: FontWeight.w400,
@@ -540,12 +546,12 @@ class MeridianTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           shape: buttonRadius,
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           minimumSize: const Size(0, 36),
           textStyle: TextStyle(
             fontFamily: primaryFont,
             fontFamilyFallback: sans,
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -556,12 +562,12 @@ class MeridianTheme {
           backgroundColor: colorScheme.surfaceContainerLow,
           side: BorderSide(color: colorScheme.outlineVariant),
           shape: buttonRadius,
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           minimumSize: const Size(0, 36),
           textStyle: TextStyle(
             fontFamily: primaryFont,
             fontFamilyFallback: sans,
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -570,12 +576,12 @@ class MeridianTheme {
         style: TextButton.styleFrom(
           foregroundColor: colorScheme.primary,
           shape: buttonRadius,
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-          minimumSize: const Size(0, 34),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          minimumSize: const Size(0, 36),
           textStyle: TextStyle(
             fontFamily: primaryFont,
             fontFamilyFallback: sans,
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -583,8 +589,8 @@ class MeridianTheme {
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
           foregroundColor: colorScheme.onSurfaceVariant,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+          shape: const RoundedRectangleBorder(
+            borderRadius: MeridianRadius.rSm,
           ),
         ),
       ),
@@ -609,7 +615,7 @@ class MeridianTheme {
           padding: WidgetStateProperty.all(
             const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           ),
-          minimumSize: WidgetStateProperty.all(const Size(0, 34)),
+          minimumSize: WidgetStateProperty.all(const Size(0, 36)),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           visualDensity: VisualDensity.compact,
           textStyle: WidgetStateProperty.all(textTheme.labelMedium),
@@ -649,8 +655,11 @@ class MeridianTheme {
         }),
       ),
       checkboxTheme: CheckboxThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-        side: BorderSide(color: colorScheme.outline, width: 1.5),
+        shape: const RoundedRectangleBorder(borderRadius: MeridianRadius.rXs),
+        side: BorderSide(
+          color: colorScheme.outline,
+          width: MeridianElevation.focusBorderWidth,
+        ),
         fillColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return colorScheme.primary;
           return Colors.transparent;
@@ -695,7 +704,7 @@ class MeridianTheme {
       ),
       scrollbarTheme: ScrollbarThemeData(
         thickness: WidgetStateProperty.all(6),
-        radius: const Radius.circular(999),
+        radius: const Radius.circular(MeridianRadius.full),
         thumbColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.hovered) ||
               states.contains(WidgetState.dragged)) {
@@ -709,18 +718,19 @@ class MeridianTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 4,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: MeridianRadius.rMd,
           side: BorderSide(color: colorScheme.outlineVariant),
         ),
       ),
       tooltipTheme: TooltipThemeData(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: colorScheme.inverseSurface,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: MeridianRadius.rSm,
         ),
         textStyle: TextStyle(
           color: colorScheme.onInverseSurface,
-          fontSize: 11.5,
+          fontSize: MeridianType.label,
         ),
       ),
       inputDecorationTheme: liquidGlass
@@ -732,13 +742,16 @@ class MeridianTheme {
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 12,
-                vertical: 10,
+                vertical: 8,
               ),
               labelStyle: TextStyle(
                 color: colorScheme.onSurfaceVariant,
-                fontSize: 12.5,
+                fontSize: MeridianType.body,
               ),
-              hintStyle: TextStyle(color: palette.inkMuted, fontSize: 12.5),
+              hintStyle: TextStyle(
+                color: palette.inkMuted,
+                fontSize: MeridianType.body,
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(radiusControl),
                 borderSide: BorderSide(
@@ -765,7 +778,10 @@ class MeridianTheme {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(radiusControl),
-                borderSide: BorderSide(color: palette.accent, width: 1.5),
+                borderSide: BorderSide(
+                  color: palette.accent,
+                  width: MeridianElevation.focusBorderWidth,
+                ),
               ),
             )
           : InputDecorationTheme(
@@ -776,13 +792,16 @@ class MeridianTheme {
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 12,
-                vertical: 10,
+                vertical: 8,
               ),
               labelStyle: TextStyle(
                 color: colorScheme.onSurfaceVariant,
-                fontSize: 12.5,
+                fontSize: MeridianType.body,
               ),
-              hintStyle: TextStyle(color: palette.inkMuted, fontSize: 12.5),
+              hintStyle: TextStyle(
+                color: palette.inkMuted,
+                fontSize: MeridianType.body,
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(radiusControl),
                 borderSide: BorderSide(color: colorScheme.outlineVariant),
@@ -793,19 +812,19 @@ class MeridianTheme {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(radiusControl),
-                borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+                borderSide: BorderSide(
+                  color: colorScheme.primary,
+                  width: MeridianElevation.focusBorderWidth,
+                ),
               ),
             ),
       dialogTheme: DialogThemeData(
         backgroundColor: colorScheme.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-        titleTextStyle: textTheme.titleMedium?.copyWith(fontSize: 17),
-        contentTextStyle: textTheme.bodyMedium?.copyWith(
-          fontSize: 13,
-          height: 1.5,
-        ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        titleTextStyle: textTheme.titleMedium,
+        contentTextStyle: textTheme.bodyMedium?.copyWith(height: 1.5),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusStage),
           side: BorderSide(color: colorScheme.outlineVariant),
@@ -819,7 +838,9 @@ class MeridianTheme {
         showDragHandle: true,
         dragHandleColor: colorScheme.outlineVariant,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(MeridianRadius.xl),
+          ),
         ),
       ),
       listTileTheme: ListTileThemeData(
@@ -829,22 +850,22 @@ class MeridianTheme {
           fontWeight: FontWeight.w400,
         ),
         subtitleTextStyle: textTheme.bodySmall,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: const RoundedRectangleBorder(borderRadius: MeridianRadius.rMd),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: colorScheme.primary,
         linearTrackColor: colorScheme.secondaryContainer,
         circularTrackColor: colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: MeridianRadius.rFull,
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: colorScheme.inverseSurface,
         contentTextStyle: TextStyle(
           color: colorScheme.onInverseSurface,
-          fontSize: 13,
+          fontSize: MeridianType.body,
         ),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: const RoundedRectangleBorder(borderRadius: MeridianRadius.rMd),
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{

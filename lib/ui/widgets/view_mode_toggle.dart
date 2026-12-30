@@ -53,10 +53,10 @@ class MeridianViewModeToggle extends StatelessWidget {
 
     return Container(
       height: 36,
-      padding: const EdgeInsets.all(3),
+      padding: MeridianSpace.allXxs,
       decoration: BoxDecoration(
         color: trackBg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: MeridianRadius.rMd,
         border: Border.all(color: trackBorder),
       ),
       child: Row(
@@ -64,13 +64,13 @@ class MeridianViewModeToggle extends StatelessWidget {
         children: [
           _SegmentButton(
             tooltip: '列表视图',
-            icon: Icons.view_agenda_outlined,
+            icon: Icons.view_list_rounded,
             selected: !isGrid,
             onTap: () {
               if (isGrid) onChanged(false);
             },
           ),
-          const SizedBox(width: 2),
+          const SizedBox(width: MeridianSpace.xxs),
           _SegmentButton(
             tooltip: '网格视图',
             icon: Icons.grid_view_rounded,
@@ -118,21 +118,21 @@ class _SegmentButton extends StatelessWidget {
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: MeridianRadius.rSm,
             onTap: onTap,
             child: AnimatedContainer(
               duration: MeridianMotion.duration(context, MeridianMotion.short2),
               curve: MeridianMotion.standard,
-              width: 30,
+              width: 32,
               height: 28,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: selected ? activeBg : Colors.transparent,
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: MeridianRadius.rSm,
               ),
               child: Icon(
                 icon,
-                size: 17,
+                size: MeridianIconSize.sm,
                 color: selected ? mc.accent : mc.inkSecondary,
               ),
             ),

@@ -194,8 +194,8 @@ class MeridianCard extends StatelessWidget {
   const MeridianCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(16),
-    this.radius = 16,
+    this.padding = MeridianSpace.cardPadding,
+    this.radius = MeridianRadius.lg,
     this.highlighted = false,
     this.highlightColor,
     this.backgroundGradient,
@@ -258,7 +258,7 @@ class MeridianCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(
           color: highlighted ? activeBorderColor : colorScheme.outlineVariant,
-          width: 1.0,
+          width: MeridianElevation.cardBorderWidth,
         ),
       ),
       child: child,
@@ -295,8 +295,8 @@ class MeridianPageHeader extends StatelessWidget {
     return Semantics(
       header: !pushed,
       child: Wrap(
-        spacing: 10,
-        runSpacing: 8,
+        spacing: MeridianSpace.sm,
+        runSpacing: MeridianSpace.xs,
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
@@ -317,8 +317,8 @@ class MeridianPageHeader extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: MeridianTheme.isCompact(context)
-                                  ? 21
-                                  : 24,
+                                  ? MeridianType.headline
+                                  : MeridianType.display,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.55,
                               color: mc.inkPrimary,
@@ -330,10 +330,14 @@ class MeridianPageHeader extends StatelessWidget {
                     ],
                   ),
                 if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
-                  if (!pushed || badge != null) const SizedBox(height: 3),
+                  if (!pushed || badge != null)
+                    const SizedBox(height: MeridianSpace.xxs),
                   Text(
                     subtitle!,
-                    style: TextStyle(fontSize: 13, color: mc.inkMuted),
+                    style: TextStyle(
+                      fontSize: MeridianType.body,
+                      color: mc.inkMuted,
+                    ),
                   ),
                 ],
               ],
@@ -377,8 +381,12 @@ class MeridianSectionHeader extends StatelessWidget {
           child: Row(
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 18, color: iconColor ?? mc.inkSecondary),
-                const SizedBox(width: 7),
+                Icon(
+                  icon,
+                  size: MeridianIconSize.md,
+                  color: iconColor ?? mc.inkSecondary,
+                ),
+                const SizedBox(width: MeridianSpace.xs),
               ],
               // 窄屏（手机竖屏）下标题必须可收缩，且不与 Spacer 抢占 flex，
               // 确保右侧 trailing 始终贴齐卡片右缘。
@@ -388,7 +396,7 @@ class MeridianSectionHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: MeridianType.title,
                     fontWeight: FontWeight.w600,
                     color: mc.inkPrimary,
                   ),
@@ -433,10 +441,13 @@ class MeridianPill extends StatelessWidget {
     final mc = context.mc;
     final resolvedFg = fg ?? mc.inkSecondary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.xs,
+        vertical: MeridianSpace.xxs,
+      ),
       decoration: BoxDecoration(
         color: bg ?? mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: MeridianRadius.rFull,
         border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
       child: Row(
@@ -444,17 +455,17 @@ class MeridianPill extends StatelessWidget {
         children: [
           if (dotColor != null) ...[
             Container(
-              width: 6,
-              height: 6,
+              width: MeridianSpace.xs,
+              height: MeridianSpace.xs,
               decoration: BoxDecoration(
                 color: dotColor,
                 shape: BoxShape.circle,
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: MeridianSpace.xxs),
           ] else if (icon != null) ...[
-            Icon(icon, size: 12, color: resolvedFg),
-            const SizedBox(width: 5),
+            Icon(icon, size: MeridianIconSize.xs, color: resolvedFg),
+            const SizedBox(width: MeridianSpace.xxs),
           ],
           // 胶囊在窄屏里可能被挤，文字允许省略而不是撑破父级 Row。
           Flexible(
@@ -464,12 +475,12 @@ class MeridianPill extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: mono
                   ? MeridianTheme.mono(
-                      size: 11,
+                      size: MeridianType.label,
                       weight: FontWeight.w600,
                       color: resolvedFg,
                     )
                   : TextStyle(
-                      fontSize: 12,
+                      fontSize: MeridianType.label,
                       fontWeight: FontWeight.w600,
                       color: resolvedFg,
                     ),
@@ -510,42 +521,49 @@ class MeridianEmptyState extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: MeridianSpace.allLg,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 60,
-                height: 60,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: badgeColor,
                 ),
-                child: Icon(icon, size: 28, color: iconColor),
+                child: Icon(
+                  icon,
+                  size: MeridianIconSize.hero,
+                  color: iconColor,
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: MeridianSpace.md),
               Text(
                 title,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 17,
+                  fontSize: MeridianType.title,
                   fontWeight: FontWeight.w600,
                   color: mc.inkPrimary,
                 ),
               ),
               if (subtitle != null) ...[
-                const SizedBox(height: 5),
+                const SizedBox(height: MeridianSpace.xxs),
                 Text(
                   subtitle!,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: MeridianType.body,
                     height: 1.5,
                     color: mc.inkMuted,
                   ),
                 ),
               ],
-              if (action != null) ...[const SizedBox(height: 16), action!],
+              if (action != null) ...[
+                const SizedBox(height: MeridianSpace.md),
+                action!,
+              ],
             ],
           ),
         ),
@@ -587,7 +605,7 @@ class MeridianFilterChip extends StatelessWidget {
       label: Text(
         label,
         style: TextStyle(
-          fontSize: 12,
+          fontSize: MeridianType.label,
           fontWeight: FontWeight.w600,
           color: selected
               ? colorScheme.onSecondaryContainer
@@ -599,8 +617,11 @@ class MeridianFilterChip extends StatelessWidget {
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       mouseCursor: SystemMouseCursors.click,
       visualDensity: VisualDensity.compact,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.xs,
+        vertical: MeridianSpace.xxs,
+      ),
+      shape: const RoundedRectangleBorder(borderRadius: MeridianRadius.rSm),
       side: selected
           ? BorderSide(color: colorScheme.primary.withValues(alpha: 0.25))
           : BorderSide(color: colorScheme.outlineVariant),
