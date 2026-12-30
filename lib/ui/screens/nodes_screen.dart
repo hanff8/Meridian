@@ -66,9 +66,9 @@ class _NodesScreenState extends State<NodesScreen> {
   /// 超过该成员数且处于展开态时，改用 SliverMainAxisGroup + SliverGrid.builder
   /// 做真正的视口虚拟化，避免 300+ 节点一次性构建。
   static const int _sliverMemberThreshold = 24;
-  static const double _memberGap = 12.0;
+  static const double _memberGap = MeridianSpace.sm;
   static const double _memberMinWidth = 252.0;
-  static const double _memberMainAxisExtent = 112.0;
+  static const double _memberMainAxisExtent = 120.0;
 
   /// 隐藏已测速超时 / 不可用的节点。未测速节点保持可见，避免刚导入订阅
   /// 时整页空白；判断依据直接读取 NodeLatencyNotifier 的 O(1) 失败标记。
@@ -234,7 +234,7 @@ class _NodesScreenState extends State<NodesScreen> {
     final mc = context.mc;
     return ReorderableListView.builder(
       buildDefaultDragHandles: false,
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.only(bottom: MeridianSpace.md),
       itemCount: groups.length,
       onReorder: (oldIndex, newIndex) {
         final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
@@ -244,12 +244,15 @@ class _NodesScreenState extends State<NodesScreen> {
         final group = groups[index];
         return Padding(
           key: ValueKey('reorder-group-${group.name}'),
-          padding: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.only(bottom: MeridianSpace.sm),
           child: ReorderableDelayedDragStartListener(
             index: index,
             child: MeridianCard(
               surface: MeridianCardSurface.solid,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: MeridianSpace.sm,
+                vertical: MeridianSpace.sm,
+              ),
               radius: MeridianTheme.radiusCard,
               child: Row(
                 children: [
@@ -258,10 +261,10 @@ class _NodesScreenState extends State<NodesScreen> {
                     child: MouseRegion(
                       cursor: SystemMouseCursors.grab,
                       child: Padding(
-                        padding: const EdgeInsets.only(right: 8),
+                        padding: const EdgeInsets.only(right: MeridianSpace.xs),
                         child: Icon(
                           Icons.drag_indicator_rounded,
-                          size: 20,
+                          size: MeridianIconSize.md,
                           color: mc.inkMuted,
                         ),
                       ),
@@ -271,14 +274,14 @@ class _NodesScreenState extends State<NodesScreen> {
                     tag: group.name,
                     customIconKey: ctrl.strategyGroupIconKey(group.name),
                     groupType: group.type,
-                    size: 34,
-                    borderRadius: 10,
+                    size: 36,
+                    borderRadius: MeridianRadius.md,
                     backgroundColor: mc.accentSoft,
                     iconColor: mc.accent,
                     borderColor: mc.accent.withValues(alpha: 0.22),
                     useTagFallback: false,
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: MeridianSpace.sm),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,31 +292,31 @@ class _NodesScreenState extends State<NodesScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: MeridianType.title,
                             fontWeight: FontWeight.w700,
                             color: mc.inkPrimary,
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: MeridianSpace.xxs),
                         Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
+                          spacing: MeridianSpace.xs,
+                          runSpacing: MeridianSpace.xxs,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
+                                horizontal: MeridianSpace.xs,
+                                vertical: MeridianSpace.xxs,
                               ),
                               decoration: BoxDecoration(
                                 color: mc.surfaceRecessed,
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: MeridianRadius.rSm,
                                 border: Border.all(color: mc.borderSubtle),
                               ),
                               child: Text(
                                 group.type,
                                 style: MeridianTheme.tabular(
-                                  size: 11,
+                                  size: MeridianType.label,
                                   weight: FontWeight.w600,
                                   color: mc.inkSecondary,
                                 ),
@@ -322,7 +325,7 @@ class _NodesScreenState extends State<NodesScreen> {
                             Text(
                               '${group.all.length} 个成员',
                               style: MeridianTheme.tabular(
-                                size: 11.5,
+                                size: MeridianType.caption,
                                 color: mc.inkMuted,
                               ),
                             ),
@@ -342,7 +345,7 @@ class _NodesScreenState extends State<NodesScreen> {
                         ? null
                         : () => _moveGroup(groups, index, index - 1),
                   ),
-                  const SizedBox(width: 2),
+                  const SizedBox(width: MeridianSpace.xxs),
                   _CardActionIcon(
                     key: ValueKey('move-group-down-${group.name}'),
                     icon: Icons.arrow_downward_rounded,
@@ -524,7 +527,12 @@ class _NodesScreenState extends State<NodesScreen> {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                padding: const EdgeInsets.fromLTRB(
+                  MeridianSpace.md,
+                  MeridianSpace.sm,
+                  MeridianSpace.md,
+                  MeridianSpace.md,
+                ),
                 child: _GroupFooter(controller: ctrl, group: group),
               ),
             ),
@@ -547,7 +555,7 @@ class _NodesScreenState extends State<NodesScreen> {
       final slivers = <Widget>[];
       for (var i = 0; i < visibleGroups.length; i++) {
         if (i > 0) {
-          slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 14)));
+          slivers.add(const SliverToBoxAdapter(child: SizedBox(height: MeridianSpace.md)));
         }
         final entry = visibleGroups[i];
         if (_shouldVirtualizeGroup(entry, query)) {
@@ -576,7 +584,7 @@ class _NodesScreenState extends State<NodesScreen> {
           );
         }
       }
-      slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 14)));
+      slivers.add(const SliverToBoxAdapter(child: SizedBox(height: MeridianSpace.md)));
       return CustomScrollView(cacheExtent: 400, slivers: slivers);
     }
 
@@ -601,13 +609,13 @@ class _NodesScreenState extends State<NodesScreen> {
                 final start = rowIndex * cols;
                 return Padding(
                   padding: EdgeInsets.only(
-                    bottom: rowIndex == rowCount - 1 ? 0 : 14,
+                    bottom: rowIndex == rowCount - 1 ? 0 : MeridianSpace.md,
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       for (var col = 0; col < cols; col++) ...[
-                        if (col > 0) const SizedBox(width: 14),
+                        if (col > 0) const SizedBox(width: MeridianSpace.md),
                         Expanded(
                           child: start + col < snapshot.length
                               ? _buildGroupCard(
@@ -633,7 +641,7 @@ class _NodesScreenState extends State<NodesScreen> {
           if (_shouldVirtualizeGroup(entry, query)) {
             if (pendingCards.isNotEmpty) {
               flushPendingRows();
-              slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 14)));
+              slivers.add(const SliverToBoxAdapter(child: SizedBox(height: MeridianSpace.md)));
             }
             slivers.addAll(
               _buildVirtualizedGroupSlivers(
@@ -645,13 +653,13 @@ class _NodesScreenState extends State<NodesScreen> {
                 customGroupByTag: customGroupByTag,
               ),
             );
-            slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 14)));
+            slivers.add(const SliverToBoxAdapter(child: SizedBox(height: MeridianSpace.md)));
           } else {
             pendingCards.add(entry);
           }
         }
         flushPendingRows();
-        slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 14)));
+        slivers.add(const SliverToBoxAdapter(child: SizedBox(height: MeridianSpace.md)));
 
         return CustomScrollView(cacheExtent: 400, slivers: slivers);
       },
@@ -711,7 +719,11 @@ class _NodesScreenState extends State<NodesScreen> {
                 ? '确定删除策略组「${group.tag}」？'
                 : '策略组「${group.tag}」仍被 ${refs.join('、')} 引用，'
                       '删除后这些引用会回退到默认代理出站。确定继续？',
-            style: TextStyle(fontSize: 13, height: 1.5, color: mc.inkSecondary),
+            style: TextStyle(
+              fontSize: MeridianType.body,
+              height: 1.5,
+              color: mc.inkSecondary,
+            ),
           ),
           actions: [
             TextButton(
@@ -768,7 +780,7 @@ class _NodesScreenState extends State<NodesScreen> {
 
     if (groups.isEmpty) {
       const empty = MeridianEmptyState(
-        icon: Icons.hub_outlined,
+        icon: Icons.hub_rounded,
         title: '当前配置暂无可用节点组',
         subtitle: '请前往「订阅与配置」导入远程订阅或分享链接后重试',
       );
@@ -903,7 +915,7 @@ class _NodesScreenState extends State<NodesScreen> {
                                   onPressed: ctrl.resetStrategyGroupOrder,
                                   icon: const Icon(
                                     Icons.restore_rounded,
-                                    size: 18,
+                                    size: MeridianIconSize.md,
                                   ),
                                   color: mc.inkSecondary,
                                   style: IconButton.styleFrom(
@@ -925,7 +937,7 @@ class _NodesScreenState extends State<NodesScreen> {
                                   style: TextButton.styleFrom(
                                     minimumSize: const Size(0, 40),
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
+                                      horizontal: MeridianSpace.sm,
                                     ),
                                   ),
                                 ))
@@ -936,7 +948,10 @@ class _NodesScreenState extends State<NodesScreen> {
                             tooltip: '完成排序',
                             onPressed: () =>
                                 setState(() => _reordering = false),
-                            icon: const Icon(Icons.check_rounded, size: 18),
+                            icon: const Icon(
+                              Icons.check_rounded,
+                              size: MeridianIconSize.md,
+                            ),
                             color: mc.accent,
                             style: IconButton.styleFrom(
                               backgroundColor: mc.accentSoft,
@@ -957,14 +972,14 @@ class _NodesScreenState extends State<NodesScreen> {
                             label: const Text(
                               '完成排序',
                               style: TextStyle(
-                                fontSize: 13,
+                                fontSize: MeridianType.label,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size(0, 40),
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
+                                horizontal: MeridianSpace.sm,
                               ),
                             ),
                           );
@@ -973,7 +988,7 @@ class _NodesScreenState extends State<NodesScreen> {
                       children: [
                         if (resetAction != null) ...[
                           resetAction,
-                          const SizedBox(width: 6),
+                          const SizedBox(width: MeridianSpace.xs),
                         ],
                         doneAction,
                       ],
@@ -983,22 +998,27 @@ class _NodesScreenState extends State<NodesScreen> {
               FilledButton.icon(
                 key: const ValueKey('add-strategy-group'),
                 onPressed: _openCreateGroup,
-                icon: const Icon(Icons.add_rounded, size: 16),
+                icon: const Icon(Icons.add_rounded, size: MeridianIconSize.sm),
                 label: const Text(
                   '新增策略组',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    fontSize: MeridianType.label,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: MeridianSpace.sm,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: MeridianSpace.md),
           if (!_reordering) ...[
             _buildToolbar(mc, groups, query, groupByName, nodeByTag),
-            const SizedBox(height: 18),
+            const SizedBox(height: MeridianSpace.md),
           ],
           Expanded(
             child: _reordering
@@ -1036,8 +1056,8 @@ class _NodesScreenState extends State<NodesScreen> {
     final searchTags = _collectSearchTags(groups, groupByName, query, nodeByTag);
 
     return Wrap(
-      spacing: 10,
-      runSpacing: 10,
+      spacing: MeridianSpace.sm,
+      runSpacing: MeridianSpace.sm,
       alignment: WrapAlignment.start,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
@@ -1045,17 +1065,17 @@ class _NodesScreenState extends State<NodesScreen> {
           width: 320,
           child: TextField(
             onChanged: (v) => setState(() => _searchQuery = v),
-            style: TextStyle(fontSize: 13, color: mc.inkPrimary),
+            style: TextStyle(fontSize: MeridianType.body, color: mc.inkPrimary),
             decoration: InputDecoration(
               hintText: '搜索节点名称、协议或域名',
-              hintStyle: TextStyle(fontSize: 13, color: mc.inkMuted),
+              hintStyle: TextStyle(fontSize: MeridianType.body, color: mc.inkMuted),
               contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
+                horizontal: MeridianSpace.sm,
+                vertical: MeridianSpace.xs,
               ),
               prefixIcon: Icon(
                 Icons.search_rounded,
-                size: 19,
+                size: MeridianIconSize.md,
                 color: mc.inkMuted,
               ),
               prefixIconConstraints: const BoxConstraints(
@@ -1063,12 +1083,15 @@ class _NodesScreenState extends State<NodesScreen> {
                 minHeight: 36,
               ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: MeridianRadius.rMd,
                 borderSide: BorderSide(color: mc.border),
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(9),
-                borderSide: BorderSide(color: mc.accent, width: 1.4),
+                borderRadius: MeridianRadius.rMd,
+                borderSide: BorderSide(
+                  color: mc.accent,
+                  width: MeridianElevation.focusBorderWidth,
+                ),
               ),
             ),
           ),
@@ -1133,7 +1156,7 @@ class _NodesScreenState extends State<NodesScreen> {
                     child: Text(
                       m.label,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: MeridianType.body,
                         color: m == _sortMode ? mc.accent : mc.inkPrimary,
                       ),
                     ),
@@ -1143,10 +1166,13 @@ class _NodesScreenState extends State<NodesScreen> {
             child: AnimatedContainer(
               duration: MeridianMotion.duration(context, MeridianMotion.short2),
               curve: MeridianMotion.standard,
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+              padding: const EdgeInsets.symmetric(
+                horizontal: MeridianSpace.sm,
+                vertical: MeridianSpace.xs,
+              ),
               decoration: BoxDecoration(
                 color: _sortHovered ? mc.surfaceHover : mc.surface,
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: MeridianRadius.rSm,
                 border: Border.all(
                   color: _sortHovered ? mc.borderStrong : mc.border,
                 ),
@@ -1156,20 +1182,24 @@ class _NodesScreenState extends State<NodesScreen> {
                 children: [
                   Icon(
                     Icons.sort_rounded,
-                    size: 15,
+                    size: MeridianIconSize.sm,
                     color: _sortHovered ? mc.accent : mc.inkSecondary,
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: MeridianSpace.xs),
                   Text(
                     _sortMode.label,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: MeridianType.label,
                       fontWeight: FontWeight.w500,
                       color: mc.inkPrimary,
                     ),
                   ),
-                  const SizedBox(width: 2),
-                  Icon(Icons.expand_more_rounded, size: 15, color: mc.inkMuted),
+                  const SizedBox(width: MeridianSpace.xxs),
+                  Icon(
+                    Icons.expand_more_rounded,
+                    size: MeridianIconSize.sm,
+                    color: mc.inkMuted,
+                  ),
                 ],
               ),
             ),
@@ -1196,10 +1226,13 @@ class _NodesScreenState extends State<NodesScreen> {
           child: AnimatedContainer(
             duration: MeridianMotion.duration(context, MeridianMotion.short2),
             curve: MeridianMotion.standard,
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            padding: const EdgeInsets.symmetric(
+              horizontal: MeridianSpace.sm,
+              vertical: MeridianSpace.xs,
+            ),
             decoration: BoxDecoration(
               color: active ? mc.accentSoft : mc.surface,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: MeridianRadius.rSm,
               border: Border.all(
                 color: active ? mc.accent.withValues(alpha: 0.5) : mc.border,
               ),
@@ -1211,14 +1244,14 @@ class _NodesScreenState extends State<NodesScreen> {
                   active
                       ? Icons.visibility_off_rounded
                       : Icons.visibility_rounded,
-                  size: 15,
+                  size: MeridianIconSize.sm,
                   color: active ? mc.accent : mc.inkSecondary,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: MeridianSpace.xs),
                 Text(
                   '隐藏超时',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: MeridianType.label,
                     fontWeight: FontWeight.w500,
                     color: active ? mc.accent : mc.inkPrimary,
                   ),
@@ -1299,15 +1332,18 @@ class _LatencyTestButton extends StatelessWidget {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: MeridianRadius.rSm,
             onTap: enabled ? onTap : null,
             child: AnimatedContainer(
               duration: MeridianMotion.duration(context, MeridianMotion.short2),
               curve: MeridianMotion.standard,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              padding: const EdgeInsets.symmetric(
+                horizontal: MeridianSpace.sm,
+                vertical: MeridianSpace.xs,
+              ),
               decoration: BoxDecoration(
                 color: mc.surface,
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: MeridianRadius.rSm,
                 border: Border.all(color: mc.border),
               ),
               child: Row(
@@ -1315,8 +1351,8 @@ class _LatencyTestButton extends StatelessWidget {
                 children: [
                   if (busy && showProgress)
                     SizedBox(
-                      width: 13,
-                      height: 13,
+                      width: 14,
+                      height: 14,
                       child: CircularProgressIndicator(
                         strokeWidth: 1.6,
                         valueColor: AlwaysStoppedAnimation<Color>(mc.accent),
@@ -1325,14 +1361,14 @@ class _LatencyTestButton extends StatelessWidget {
                   else
                     Icon(
                       icon,
-                      size: 15,
+                      size: MeridianIconSize.sm,
                       color: enabled ? mc.accent : mc.inkMuted,
                     ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: MeridianSpace.xs),
                   Text(
                     label,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: MeridianType.label,
                       fontWeight: FontWeight.w500,
                       color: enabled ? mc.inkPrimary : mc.inkMuted,
                     ),
@@ -1370,7 +1406,7 @@ class _CardActionIcon extends StatelessWidget {
     return IconButton(
       tooltip: tooltip,
       onPressed: onTap,
-      icon: Icon(icon, size: 15),
+      icon: Icon(icon, size: MeridianIconSize.sm),
       color: color,
       style: IconButton.styleFrom(
         minimumSize: const Size(28, 28),
@@ -1399,10 +1435,13 @@ class _GroupLatencyBadge extends StatelessWidget {
     final hasDelay = delay != null && delay! > 0;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.xs,
+        vertical: MeridianSpace.xxs,
+      ),
       decoration: BoxDecoration(
         color: mc.latencyBg(delay),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: MeridianRadius.rSm,
         border: Border.all(
           color: hasDelay
               ? mc.latencyColor(delay).withValues(alpha: 0.3)
@@ -1411,8 +1450,8 @@ class _GroupLatencyBadge extends StatelessWidget {
       ),
       child: testing
           ? SizedBox(
-              width: 11,
-              height: 11,
+              width: 12,
+              height: 12,
               child: CircularProgressIndicator(
                 strokeWidth: 1.6,
                 valueColor: AlwaysStoppedAnimation<Color>(mc.accent),
@@ -1421,7 +1460,7 @@ class _GroupLatencyBadge extends StatelessWidget {
           : Text(
               hasDelay ? '$delay ms' : '未测速',
               style: MeridianTheme.tabular(
-                size: 11.5,
+                size: MeridianType.label,
                 weight: FontWeight.w600,
                 color: mc.latencyColor(delay),
               ),
@@ -1442,12 +1481,15 @@ class _NodeBadgeStrip extends StatelessWidget {
     final isGlass = context.isLiquidGlass;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Wrap(
-      spacing: 4,
-      runSpacing: 3,
+      spacing: MeridianSpace.xxs,
+      runSpacing: MeridianSpace.xxs,
       children: [
         for (final badge in badges)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            padding: const EdgeInsets.symmetric(
+              horizontal: MeridianSpace.xs,
+              vertical: MeridianSpace.xxs,
+            ),
             decoration: BoxDecoration(
               color: switch (badge.kind) {
                 NodeBadgeKind.protocol => mc.accentSoft,
@@ -1458,13 +1500,14 @@ class _NodeBadgeStrip extends StatelessWidget {
                           : Colors.white.withValues(alpha: 0.52))
                     : mc.surface,
               },
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: MeridianRadius.rSm,
             ),
             child: Text(
               badge.label,
               style: MeridianTheme.tabular(
-                size: 10.5,
+                size: MeridianType.label,
                 weight: FontWeight.w600,
+                height: 1.1,
                 color: switch (badge.kind) {
                   NodeBadgeKind.protocol => mc.accent,
                   NodeBadgeKind.security => mc.signalUp,
@@ -1547,7 +1590,12 @@ class _GroupHeader extends StatelessWidget {
         onTap: onToggle,
         onLongPress: onEnterReorder,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          padding: const EdgeInsets.fromLTRB(
+            MeridianSpace.md,
+            MeridianSpace.sm,
+            MeridianSpace.sm,
+            MeridianSpace.sm,
+          ),
           child: LayoutBuilder(
             builder: (context, constraints) {
               // 360×800 下卡片只有 ~316px，操作图标 + 类型胶囊会把
@@ -1560,14 +1608,14 @@ class _GroupHeader extends StatelessWidget {
                     message: '点击设置策略组图标',
                     child: InkWell(
                       key: ValueKey('group-icon-${group.name}'),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: MeridianRadius.rMd,
                       onTap: () => _pickIcon(context),
                       child: StrategyGroupAvatar(
                         tag: group.name,
                         customIconKey: customIconKey,
                         groupType: group.type,
-                        size: 38,
-                        borderRadius: 10,
+                        size: 40,
+                        borderRadius: MeridianRadius.md,
                         backgroundColor: mc.accentSoft,
                         iconColor: mc.accent,
                         borderColor: mc.accent.withValues(alpha: 0.22),
@@ -1575,7 +1623,7 @@ class _GroupHeader extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 11),
+                  const SizedBox(width: MeridianSpace.sm),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1589,14 +1637,14 @@ class _GroupHeader extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 16,
+                                  fontSize: MeridianType.title,
                                   fontWeight: FontWeight.w700,
                                   color: mc.inkPrimary,
                                 ),
                               ),
                             ),
                             if (custom != null) ...[
-                              const SizedBox(width: 6),
+                              const SizedBox(width: MeridianSpace.xs),
                               MeridianPill(
                                 key: ValueKey('custom-badge-${group.name}'),
                                 text: '自定义',
@@ -1608,7 +1656,7 @@ class _GroupHeader extends StatelessWidget {
                             ],
                           ],
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: MeridianSpace.xxs),
                         // 折叠态也直接给出「当前选中节点 + 延迟徽章」，
                         // 移动端无需展开即可确认当前出口与连通性。
                         Row(
@@ -1620,12 +1668,12 @@ class _GroupHeader extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: MeridianTheme.mono(
-                                  size: 11.5,
+                                  size: MeridianType.caption,
                                   color: mc.inkSecondary,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: MeridianSpace.xs),
                             ActiveListenableBuilder(
                               listenable: _nowLatencyListenable(),
                               builder: (context, _) {
@@ -1652,7 +1700,9 @@ class _GroupHeader extends StatelessWidget {
                       final testing = controller.isTestingGroup(group.name);
                       if (testing) {
                         return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: MeridianSpace.xs,
+                          ),
                           child: SizedBox(
                             key: ValueKey('test-group-${group.name}'),
                             width: 14,
@@ -1680,7 +1730,7 @@ class _GroupHeader extends StatelessWidget {
                       key: ValueKey('custom-group-menu-${group.name}'),
                       tooltip: '策略组操作',
                       padding: EdgeInsets.zero,
-                      iconSize: 18,
+                      iconSize: MeridianIconSize.md,
                       onSelected: (value) {
                         if (value == 'edit') onEdit?.call();
                         if (value == 'delete') onDelete?.call();
@@ -1701,21 +1751,21 @@ class _GroupHeader extends StatelessWidget {
                   else if (custom != null) ...[
                     _CardActionIcon(
                       key: ValueKey('edit-group-${group.name}'),
-                      icon: Icons.edit_outlined,
+                      icon: Icons.edit_rounded,
                       tooltip: '编辑策略组',
                       color: mc.inkSecondary,
                       onTap: onEdit,
                     ),
-                    const SizedBox(width: 2),
+                    const SizedBox(width: MeridianSpace.xxs),
                     _CardActionIcon(
                       key: ValueKey('delete-group-${group.name}'),
-                      icon: Icons.delete_outline_rounded,
+                      icon: Icons.delete_rounded,
                       tooltip: '删除策略组',
                       color: mc.danger,
                       onTap: onDelete,
                     ),
                   ],
-                  SizedBox(width: compact ? 2 : 8),
+                  SizedBox(width: compact ? MeridianSpace.xxs : MeridianSpace.xs),
                   if (!compact)
                     Builder(
                       builder: (context) {
@@ -1724,8 +1774,8 @@ class _GroupHeader extends StatelessWidget {
                             Theme.of(context).brightness == Brightness.dark;
                         return Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2.5,
+                            horizontal: MeridianSpace.xs,
+                            vertical: MeridianSpace.xxs,
                           ),
                           decoration: BoxDecoration(
                             color: isGlass
@@ -1733,7 +1783,7 @@ class _GroupHeader extends StatelessWidget {
                                       ? Colors.white.withValues(alpha: 0.08)
                                       : Colors.white.withValues(alpha: 0.48))
                                 : mc.surfaceRecessed,
-                            borderRadius: BorderRadius.circular(7),
+                            borderRadius: MeridianRadius.rSm,
                             border: Border.all(
                               color: isGlass
                                   ? (isDark
@@ -1745,7 +1795,7 @@ class _GroupHeader extends StatelessWidget {
                           child: Text(
                             group.type,
                             style: MeridianTheme.tabular(
-                              size: 12,
+                              size: MeridianType.label,
                               weight: FontWeight.w600,
                               color: mc.inkSecondary,
                             ),
@@ -1753,7 +1803,7 @@ class _GroupHeader extends StatelessWidget {
                         );
                       },
                     ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: MeridianSpace.xxs),
                   AnimatedRotation(
                     turns: expanded ? 0.5 : 0.0,
                     duration: MeridianMotion.duration(
@@ -1763,7 +1813,7 @@ class _GroupHeader extends StatelessWidget {
                     curve: MeridianMotion.emphasizedDecelerate,
                     child: Icon(
                       Icons.expand_more_rounded,
-                      size: 20,
+                      size: MeridianIconSize.md,
                       color: mc.inkMuted,
                     ),
                   ),
@@ -1805,14 +1855,14 @@ class _GroupFooter extends StatelessWidget {
             return Material(
               type: MaterialType.transparency,
               child: InkWell(
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: MeridianRadius.rSm,
                 onTap: testing || targets.isEmpty
                     ? null
                     : () => controller.testGroupDelay(group),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
+                    horizontal: MeridianSpace.xs,
+                    vertical: MeridianSpace.xxs,
                   ),
                   decoration: BoxDecoration(
                     color: context.isLiquidGlass
@@ -1820,7 +1870,7 @@ class _GroupFooter extends StatelessWidget {
                               ? Colors.white.withValues(alpha: 0.08)
                               : Colors.white.withValues(alpha: 0.48))
                         : mc.surfaceRecessed,
-                    borderRadius: BorderRadius.circular(7),
+                    borderRadius: MeridianRadius.rSm,
                     border: Border.all(
                       color: context.isLiquidGlass
                           ? (Theme.of(context).brightness == Brightness.dark
@@ -1834,8 +1884,8 @@ class _GroupFooter extends StatelessWidget {
                     children: [
                       if (testing)
                         SizedBox(
-                          width: 11,
-                          height: 11,
+                          width: 12,
+                          height: 12,
                           child: CircularProgressIndicator(
                             strokeWidth: 1.6,
                             valueColor: AlwaysStoppedAnimation<Color>(
@@ -1846,14 +1896,14 @@ class _GroupFooter extends StatelessWidget {
                       else
                         Icon(
                           Icons.network_check_rounded,
-                          size: 13,
+                          size: MeridianIconSize.xs,
                           color: mc.inkSecondary,
                         ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: MeridianSpace.xxs),
                       Text(
                         testing ? '测速中...' : '测速本组',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: MeridianType.label,
                           fontWeight: FontWeight.w500,
                           color: mc.inkSecondary,
                         ),
@@ -1934,12 +1984,12 @@ class _GroupCard extends StatelessWidget {
                 children: [
                   Divider(height: 1, thickness: 1, color: mc.borderSubtle),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                    padding: MeridianSpace.cardPadding,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _buildMembers(),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: MeridianSpace.sm),
                         _GroupFooter(controller: controller, group: group),
                       ],
                     ),
@@ -2032,9 +2082,9 @@ class _MemberTile extends StatelessWidget {
     final isGlass = context.isLiquidGlass;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final selectedFill = isGlass
-        ? mc.accent.withValues(alpha: isDark ? 0.18 : 0.12)
+        ? mc.accent.withValues(alpha: isDark ? 0.22 : 0.14)
         : Color.alphaBlend(
-            colorScheme.primaryContainer.withValues(alpha: 0.55),
+            colorScheme.primaryContainer.withValues(alpha: 0.72),
             colorScheme.surfaceContainerLow,
           );
     final unselectedFill = isGlass
@@ -2058,15 +2108,17 @@ class _MemberTile extends StatelessWidget {
           curve: MeridianMotion.standard,
           decoration: BoxDecoration(
             color: selected ? selectedFill : unselectedFill,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: MeridianRadius.rMd,
             border: Border.all(
               color: selected ? mc.accent : unselectedBorder,
-              width: selected ? 1.15 : 1.0,
+              width: selected
+                  ? MeridianElevation.focusBorderWidth
+                  : MeridianElevation.cardBorderWidth,
             ),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: MeridianRadius.rMd,
             hoverColor: selectable ? mc.surfaceHover : Colors.transparent,
             onTap: selectable
                 ? () => controller.selectOutbound(
@@ -2075,8 +2127,11 @@ class _MemberTile extends StatelessWidget {
                   )
                 : null,
             child: Container(
-              constraints: const BoxConstraints(minHeight: 94),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              constraints: const BoxConstraints(minHeight: 96),
+              padding: const EdgeInsets.symmetric(
+                horizontal: MeridianSpace.sm,
+                vertical: MeridianSpace.sm,
+              ),
               child: Row(
                 children: [
                   if (selectable) ...[
@@ -2097,11 +2152,11 @@ class _MemberTile extends StatelessWidget {
                             ? Icons.check_circle_rounded
                             : Icons.radio_button_unchecked_rounded,
                         key: ValueKey<bool>(selected),
-                        size: 18,
+                        size: MeridianIconSize.md,
                         color: selected ? mc.accent : mc.borderStrong,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: MeridianSpace.xs),
                   ],
                   Expanded(
                     child: Column(
@@ -2116,7 +2171,7 @@ class _MemberTile extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 14,
+                                fontSize: MeridianType.body,
                                 fontWeight: selected
                                     ? FontWeight.w700
                                     : FontWeight.w600,
@@ -2129,32 +2184,32 @@ class _MemberTile extends StatelessWidget {
                                 RegionFlagBadge(
                                   regionCode: memberFlagCode,
                                   size: 18,
-                                  borderRadius: 4,
+                                  borderRadius: MeridianRadius.xs,
                                 ),
-                                const SizedBox(width: 6),
+                                const SizedBox(width: MeridianSpace.xs),
                                 Expanded(child: tagText),
                               ],
                             );
                           },
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: MeridianSpace.xxs),
                         Text(
                           _subtitle(hasBadges: badges.isNotEmpty),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: MeridianTheme.tabular(
-                            size: 11.5,
+                            size: MeridianType.caption,
                             color: mc.inkMuted,
                           ),
                         ),
                         if (badges.isNotEmpty) ...[
-                          const SizedBox(height: 6),
+                          const SizedBox(height: MeridianSpace.xxs),
                           _NodeBadgeStrip(badges: badges),
                         ],
                       ],
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: MeridianSpace.xs),
                   ActiveListenableBuilder(
                     listenable: () {
                       if (!isGroupTag) {
@@ -2176,18 +2231,18 @@ class _MemberTile extends StatelessWidget {
                       final delay = controller.latencyForTag(tag);
                       final testing = controller.isTestingTag(tag);
                       return InkWell(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: MeridianRadius.rSm,
                         onTap: () => controller.testNodeDelay(tag),
                         child: AnimatedContainer(
                           duration: motionShort,
                           curve: MeridianMotion.standard,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 7,
+                            horizontal: MeridianSpace.xs,
+                            vertical: MeridianSpace.xxs,
                           ),
                           decoration: BoxDecoration(
                             color: mc.latencyBg(delay),
-                            borderRadius: BorderRadius.circular(7),
+                            borderRadius: MeridianRadius.rSm,
                             border: Border.all(
                               color: delay != null
                                   ? mc.latencyColor(delay).withValues(alpha: 0.3)
@@ -2199,8 +2254,8 @@ class _MemberTile extends StatelessWidget {
                             child: testing
                                 ? SizedBox(
                                     key: const ValueKey<String>('testing'),
-                                    width: 11,
-                                    height: 11,
+                                    width: 12,
+                                    height: 12,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 1.6,
                                       valueColor: AlwaysStoppedAnimation<Color>(
@@ -2212,7 +2267,7 @@ class _MemberTile extends StatelessWidget {
                                     delay != null ? '$delay ms' : '测速',
                                     key: ValueKey<String>('delay-$delay'),
                                     style: MeridianTheme.tabular(
-                                      size: 12,
+                                      size: MeridianType.label,
                                       weight: FontWeight.w600,
                                       color: mc.latencyColor(delay),
                                     ),

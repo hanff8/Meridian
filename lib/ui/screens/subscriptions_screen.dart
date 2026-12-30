@@ -85,7 +85,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                   labelText: '订阅名称（留空自动识别）',
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: MeridianSpace.sm),
               TextField(
                 controller: urlCtrl,
                 decoration: const InputDecoration(
@@ -94,10 +94,10 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                 ),
               ),
               if (errorText != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: MeridianSpace.xs),
                 Text(
                   errorText!,
-                  style: TextStyle(fontSize: 12, color: context.mc.danger),
+                  style: TextStyle(fontSize: MeridianType.label, color: context.mc.danger),
                 ),
               ],
             ],
@@ -144,7 +144,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                       height: 14,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.add_rounded, size: 17),
+                  : const Icon(Icons.add_rounded, size: MeridianIconSize.sm),
               label: Text(submitting ? '拉取中...' : '添加订阅'),
             ),
           ],
@@ -187,10 +187,10 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                 ),
               ),
               if (errorText != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: MeridianSpace.xs),
                 Text(
                   errorText!,
-                  style: TextStyle(fontSize: 12, color: context.mc.danger),
+                  style: TextStyle(fontSize: MeridianType.label, color: context.mc.danger),
                 ),
               ],
             ],
@@ -224,7 +224,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                   );
                 }
               },
-              icon: const Icon(Icons.check_rounded, size: 17),
+              icon: const Icon(Icons.check_rounded, size: MeridianIconSize.sm),
               label: const Text('提取节点'),
             ),
           ],
@@ -293,10 +293,10 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
             children: [
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('定时自动更新', style: TextStyle(fontSize: 13.5)),
+                title: const Text('定时自动更新', style: TextStyle(fontSize: MeridianType.body)),
                 subtitle: Text(
                   '每 $hours 小时静默拉取最新节点',
-                  style: const TextStyle(fontSize: 12),
+                  style: const TextStyle(fontSize: MeridianType.caption),
                 ),
                 value: enabled,
                 onChanged: (v) => setDialogState(() => enabled = v),
@@ -319,7 +319,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
               const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('启动时静默刷新', style: TextStyle(fontSize: 13.5)),
+                title: const Text('启动时静默刷新', style: TextStyle(fontSize: MeridianType.body)),
                 value: onStartup,
                 onChanged: (v) => setDialogState(() => onStartup = v),
               ),
@@ -370,11 +370,11 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
           return MeridianDialog(
             title: '${current.name} · 节点列表',
             subtitle: '共 ${current.nodes.length} 个代理节点 · 支持逐节点或批量测速',
-            icon: Icons.dns_outlined,
+            icon: Icons.dns_rounded,
             maxWidth: 600,
             content: current.nodes.isEmpty
                 ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
+                    padding: EdgeInsets.symmetric(vertical: MeridianSpace.lg),
                     child: Text('该订阅暂无可用节点'),
                   )
                 : SizedBox(
@@ -398,15 +398,15 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                         return ListTile(
                           dense: true,
                           contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 2,
-                            vertical: 2,
+                            horizontal: MeridianSpace.xxs,
+                            vertical: MeridianSpace.xxs,
                           ),
                           title: Text(
                             node.tag,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 13,
+                              fontSize: MeridianType.body,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -415,7 +415,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: MeridianType.caption,
                               color: mc.inkSecondary,
                             ),
                           ),
@@ -423,7 +423,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                             key: ValueKey(
                               'sub-node-test-${current.id}-$index',
                             ),
-                            borderRadius: BorderRadius.circular(7),
+                            borderRadius: MeridianRadius.rSm,
                             onTap: testing
                                 ? null
                                 : () => widget.controller
@@ -433,12 +433,12 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                                       ),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 5,
+                                horizontal: MeridianSpace.xs,
+                                vertical: MeridianSpace.xxs,
                               ),
                               decoration: BoxDecoration(
                                 color: mc.latencyBg(hasDelay ? delay : null),
-                                borderRadius: BorderRadius.circular(7),
+                                borderRadius: MeridianRadius.rSm,
                                 border: Border.all(
                                   color: hasDelay
                                       ? mc
@@ -462,7 +462,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                                   : Text(
                                       hasDelay ? '$delay ms' : '测速',
                                       style: MeridianTheme.tabular(
-                                        size: 11.5,
+                                        size: MeridianType.label,
                                         weight: FontWeight.w600,
                                         color: mc.latencyColor(
                                           hasDelay ? delay : null,
@@ -629,17 +629,17 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                 height: 14,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : const Icon(Icons.refresh_rounded, size: 17),
+            : const Icon(Icons.refresh_rounded, size: MeridianIconSize.sm),
         label: const Text('全部刷新'),
       ),
       OutlinedButton.icon(
         onPressed: _openImportLocalNodesDialog,
-        icon: const Icon(Icons.playlist_add_rounded, size: 17),
+        icon: const Icon(Icons.playlist_add_rounded, size: MeridianIconSize.sm),
         label: const Text('导入节点'),
       ),
       FilledButton.icon(
         onPressed: _openAddRemoteDialog,
-        icon: const Icon(Icons.add_rounded, size: 17),
+        icon: const Icon(Icons.add_rounded, size: MeridianIconSize.sm),
         label: const Text('添加订阅'),
       ),
     ];
@@ -656,25 +656,25 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                 MeridianPageHeader(
                   title: '订阅',
                   subtitle:
-                      '纯节点来源管理 · 已启用 $enabledCount / ${subs.length} 个订阅，共 $totalNodes 个节点参与内核配置合成',
+                      '已启用 $enabledCount / ${subs.length} 个订阅 · $totalNodes 个节点',
                   actions: actionButtons,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: MeridianSpace.md),
               ] else ...[
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: MeridianSpace.xs,
+                  runSpacing: MeridianSpace.xs,
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       '已启用 $enabledCount/${subs.length} 个 · $totalNodes 节点',
-                      style: TextStyle(fontSize: 12.5, color: mc.inkSecondary),
+                      style: TextStyle(fontSize: MeridianType.label, color: mc.inkSecondary),
                     ),
-                    Wrap(spacing: 8, runSpacing: 8, children: actionButtons),
+                    Wrap(spacing: MeridianSpace.xs, runSpacing: MeridianSpace.xs, children: actionButtons),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: MeridianSpace.sm),
               ],
               if (subs.isEmpty)
                 MeridianEmptyState(
@@ -683,7 +683,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                   subtitle: '添加远程订阅或导入节点链接，内核配置将自动把已启用的订阅节点编排成最终运行配置。',
                   action: FilledButton.icon(
                     onPressed: _openAddRemoteDialog,
-                    icon: const Icon(Icons.add_rounded, size: 17),
+                    icon: const Icon(Icons.add_rounded, size: MeridianIconSize.sm),
                     label: const Text('添加第一个订阅'),
                   ),
                 )
@@ -753,7 +753,8 @@ class _SubscriptionCard extends StatelessWidget {
         highlighted: subscription.enabled,
         highlightColor: colorScheme.primary,
         backgroundColor: cardBg,
-        padding: const EdgeInsets.all(16),
+        padding: MeridianSpace.cardPadding,
+        radius: MeridianRadius.lg,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -761,14 +762,14 @@ class _SubscriptionCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
+                    spacing: MeridianSpace.xs,
+                    runSpacing: MeridianSpace.xxs,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         subscription.name,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: MeridianType.title,
                           fontWeight: FontWeight.w700,
                           color: subscription.enabled
                               ? colorScheme.onSurface
@@ -804,26 +805,26 @@ class _SubscriptionCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: MeridianSpace.xs),
             Wrap(
-              spacing: 14,
-              runSpacing: 4,
+              spacing: MeridianSpace.sm,
+              runSpacing: MeridianSpace.xxs,
               children: [
                 Text(
                   '更新于 $updatedLabel',
-                  style: TextStyle(fontSize: 12, color: mc.inkSecondary),
+                  style: TextStyle(fontSize: MeridianType.caption, color: mc.inkSecondary),
                 ),
                 if (subscription.subscriptionUrl.isNotEmpty)
                   Text(
                     subscription.subscriptionUrl,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                    style: TextStyle(fontSize: MeridianType.caption, color: mc.inkMuted),
                   ),
               ],
             ),
             if (quota != null && quota.totalBytes > 0) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: MeridianSpace.sm),
               TweenAnimationBuilder<double>(
                 tween: Tween<double>(
                   begin: 0,
@@ -836,28 +837,28 @@ class _SubscriptionCard extends StatelessWidget {
                 curve: MeridianMotion.emphasizedDecelerate,
                 builder: (context, value, _) => LinearProgressIndicator(
                   value: value,
-                  minHeight: 6,
-                  borderRadius: BorderRadius.circular(999),
+                  minHeight: 8,
+                  borderRadius: MeridianRadius.rFull,
                   backgroundColor: colorScheme.secondaryContainer,
                   color: quota.usageRatio > 0.85
                       ? mc.warning
                       : colorScheme.primary,
                 ),
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: MeridianSpace.xxs),
               Wrap(
-                spacing: 12,
-                runSpacing: 4,
+                spacing: MeridianSpace.sm,
+                runSpacing: MeridianSpace.xxs,
                 alignment: WrapAlignment.spaceBetween,
                 children: [
                   Text(
                     '已用 ${_formatBytes(quota.usedBytes)} / ${_formatBytes(quota.totalBytes)}',
-                    style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+                    style: TextStyle(fontSize: MeridianType.caption, color: mc.inkSecondary),
                   ),
                   if (quota.expireDate != null)
                     Text(
                       '到期 ${DateFormat('yyyy-MM-dd').format(quota.expireDate!)}',
-                      style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+                      style: TextStyle(fontSize: MeridianType.caption, color: mc.inkSecondary),
                     ),
                 ],
               ),
@@ -910,13 +911,13 @@ class _SubscriptionCard extends StatelessWidget {
                   ),
                 TextButton.icon(
                   onPressed: onRename,
-                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  icon: const Icon(Icons.edit_rounded, size: MeridianIconSize.sm),
                   label: const Text('重命名'),
                 ),
                 TextButton.icon(
                   onPressed: onDelete,
                   style: TextButton.styleFrom(foregroundColor: mc.danger),
-                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                  icon: const Icon(Icons.delete_rounded, size: MeridianIconSize.sm),
                   label: const Text('删除'),
                 ),
               ],

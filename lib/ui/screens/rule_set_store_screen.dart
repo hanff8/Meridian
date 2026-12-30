@@ -342,7 +342,9 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final hPad = MeridianTheme.isCompact(context) ? 14.0 : 20.0;
+    final hPad = MeridianTheme.isCompact(context)
+        ? MeridianSpace.md
+        : MeridianSpace.lg;
     final installedCount =
         _settings.routeRuleSets.where((e) => e.enabled).length;
     final cachedCount = widget.controller.ruleSetStatuses
@@ -358,14 +360,14 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
           child: MeridianPageHeader(
             title: '规则集',
             badge: MeridianPill(
-              icon: Icons.rule_folder_outlined,
+              icon: Icons.rule_folder_rounded,
               text: '已添加 $installedCount · 已缓存 $cachedCount',
               fg: mc.inkSecondary,
             ),
             subtitle: '浏览、检索并同步 sing-box 官方规则集，或管理本地缓存与下载源',
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: MeridianSpace.md),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: hPad),
           child: _StoreSegmentedTabs(
@@ -415,12 +417,12 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
                     controller: _searchCtrl,
                     decoration: InputDecoration(
                       hintText: '搜索规则集 tag / 名称 / 描述，如 geosite-openai / 广告 / AI',
-                      prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                      prefixIcon: const Icon(Icons.search_rounded, size: MeridianIconSize.md),
                       suffixIcon: _searchCtrl.text.isEmpty
                           ? null
                           : IconButton(
                               tooltip: '清空搜索',
-                              icon: const Icon(Icons.close_rounded, size: 17),
+                              icon: const Icon(Icons.close_rounded, size: MeridianIconSize.sm),
                               onPressed: () {
                                 _searchCtrl.clear();
                               },
@@ -437,7 +439,7 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
                             height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.cloud_sync_outlined, size: 17),
+                        : const Icon(Icons.cloud_sync_rounded, size: MeridianIconSize.sm),
                     label: Text(_syncing ? '同步中...' : '同步官方完整库'),
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 40),
@@ -468,23 +470,25 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
                   return Row(
                     children: [
                       Expanded(child: searchField),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: MeridianSpace.sm),
                       syncButton,
                     ],
                   );
                 },
               ),
               if (_syncFeedback != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: MeridianSpace.xs),
                 Container(
                   key: const ValueKey('ruleset-store-sync-feedback'),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: MeridianSpace.sm,
+                    vertical: MeridianSpace.xs,
+                  ),
                   decoration: BoxDecoration(
                     color: _syncFeedback!.isError
                         ? mc.dangerSoft
                         : mc.signalUpSoft,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: MeridianRadius.rSm,
                     border: Border.all(
                       color: (_syncFeedback!.isError ? mc.danger : mc.signalUp)
                           .withValues(alpha: 0.35),
@@ -494,18 +498,18 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
                     children: [
                       Icon(
                         _syncFeedback!.isError
-                            ? Icons.error_outline_rounded
-                            : Icons.check_circle_outline_rounded,
-                        size: 16,
+                            ? Icons.error_rounded
+                            : Icons.check_circle_rounded,
+                        size: MeridianIconSize.sm,
                         color:
                             _syncFeedback!.isError ? mc.danger : mc.signalUp,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: MeridianSpace.xs),
                       Expanded(
                         child: Text(
                           _syncFeedback!.message,
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: MeridianType.label,
                             color: _syncFeedback!.isError
                                 ? mc.danger
                                 : mc.signalUp,
@@ -516,7 +520,7 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 10),
+              const SizedBox(height: MeridianSpace.sm),
               Row(
                 children: [
                   Expanded(
@@ -540,7 +544,7 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
                             },
                           ),
                           for (final category in categories) ...[
-                            const SizedBox(width: 6),
+                            const SizedBox(width: MeridianSpace.xs),
                             _CategoryChip(
                               key: ValueKey('ruleset-store-cat-$category'),
                               label: category,
@@ -565,7 +569,7 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
                     ),
                   ),
                   if (!MeridianTheme.isCompact(context)) ...[
-                    const SizedBox(width: 10),
+                    const SizedBox(width: MeridianSpace.sm),
                     MeridianPill(
                       text: '匹配 ${_formatCount(items.length)} 项',
                       fg: mc.inkSecondary,
@@ -587,20 +591,20 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
                       children: [
                         Icon(
                           Icons.search_off_rounded,
-                          size: 38,
+                          size: 40,
                           color: mc.inkMuted,
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: MeridianSpace.sm),
                         Text(
                           '未找到匹配的规则集',
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: MeridianType.body,
                             fontWeight: FontWeight.w600,
                             color: mc.inkSecondary,
                           ),
                         ),
                         if (hasFilter) ...[
-                          const SizedBox(height: 10),
+                          const SizedBox(height: MeridianSpace.sm),
                           OutlinedButton.icon(
                             onPressed: () {
                               _selectedCategory = null;
@@ -625,14 +629,14 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
                             ? 2
                             : 1;
                     final textScale = MediaQuery.textScalerOf(context).scale(1);
-                    final extent = 166.0 * (textScale > 1 ? textScale : 1);
+                    final extent = 176.0 * (textScale > 1 ? textScale : 1);
                     return GridView.builder(
                       key: const ValueKey('ruleset-store-grid'),
                       padding: EdgeInsets.fromLTRB(hPad, 0, hPad, hPad),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: crossAxisCount,
-                        crossAxisSpacing: 10,
-                        mainAxisSpacing: 10,
+                        crossAxisSpacing: MeridianSpace.sm,
+                        mainAxisSpacing: MeridianSpace.sm,
                         mainAxisExtent: extent,
                       ),
                       itemCount: items.length,
@@ -686,18 +690,18 @@ class _StoreSegmentedTabs extends StatelessWidget {
             Expanded(
               child: _SegmentButton(
                 key: const ValueKey('ruleset-store-tab-browse'),
-                icon: Icons.storefront_outlined,
+                icon: Icons.storefront_rounded,
                 label: '商店浏览',
                 count: catalogCount,
                 selected: selectedTab == _RuleSetStoreTab.browse,
                 onTap: () => onSelect(_RuleSetStoreTab.browse),
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: MeridianSpace.xxs),
             Expanded(
               child: _SegmentButton(
                 key: const ValueKey('ruleset-store-tab-installed'),
-                icon: Icons.inventory_2_outlined,
+                icon: Icons.inventory_2_rounded,
                 label: '已安装与缓存',
                 count: installedCount,
                 selected: selectedTab == _RuleSetStoreTab.installed,
@@ -734,33 +738,36 @@ class _SegmentButton extends StatelessWidget {
     final fg = selected ? cs.onSecondaryContainer : mc.inkSecondary;
     return Material(
       color: selected ? cs.secondaryContainer : Colors.transparent,
-      borderRadius: BorderRadius.circular(MeridianTheme.radiusControl - 3),
+      borderRadius: MeridianRadius.rSm,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(MeridianTheme.radiusControl - 3),
+        borderRadius: MeridianRadius.rSm,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const EdgeInsets.symmetric(
+            horizontal: MeridianSpace.sm,
+            vertical: MeridianSpace.xs,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 17, color: fg),
-              const SizedBox(width: 6),
+              Icon(icon, size: MeridianIconSize.sm, color: fg),
+              const SizedBox(width: MeridianSpace.xs),
               Flexible(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: MeridianType.body,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     color: fg,
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: MeridianSpace.xs),
               Text(
                 '$count',
-                style: MeridianTheme.mono(size: 12, color: fg),
+                style: MeridianTheme.mono(size: MeridianType.label, color: fg),
               ),
             ],
           ),
@@ -785,7 +792,7 @@ class _CategoryChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 12.5)),
+      label: Text(label, style: const TextStyle(fontSize: MeridianType.label)),
       selected: selected,
       visualDensity: VisualDensity.compact,
       onSelected: (_) => onSelected(),
@@ -814,8 +821,8 @@ class _RuleSetStoreCard extends StatelessWidget {
         item.label.trim().isNotEmpty && item.label.trim() != item.tag.trim();
     return MeridianCard(
       surface: MeridianCardSurface.solid,
-      radius: 12,
-      padding: const EdgeInsets.all(12),
+      radius: MeridianRadius.lg,
+      padding: MeridianSpace.cardPadding,
       highlighted: item.isAdded,
       highlightColor: mc.signalUp,
       child: Column(
@@ -829,13 +836,14 @@ class _RuleSetStoreCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: MeridianTheme.mono(
-                    size: 13,
+                    size: MeridianType.label,
+                    weight: FontWeight.w600,
                     color: mc.inkPrimary,
-                  ).copyWith(fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
               if (item.isCached) ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: MeridianSpace.xs),
                 MeridianPill(
                   text: '已缓存',
                   fg: mc.signalUp,
@@ -844,7 +852,7 @@ class _RuleSetStoreCard extends StatelessWidget {
               ],
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: MeridianSpace.xxs),
           Row(
             children: [
               Expanded(
@@ -853,14 +861,14 @@ class _RuleSetStoreCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: MeridianType.subtitle,
                     fontWeight: FontWeight.w600,
                     color: mc.inkPrimary,
                   ),
                 ),
               ),
-              if (item.category.trim().isNotEmpty) ...[
-                const SizedBox(width: 6),
+              if (hasCustomLabel && item.category.trim().isNotEmpty) ...[
+                const SizedBox(width: MeridianSpace.xs),
                 Flexible(
                   flex: 0,
                   child: MeridianPill(
@@ -871,7 +879,7 @@ class _RuleSetStoreCard extends StatelessWidget {
               ],
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: MeridianSpace.xxs),
           Expanded(
             child: Text(
               item.description.trim().isEmpty
@@ -880,24 +888,24 @@ class _RuleSetStoreCard extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 12.5,
-                height: 1.35,
+                fontSize: MeridianType.caption,
+                height: 1.4,
                 color: mc.inkSecondary,
               ),
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: MeridianSpace.xs),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               if (item.isAdded) ...[
                 MeridianPill(
-                  icon: Icons.check_circle_outline_rounded,
+                  icon: Icons.check_circle_rounded,
                   text: '已添加',
                   fg: mc.signalUp,
                   bg: mc.signalUpSoft,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: MeridianSpace.xs),
                 OutlinedButton(
                   key: ValueKey('ruleset-store-remove-${item.tag}'),
                   onPressed: busy ? null : onRemove,
@@ -906,15 +914,20 @@ class _RuleSetStoreCard extends StatelessWidget {
                     minimumSize: const Size(0, 32),
                     foregroundColor: mc.danger,
                     side: BorderSide(color: mc.danger.withValues(alpha: 0.45)),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: MeridianSpace.sm,
+                    ),
                   ),
                   child: busy
                       ? const SizedBox(
-                          width: 13,
-                          height: 13,
+                          width: 14,
+                          height: 14,
                           child: CircularProgressIndicator(strokeWidth: 1.8),
                         )
-                      : const Text('移除', style: TextStyle(fontSize: 12.5)),
+                      : const Text(
+                          '移除',
+                          style: TextStyle(fontSize: MeridianType.label),
+                        ),
                 ),
               ] else
                 FilledButton.icon(
@@ -922,19 +935,21 @@ class _RuleSetStoreCard extends StatelessWidget {
                   onPressed: busy ? null : onAdd,
                   icon: busy
                       ? const SizedBox(
-                          width: 13,
-                          height: 13,
+                          width: 14,
+                          height: 14,
                           child: CircularProgressIndicator(strokeWidth: 1.8),
                         )
-                      : const Icon(Icons.add_rounded, size: 16),
+                      : const Icon(Icons.add_rounded, size: MeridianIconSize.sm),
                   label: Text(
                     busy ? '添加中' : '添加',
-                    style: const TextStyle(fontSize: 12.5),
+                    style: const TextStyle(fontSize: MeridianType.label),
                   ),
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: MeridianSpace.sm,
+                    ),
                   ),
                 ),
             ],
