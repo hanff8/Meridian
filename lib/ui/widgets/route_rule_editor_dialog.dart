@@ -330,7 +330,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
               ChoiceChip(
                 label: Text(
                   action.id,
-                  style: const TextStyle(fontSize: 12.5),
+                  style: const TextStyle(fontSize: 12),
                 ),
                 selected: _action == action,
                 onSelected: (_) => setState(() => _action = action),
@@ -348,7 +348,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
               icon: const Icon(Icons.add_rounded, size: 15),
               label: const Text(
                 '添加匹配条件',
-                style: TextStyle(fontSize: 12.5),
+                style: TextStyle(fontSize: 12),
               ),
               style: OutlinedButton.styleFrom(
                 visualDensity: VisualDensity.compact,
@@ -361,7 +361,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
         if (_active.isEmpty)
           Text(
             '未添加匹配条件：这条规则会匹配全部流量。',
-            style: TextStyle(fontSize: 11, color: mc.inkMuted),
+            style: TextStyle(fontSize: 12, color: mc.inkMuted),
           )
         else
           for (final spec in _routeMatchFields)
@@ -378,7 +378,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: FontWeight.w600,
         color: mc.inkPrimary,
       ),
@@ -386,7 +386,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
   }
 
   TextStyle _labelStyle(MeridianColors mc) => TextStyle(
-        fontSize: 11.5,
+        fontSize: 12,
         fontWeight: FontWeight.w600,
         color: mc.inkSecondary,
       );
@@ -442,7 +442,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
           ),
           Text(
             'route-options 至少要填一项参数，否则内核会报 empty route option action。',
-            style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+            style: TextStyle(fontSize: 12, color: mc.inkMuted),
           ),
         ]);
       case RouteRuleAction.bypass:
@@ -457,7 +457,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
             children: [
               for (final method in const ['default', 'drop'])
                 ChoiceChip(
-                  label: Text(method, style: const TextStyle(fontSize: 12.5)),
+                  label: Text(method, style: const TextStyle(fontSize: 12)),
                   selected: _rejectMethod == method,
                   onSelected: (_) => setState(() {
                     _rejectMethod = method;
@@ -480,7 +480,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
         children.add(
           Text(
             'hijack-dns 动作不需要额外参数。',
-            style: TextStyle(fontSize: 11, color: mc.inkMuted),
+            style: TextStyle(fontSize: 12, color: mc.inkMuted),
           ),
         );
       case RouteRuleAction.sniff:
@@ -493,7 +493,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
             children: [
               for (final sniffer in _snifferOptions)
                 FilterChip(
-                  label: Text(sniffer, style: const TextStyle(fontSize: 12.5)),
+                  label: Text(sniffer, style: const TextStyle(fontSize: 12)),
                   selected: _sniffers.contains(sniffer),
                   onSelected: (on) => setState(() {
                     final next = [..._sniffers];
@@ -529,13 +529,13 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
             runSpacing: 8,
             children: [
               ChoiceChip(
-                label: const Text('不限', style: TextStyle(fontSize: 12.5)),
+                label: const Text('不限', style: TextStyle(fontSize: 12)),
                 selected: _resolveStrategy == null,
                 onSelected: (_) => setState(() => _resolveStrategy = null),
               ),
               for (final strategy in _dnsStrategies)
                 ChoiceChip(
-                  label: Text(strategy, style: const TextStyle(fontSize: 12.5)),
+                  label: Text(strategy, style: const TextStyle(fontSize: 12)),
                   selected: _resolveStrategy == strategy,
                   onSelected: (_) => setState(() => _resolveStrategy = strategy),
                 ),
@@ -626,7 +626,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
           children: [
             for (final server in widget.availableDnsServers)
               ChoiceChip(
-                label: Text(server, style: const TextStyle(fontSize: 12.5)),
+                label: Text(server, style: const TextStyle(fontSize: 12)),
                 selected: _resolveServerController.text.trim() == server,
                 onSelected: (_) => setState(() {
                   _resolveServerController.text = server;
@@ -666,7 +666,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
                 if (note != null)
                   Text(
                     note,
-                    style: TextStyle(fontSize: 10, color: mc.inkMuted),
+                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
                   ),
               ],
             ),
@@ -697,7 +697,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
                 child: Text(
                   spec.label,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: mc.inkSecondary,
                   ),
@@ -739,7 +739,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
           children: [
             for (final option in spec.options)
               FilterChip(
-                label: Text(option, style: const TextStyle(fontSize: 12.5)),
+                label: Text(option, style: const TextStyle(fontSize: 12)),
                 selected: selected.contains(option),
                 onSelected: (on) => setState(() {
                   final next = [...selected];
@@ -762,7 +762,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
               runSpacing: 8,
               children: [
                 ChoiceChip(
-                  label: const Text('不限', style: TextStyle(fontSize: 12.5)),
+                  label: const Text('不限', style: TextStyle(fontSize: 12)),
                   selected: _single(spec.key) == null,
                   onSelected: (_) => setState(() {
                     _values[spec.key] = null;
@@ -771,7 +771,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
                 ),
                 for (final option in spec.options)
                   ChoiceChip(
-                    label: Text(option, style: const TextStyle(fontSize: 12.5)),
+                    label: Text(option, style: const TextStyle(fontSize: 12)),
                     selected: _single(spec.key) == option,
                     onSelected: (_) => setState(() {
                       _values[spec.key] = option;
@@ -841,7 +841,7 @@ class RouteRuleFormBodyState extends State<RouteRuleFormBody> {
               children: [
                 for (final option in options)
                   FilterChip(
-                    label: Text(option, style: const TextStyle(fontSize: 12.5)),
+                    label: Text(option, style: const TextStyle(fontSize: 12)),
                     selected: selected.contains(option),
                     onSelected: (on) {
                       final next = [...selected];
@@ -1142,7 +1142,7 @@ class _AddMatchFieldDialog extends StatelessWidget {
     }
     return MeridianDialog(
       title: '添加匹配条件',
-      icon: Icons.filter_alt_outlined,
+      icon: Icons.filter_alt_rounded,
       maxWidth: 480,
       maxHeightFactor: 0.68,
       content: Column(
@@ -1173,7 +1173,7 @@ class _AddMatchFieldDialog extends StatelessWidget {
                     ActionChip(
                       label: Text(
                         field.label,
-                        style: const TextStyle(fontSize: 12.5),
+                        style: const TextStyle(fontSize: 12),
                       ),
                       onPressed: () => Navigator.of(context).pop(field.key),
                     ),

@@ -463,6 +463,91 @@ List<_FoldRange> _computeJsonFolds(List<String> lines) {
   return folds;
 }
 
+String _stripJsonCommentsAndTrailingCommas(String input) {
+  final out = StringBuffer();
+  final len = input.length;
+  var i = 0;
+  var inString = false;
+  var escaped = false;
+  while (i < len) {
+    final code = input.codeUnitAt(i);
+    if (inString) {
+      out.writeCharCode(code);
+      if (escaped) {
+        escaped = false;
+      } else if (code == _chBackslash) {
+        escaped = true;
+      } else if (code == _chQuote) {
+        inString = false;
+      }
+      i++;
+      continue;
+    }
+    if (code == _chQuote) {
+      inString = true;
+      out.writeCharCode(code);
+      i++;
+      continue;
+    }
+    // Single-line comment //
+    if (code == 47 && i + 1 < len && input.codeUnitAt(i + 1) == 47) {
+      i += 2;
+      while (i < len && input.codeUnitAt(i) != 10) {
+        i++;
+      }
+      continue;
+    }
+    // Block comment /* ... */
+    if (code == 47 && i + 1 < len && input.codeUnitAt(i + 1) == 42) {
+      i += 2;
+      while (i + 1 < len &&
+          !(input.codeUnitAt(i) == 42 && input.codeUnitAt(i + 1) == 47)) {
+        i++;
+      }
+      i = i + 1 < len ? i + 2 : len;
+      continue;
+    }
+    // Trailing comma before } or ]
+    if (code == _chComma) {
+      var probe = i + 1;
+      while (probe < len) {
+        final next = input.codeUnitAt(probe);
+        if (next == 32 || next == 9 || next == 10 || next == 13) {
+          probe++;
+          continue;
+        }
+        if (next == 47 && probe + 1 < len && input.codeUnitAt(probe + 1) == 47) {
+          probe += 2;
+          while (probe < len && input.codeUnitAt(probe) != 10) {
+            probe++;
+          }
+          continue;
+        }
+        if (next == 47 && probe + 1 < len && input.codeUnitAt(probe + 1) == 42) {
+          probe += 2;
+          while (probe + 1 < len &&
+              !(input.codeUnitAt(probe) == 42 &&
+                  input.codeUnitAt(probe + 1) == 47)) {
+            probe++;
+          }
+          probe = probe + 1 < len ? probe + 2 : len;
+          continue;
+        }
+        break;
+      }
+      if (probe < len &&
+          (input.codeUnitAt(probe) == _chRBrace ||
+              input.codeUnitAt(probe) == _chRBracket)) {
+        i++;
+        continue;
+      }
+    }
+    out.writeCharCode(code);
+    i++;
+  }
+  return out.toString();
+}
+
 _ParsedJsonPayload _parseJsonPayload(
   String original,
   String trimmed,
@@ -477,7 +562,14 @@ _ParsedJsonPayload _parseJsonPayload(
       formatted = const JsonEncoder.withIndent('  ').convert(jsonDecode(trimmed));
       valid = true;
     } catch (_) {
-      // 非合法 JSON：保留原文，按纯文本展示。
+      try {
+        final cleaned = _stripJsonCommentsAndTrailingCommas(trimmed);
+        formatted =
+            const JsonEncoder.withIndent('  ').convert(jsonDecode(cleaned));
+        valid = true;
+      } catch (_) {
+        // 非合法 JSON：保留原文，按纯文本展示。
+      }
     }
   }
   final rawLines = formatted.split('\n');
@@ -564,6 +656,13 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
     super.dispose();
   }
 
+  static Future<_ParsedJsonPayload> _parseInIsolate(
+    String original,
+    String trimmed,
+    bool isPreformatted,
+  ) =>
+      Isolate.run(() => _parseJsonPayload(original, trimmed, isPreformatted));
+
   void _rebuild() {
     _spanCache.clear();
     final generation = ++_parseGeneration;
@@ -593,7 +692,7 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
     _lines = const [];
     _visibleRows = const [];
     final isPreformatted = widget.isPreformatted;
-    Isolate.run(() => _parseJsonPayload(original, raw, isPreformatted)).then(
+    _parseInIsolate(original, raw, isPreformatted).then(
       (payload) {
         if (!mounted || generation != _parseGeneration) return;
         setState(() {
@@ -601,7 +700,8 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
           _applyPayload(payload);
         });
       },
-      onError: (_) {
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('JsonCodeViewer isolate parse failed: $error\n$stackTrace');
         if (!mounted || generation != _parseGeneration) return;
         setState(() {
           _isParsing = false;
@@ -742,24 +842,28 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    final base = MeridianTheme.mono(size: 12, color: mc.inkPrimary, height: 1.5);
+    final base = MeridianTheme.mono(
+      size: MeridianType.label,
+      color: mc.inkPrimary,
+      height: 1.5,
+    );
     final palette = _JsonPalette.of(context);
     final styles = _ensureStyles(palette, base);
     final lineNumberStyle = MeridianTheme.mono(
-      size: 11,
+      size: MeridianType.label,
       color: mc.inkMuted.withValues(alpha: 0.8),
       height: 1.5,
     );
     final foldArrowStyle = TextStyle(
-      fontSize: 11,
-      height: 1.6,
+      fontSize: MeridianType.label,
+      height: 1.5,
       color: mc.inkSecondary,
     );
 
     return Container(
       decoration: BoxDecoration(
         color: mc.surfaceRecessed,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: MeridianRadius.rSm,
         border: Border.all(color: mc.border, width: 1),
       ),
       child: Column(
@@ -775,17 +879,20 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     SizedBox(
-                      width: 14,
-                      height: 14,
+                      width: MeridianIconSize.sm,
+                      height: MeridianIconSize.sm,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
                         color: mc.accent,
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: MeridianSpace.xs),
                     Text(
                       '正在格式化 JSON…',
-                      style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                      style: TextStyle(
+                        fontSize: MeridianType.label,
+                        color: mc.inkMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -793,19 +900,30 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
             )
           else if (_formatted.isEmpty)
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: MeridianSpace.allMd,
               child: Text(
                 '（暂无 JSON 内容）',
-                style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                style: TextStyle(
+                  fontSize: MeridianType.label,
+                  color: mc.inkMuted,
+                ),
               ),
             )
           else ...[
             if (!_isJson)
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                padding: const EdgeInsets.fromLTRB(
+                  MeridianSpace.sm,
+                  MeridianSpace.xs,
+                  MeridianSpace.sm,
+                  0,
+                ),
                 child: Text(
                   '内容不是合法 JSON，已按纯文本显示。',
-                  style: TextStyle(fontSize: 11.5, color: mc.warning),
+                  style: TextStyle(
+                    fontSize: MeridianType.label,
+                    color: mc.warning,
+                  ),
                 ),
               ),
             _buildCodeBody(
@@ -829,7 +947,12 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
     Widget buildCompactColumn() {
       return RepaintBoundary(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
+          padding: const EdgeInsets.fromLTRB(
+            MeridianSpace.sm,
+            MeridianSpace.xs,
+            MeridianSpace.sm,
+            MeridianSpace.xs,
+          ),
           child: SelectionArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -856,7 +979,12 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
       return RepaintBoundary(
         child: SelectionArea(
           child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
+            padding: const EdgeInsets.fromLTRB(
+              MeridianSpace.sm,
+              MeridianSpace.xs,
+              MeridianSpace.sm,
+              MeridianSpace.xs,
+            ),
             shrinkWrap: shrinkWrap,
             physics: physics,
             itemExtent: _rowExtent,
@@ -909,7 +1037,12 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
     final mc = context.mc;
     final collapsedCount = _collapsed.length;
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+      padding: const EdgeInsets.fromLTRB(
+        MeridianSpace.sm,
+        MeridianSpace.xxs,
+        MeridianSpace.xs,
+        MeridianSpace.xxs,
+      ),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: mc.border, width: 1)),
       ),
@@ -917,13 +1050,19 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
         children: [
           Text(
             _isJson ? 'JSON' : '纯文本',
-            style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
+            style: MeridianTheme.mono(
+              size: MeridianType.label,
+              color: mc.inkMuted,
+            ),
           ),
           if (collapsedCount > 0) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: MeridianSpace.xs),
             Text(
               '已折叠 $collapsedCount 处',
-              style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+              style: TextStyle(
+                fontSize: MeridianType.label,
+                color: mc.inkMuted,
+              ),
             ),
           ],
           const Spacer(),
@@ -939,7 +1078,7 @@ class _JsonCodeViewerState extends State<JsonCodeViewer> {
           ),
           if (widget.showCopy)
             _ViewerToolButton(
-              icon: Icons.copy_all_outlined,
+              icon: Icons.copy_all_rounded,
               tooltip: '复制',
               onPressed: _formatted.isEmpty ? null : _copy,
             ),
@@ -1034,13 +1173,13 @@ class _ViewerToolButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: InkWell(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: MeridianRadius.rXs,
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.all(5),
+          padding: MeridianSpace.allXxs,
           child: Icon(
             icon,
-            size: 15,
+            size: MeridianIconSize.sm,
             color: onPressed == null
                 ? mc.inkMuted.withValues(alpha: 0.5)
                 : mc.inkSecondary,

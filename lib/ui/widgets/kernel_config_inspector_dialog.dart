@@ -243,7 +243,7 @@ class _KernelConfigInspectorDialogState
       builder: (dialogContext) => MeridianDialog(
         title: '另存为原生直通配置',
         subtitle: '将当前编辑后的完整 sing-box JSON 另存为独立配置，不影响原托管方案',
-        icon: Icons.file_copy_outlined,
+        icon: Icons.file_copy_rounded,
         maxWidth: 420,
         content: TextField(
           controller: nameCtrl,
@@ -667,7 +667,7 @@ class _KernelConfigInspectorDialogState
         children: [
           _ViewModeButton(
             key: const ValueKey('config-inspector-mode-cards'),
-            icon: Icons.dashboard_outlined,
+            icon: Icons.dashboard_rounded,
             label: '卡片视图',
             selected: _viewMode == _InspectorViewMode.cards,
             onTap: () => _switchViewMode(_InspectorViewMode.cards),
@@ -811,60 +811,54 @@ class _KernelConfigInspectorDialogState
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final pairCompactCards =
-                  constraints.maxWidth >= 760 &&
-                  activeFilter == null &&
-                  visibleKeys.contains('log') &&
-                  visibleKeys.contains('experimental');
               final children = <Widget>[];
               if (widget.compileResult.warnings.isNotEmpty) {
                 children.add(
                   Container(
-                    padding: const EdgeInsets.all(10),
-                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(MeridianSpace.sm),
+                    margin: const EdgeInsets.only(bottom: MeridianSpace.sm),
                     decoration: BoxDecoration(
                       color: context.mc.warningSoft,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: MeridianRadius.rMd,
                     ),
                     child: Text(
                       widget.compileResult.warnings.join('\n'),
-                      style: TextStyle(fontSize: 12, color: context.mc.warning),
+                      style: TextStyle(
+                        fontSize: MeridianType.label,
+                        color: context.mc.warning,
+                      ),
                     ),
                   ),
                 );
               }
-              if (pairCompactCards) {
-                children.add(
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: _buildSectionCard('log', map)),
-                      const SizedBox(width: 12),
-                      Expanded(child: _buildSectionCard('experimental', map)),
-                    ],
-                  ),
-                );
-                children.add(const SizedBox(height: 12));
-              }
               for (final key in visibleKeys) {
-                if (pairCompactCards && (key == 'log' || key == 'experimental')) {
-                  continue;
-                }
                 children.add(_buildSectionCard(key, map));
-                children.add(const SizedBox(height: 12));
+                children.add(const SizedBox(height: MeridianSpace.sm));
               }
               if (visibleKeys.isEmpty) {
                 children.add(
                   const MeridianEmptyState(
-                    icon: Icons.layers_clear_outlined,
+                    icon: Icons.layers_clear_rounded,
                     title: '当前配置没有顶层字段',
                     subtitle: '点击上方「添加字段」或切换至「JSON 源码」开始编写。',
                   ),
                 );
               }
-              return ListView(
-                padding: const EdgeInsets.only(bottom: 6),
-                children: children,
+              return ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (bounds) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.white, Colors.white, Colors.transparent],
+                  stops: [0.0, 0.93, 1.0],
+                ).createShader(bounds),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(bottom: MeridianSpace.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: children,
+                  ),
+                ),
               );
             },
           ),
@@ -953,7 +947,7 @@ class _KernelConfigInspectorDialogState
           '编译器: sing-box v${widget.compileResult.targetVersion.normalized} · '
           '${widget.compileResult.nodeCount} 节点 · '
           '${widget.compileResult.groupTags.length} 策略组',
-      icon: Icons.dashboard_customize_outlined,
+      icon: Icons.dashboard_customize_rounded,
       titleTrailing: _buildModeSwitcher(),
       maxWidth: 960,
       maxHeightFactor: 0.88,
@@ -989,13 +983,13 @@ class _KernelConfigInspectorDialogState
                   height: 14,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(Icons.verified_outlined, size: 16),
+              : const Icon(Icons.verified_rounded, size: MeridianIconSize.sm),
           label: const Text('核心校验'),
         ),
         if (_isManaged)
           OutlinedButton.icon(
             onPressed: _saving ? null : _handleSaveAsRaw,
-            icon: const Icon(Icons.file_copy_outlined, size: 16),
+            icon: const Icon(Icons.file_copy_rounded, size: MeridianIconSize.sm),
             label: const Text('另存为原生配置'),
           ),
         TextButton(

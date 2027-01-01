@@ -109,7 +109,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
       ],
       RoutingSectionCard(
         title: 'DNS 解析总控',
-        icon: Icons.dns_outlined,
+        icon: Icons.dns_rounded,
         children: [
           RoutingToggleRow(
             title: '启用自定义 DNS',
@@ -138,7 +138,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
           Text(
             '最终 DNS（未命中任何 DNS 规则时使用）',
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
               color: locked ? mc.inkSecondary : mc.inkPrimary,
             ),
@@ -186,7 +186,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
             Text(
               '这两项只影响由 App 生成的托管配置。原生直通配置自带 DNS 服务器，'
               '运行时以配置文件为准。',
-              style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
             ),
           ] else ...[
             RoutingEditableField(
@@ -210,7 +210,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
             Text(
               '修改后点击输入框右侧的对勾或按回车保存。这两项是托管配置的输入，'
               '原生直通配置下运行时以配置文件为准。',
-              style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
             ),
           ],
         ],
@@ -244,7 +244,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
         Text(
           '追加在内置的远程 / 直连 / 本地服务器之后，可被最终出口和 DNS 规则引用。'
           '原生直通配置下以配置文件为准，这里只读。',
-          style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+          style: TextStyle(fontSize: 12, color: mc.inkMuted),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -254,7 +254,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             MeridianPill(
-              icon: Icons.dns_outlined,
+              icon: Icons.dns_rounded,
               text: '共 ${servers.length} 台',
               fg: mc.inkSecondary,
               mono: false,
@@ -282,7 +282,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
             ),
             child: Text(
               '尚无自定义 DNS 服务器',
-              style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
             ),
           )
         else
@@ -384,7 +384,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
             final mc = ctx.mc;
             return MeridianDialog(
               title: initial == null ? '新增 DNS 服务器' : '编辑 DNS 服务器',
-              icon: Icons.dns_outlined,
+              icon: Icons.dns_rounded,
               maxWidth: 480,
               content: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -527,7 +527,7 @@ class _DnsSettingsPanelState extends State<DnsSettingsPanel> {
                         const SizedBox(height: 10),
                         Text(
                           error!,
-                          style: TextStyle(fontSize: 11.5, color: mc.danger),
+                          style: TextStyle(fontSize: 12, color: mc.danger),
                         ),
                       ],
                 ],
@@ -661,7 +661,7 @@ class _CustomServerCard extends StatelessWidget {
             ),
             alignment: Alignment.center,
             child: Icon(
-              Icons.dns_outlined,
+              Icons.dns_rounded,
               size: 15,
               color: active ? mc.accent : mc.inkMuted,
             ),
@@ -679,7 +679,7 @@ class _CustomServerCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: active ? mc.inkPrimary : mc.inkSecondary,
                         ),
@@ -702,7 +702,7 @@ class _CustomServerCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: MeridianTheme.mono(
-                    size: 11,
+                    size: 12,
                     color: active ? mc.inkSecondary : mc.inkMuted,
                   ),
                 ),
@@ -720,7 +720,7 @@ class _CustomServerCard extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             iconSize: 18,
             onPressed: locked ? null : onEdit,
-            icon: const Icon(Icons.edit_outlined),
+            icon: const Icon(Icons.edit_rounded),
           ),
           IconButton(
             tooltip: '删除',
@@ -782,7 +782,7 @@ class _HybridNotice extends StatelessWidget {
             child: Text(
               message,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 height: 1.5,
                 color: mc.inkSecondary,
               ),

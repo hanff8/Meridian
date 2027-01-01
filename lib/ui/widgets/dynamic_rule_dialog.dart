@@ -127,11 +127,33 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
   OutboundChoicePartitions get _outboundPartitions =>
       partitionOutboundsFromController(widget.controller);
 
-  String? get _selectedCategorizedOutbound {
+  OutboundChoicePartitions get _proxyOnlyPartitions {
+    final p = _outboundPartitions;
+    final filteredGroups = p.strategyGroups
+        .where((g) {
+          final lower = g.trim().toLowerCase();
+          return lower != 'direct' && lower != 'block' && lower != 'dns-out';
+        })
+        .toList(growable: false);
+    return OutboundChoicePartitions(
+      strategyGroups: filteredGroups,
+      proxyNodes: p.proxyNodes,
+    );
+  }
+
+  String get _quickCategory {
     final upper = _policy.trim().toUpperCase();
-    if (upper == 'REJECT' || upper == 'REJECT-DROP') return null;
+    if (upper == 'DIRECT') return 'DIRECT';
+    if (upper == 'REJECT') return 'REJECT';
+    if (upper == 'REJECT-DROP') return 'REJECT-DROP';
+    return 'PROXY';
+  }
+
+  String? get _selectedCategorizedOutbound {
+    final cat = _quickCategory;
+    if (cat != 'PROXY') return null;
+    final upper = _policy.trim().toUpperCase();
     if (upper == 'PROXY') return _proxyTag;
-    if (upper == 'DIRECT') return 'direct';
     final trimmed = _policy.trim();
     return trimmed.isEmpty ? null : trimmed;
   }
@@ -344,7 +366,7 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
             _mode == RouteRuleDialogMode.batch
                 ? '添加 ${_batchResult.rules.length} 条规则'
                 : '添加规则',
-            style: const TextStyle(fontSize: 13),
+            style: const TextStyle(fontSize: MeridianType.body),
           ),
         ),
       ],
@@ -393,7 +415,10 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
             for (final label in dynamicRuleTypeLabels)
               DropdownMenuItem(
                 value: label,
-                child: Text(label, style: const TextStyle(fontSize: 13)),
+                child: Text(
+                  label,
+                  style: const TextStyle(fontSize: MeridianType.body),
+                ),
               ),
           ],
           onChanged: (value) {
@@ -429,15 +454,15 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
           ),
         const SizedBox(height: 12),
         const _SectionLabel('策略 / 出站'),
-        const SizedBox(height: 6),
+        const SizedBox(height: MeridianSpace.xs),
         Wrap(
-          spacing: 6,
-          runSpacing: 6,
+          spacing: MeridianSpace.xs,
+          runSpacing: MeridianSpace.xs,
           children: [
             for (final option in _quickPolicyOptions)
               _PickChip(
                 label: option.$2,
-                selected: _policy == option.$1,
+                selected: _quickCategory == option.$1,
                 onTap: () => setState(() {
                   _policy = option.$1;
                   _error = null;
@@ -445,32 +470,52 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
               ),
           ],
         ),
-        const SizedBox(height: 10),
-        Builder(
-          builder: (_) {
-            final partitions = _outboundPartitions;
-            return CategorizedOutboundPicker(
-              label: '选择策略组或纯节点',
-              value: _selectedCategorizedOutbound,
-              strategyGroups: partitions.strategyGroups,
-              proxyNodes: partitions.proxyNodes,
-              onChanged: (picked) {
-                if (picked == null || picked.trim().isEmpty) return;
-                setState(() {
-                  final trimmed = picked.trim();
-                  if (trimmed == 'direct') {
-                    _policy = 'DIRECT';
-                  } else if (trimmed == _proxyTag) {
-                    _policy = 'PROXY';
-                  } else {
-                    _policy = trimmed;
-                  }
-                  _error = null;
-                });
-              },
-            );
-          },
-        ),
+        if (_quickCategory == 'PROXY') ...[
+          const SizedBox(height: MeridianSpace.xs),
+          Builder(
+            builder: (_) {
+              final partitions = _proxyOnlyPartitions;
+              return CategorizedOutboundPicker(
+                label: '代理目标',
+                value: _selectedCategorizedOutbound,
+                strategyGroups: partitions.strategyGroups,
+                proxyNodes: partitions.proxyNodes,
+                onChanged: (picked) {
+                  if (picked == null || picked.trim().isEmpty) return;
+                  setState(() {
+                    final trimmed = picked.trim();
+                    _policy = trimmed == _proxyTag ? 'PROXY' : trimmed;
+                    _error = null;
+                  });
+                },
+              );
+            },
+          ),
+        ] else ...[
+          const SizedBox(height: MeridianSpace.xs),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: MeridianSpace.sm,
+              vertical: MeridianSpace.xs,
+            ),
+            decoration: BoxDecoration(
+              color: mc.surfaceRecessed,
+              borderRadius: MeridianRadius.rSm,
+              border: Border.all(color: mc.borderSubtle),
+            ),
+            child: Text(
+              _quickCategory == 'DIRECT'
+                  ? '匹配流量将直接连接，不经过代理节点。'
+                  : _quickCategory == 'REJECT-DROP'
+                      ? '匹配流量将被静默丢弃。'
+                      : '匹配流量将被立即拦截。',
+              style: TextStyle(
+                fontSize: MeridianType.label,
+                color: mc.inkSecondary,
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         _PreviewPill(
           text: preview == null
@@ -489,38 +534,44 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _SectionLabel('Loon / Surge 语法（每行一条）'),
-        const SizedBox(height: 6),
+        const _SectionLabel('Loon / Surge 语法'),
+        const SizedBox(height: MeridianSpace.xs),
         TextField(
           controller: _batchController,
           onChanged: (_) => setState(() => _error = null),
           maxLines: 8,
           minLines: 6,
-          style: MeridianTheme.mono(size: 12.5, color: mc.inkPrimary),
+          style: MeridianTheme.mono(
+            size: MeridianType.label,
+            color: mc.inkPrimary,
+          ),
           decoration: InputDecoration(
             isDense: true,
             hintText: 'DOMAIN-SUFFIX,openai.com,PROXY\n'
                 'DOMAIN,example.com,DIRECT\n'
                 'IP-CIDR,192.168.0.0/16,DIRECT,no-resolve\n'
                 'PROCESS-NAME,steam.exe,DIRECT',
-            hintStyle: MeridianTheme.mono(size: 11.5, color: mc.inkMuted),
+            hintStyle: MeridianTheme.mono(
+              size: MeridianType.label,
+              color: mc.inkMuted,
+            ),
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 10,
+              horizontal: MeridianSpace.sm,
+              vertical: MeridianSpace.sm,
             ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: MeridianSpace.xs),
         Row(
           children: [
             Icon(
               parsed.hasErrors
                   ? Icons.error_outline_rounded
                   : Icons.check_circle_outline_rounded,
-              size: 14,
+              size: MeridianIconSize.xs,
               color: parsed.hasErrors ? mc.warning : mc.accent,
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: MeridianSpace.xs),
             Expanded(
               child: Text(
                 !hasText
@@ -528,7 +579,7 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
                     : '已识别 ${parsed.rules.length} 条规则'
                         '${parsed.hasErrors ? '，${parsed.errors.length} 行有误' : ''}',
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: MeridianType.label,
                   color: parsed.hasErrors ? mc.warning : mc.inkSecondary,
                 ),
               ),
@@ -536,19 +587,25 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
           ],
         ),
         if (parsed.hasErrors) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: MeridianSpace.xxs),
           for (final error in parsed.errors.take(4))
             Padding(
-              padding: const EdgeInsets.only(bottom: 3),
+              padding: const EdgeInsets.only(bottom: MeridianSpace.xxs),
               child: Text(
                 '第 ${error.lineNumber} 行：${error.message}',
-                style: TextStyle(fontSize: 11, color: mc.danger),
+                style: TextStyle(
+                  fontSize: MeridianType.label,
+                  color: mc.danger,
+                ),
               ),
             ),
           if (parsed.errors.length > 4)
             Text(
               '还有 ${parsed.errors.length - 4} 行错误未显示',
-              style: TextStyle(fontSize: 11, color: mc.inkMuted),
+              style: TextStyle(
+                fontSize: MeridianType.label,
+                color: mc.inkMuted,
+              ),
             ),
         ],
       ],
@@ -591,16 +648,19 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
           title: Text(
             '插入顶部（最高优先）',
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: MeridianType.body,
               fontWeight: FontWeight.w600,
               color: mc.inkPrimary,
             ),
           ),
           subtitle: Text(
             lockedTop
-                ? '当前以配置文件为准，新增规则自动置顶并优先于原配置规则'
-                : '置顶规则优先于配置文件里已有的规则，并立即热重载生效',
-            style: TextStyle(fontSize: 11, color: mc.inkMuted),
+                ? '当前配置模式下新增规则自动置顶'
+                : '优先于已有规则并热重载生效',
+            style: TextStyle(
+              fontSize: MeridianType.label,
+              color: mc.inkMuted,
+            ),
           ),
         ),
         if (widget.connectionId != null)
@@ -615,7 +675,10 @@ class _DynamicRuleDialogState extends State<DynamicRuleDialog> {
             controlAffinity: ListTileControlAffinity.leading,
             title: Text(
               '添加后断开当前连接以立即生效',
-              style: TextStyle(fontSize: 12.5, color: mc.inkPrimary),
+              style: TextStyle(
+                fontSize: MeridianType.body,
+                color: mc.inkPrimary,
+              ),
             ),
           ),
       ],
@@ -694,7 +757,7 @@ class _PickChip extends StatelessWidget {
       label: Text(
         label,
         style: TextStyle(
-          fontSize: 11.5,
+          fontSize: MeridianType.label,
           fontWeight: FontWeight.w600,
           color: selected ? mc.accent : mc.inkSecondary,
         ),
@@ -703,9 +766,12 @@ class _PickChip extends StatelessWidget {
       onSelected: (_) => onTap(),
       visualDensity: VisualDensity.compact,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      labelPadding: const EdgeInsets.symmetric(horizontal: MeridianSpace.xxs),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.xs,
+        vertical: MeridianSpace.xxs,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: MeridianRadius.rSm),
       color: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) return mc.accentSoft;
         if (states.contains(WidgetState.hovered)) return mc.surfaceHover;
@@ -726,7 +792,7 @@ class _SectionLabel extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 11.5,
+        fontSize: MeridianType.label,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.2,
         color: mc.inkMuted,
@@ -744,17 +810,20 @@ class _PreviewPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.sm,
+        vertical: MeridianSpace.xs,
+      ),
       decoration: BoxDecoration(
         color: mc.accentSoft,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: MeridianRadius.rSm,
         border: Border.all(color: mc.accent.withValues(alpha: 0.3)),
       ),
       child: Text(
         text,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: MeridianTheme.mono(size: 12, color: mc.accent),
+        style: MeridianTheme.mono(size: MeridianType.label, color: mc.accent),
       ),
     );
   }
@@ -769,21 +838,32 @@ class _ErrorBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.sm,
+        vertical: MeridianSpace.xs,
+      ),
       decoration: BoxDecoration(
         color: mc.dangerSoft,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: MeridianRadius.rSm,
         border: Border.all(color: mc.danger.withValues(alpha: 0.35)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline_rounded, size: 14, color: mc.danger),
-          const SizedBox(width: 7),
+          Icon(
+            Icons.error_outline_rounded,
+            size: MeridianIconSize.xs,
+            color: mc.danger,
+          ),
+          const SizedBox(width: MeridianSpace.xs),
           Expanded(
             child: Text(
               message,
-              style: TextStyle(fontSize: 11.5, height: 1.4, color: mc.danger),
+              style: TextStyle(
+                fontSize: MeridianType.label,
+                height: 1.4,
+                color: mc.danger,
+              ),
             ),
           ),
         ],

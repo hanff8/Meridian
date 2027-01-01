@@ -192,7 +192,7 @@ class KernelConfigLogCard extends StatelessWidget {
     final output = _asString(config['output']);
 
     return KernelConfigSectionCardShell(
-      icon: Icons.article_outlined,
+      icon: Icons.article_rounded,
       iconColor: mc.accent,
       title: '日志',
       jsonKey: 'log',
@@ -548,7 +548,7 @@ class _KernelConfigDnsCardState extends State<KernelConfigDnsCard> {
         : rules.length.clamp(0, KernelConfigDnsCard.initialRuleLimit);
 
     return KernelConfigSectionCardShell(
-      icon: Icons.dns_outlined,
+      icon: Icons.dns_rounded,
       iconColor: mc.accentEnd,
       title: 'DNS',
       jsonKey: 'dns',
@@ -635,7 +635,7 @@ class _KernelConfigDnsCardState extends State<KernelConfigDnsCard> {
           const SizedBox(height: 8),
           if (servers.isEmpty)
             const _InlineEmptyPlaceholder(
-              icon: Icons.dns_outlined,
+              icon: Icons.dns_rounded,
               text: '暂无 DNS 服务器',
             )
           else
@@ -1040,7 +1040,7 @@ class _KernelConfigOutboundsCardState extends State<KernelConfigOutboundsCard> {
                   key: const ValueKey('outbounds-search-field'),
                   controller: _searchCtrl,
                   onChanged: (_) => setState(() {}),
-                  style: TextStyle(fontSize: 13.5, color: mc.inkPrimary),
+                  style: TextStyle(fontSize: 14, color: mc.inkPrimary),
                   decoration: InputDecoration(
                     hintText: '搜索节点名称、协议或服务器',
                     prefixIcon: Icon(
@@ -1265,7 +1265,7 @@ class _OutboundNodeRow extends StatelessWidget {
                     Text(
                       tag,
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: mc.inkPrimary,
                       ),
@@ -1457,7 +1457,7 @@ class _KernelConfigRouteCardState extends State<KernelConfigRouteCard> {
           const SizedBox(height: 8),
           if (ruleSets.isEmpty)
             const _InlineEmptyPlaceholder(
-              icon: Icons.layers_outlined,
+              icon: Icons.layers_rounded,
               text: '暂无规则集定义',
             )
           else
@@ -1489,7 +1489,7 @@ class _KernelConfigRouteCardState extends State<KernelConfigRouteCard> {
           const SizedBox(height: 8),
           if (rules.isEmpty)
             const _InlineEmptyPlaceholder(
-              icon: Icons.rule_folder_outlined,
+              icon: Icons.rule_folder_rounded,
               text: '暂无路由规则',
             )
           else ...[
@@ -1581,7 +1581,7 @@ class _RuleSetSubCard extends StatelessWidget {
                     Text(
                       tag,
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: mc.inkPrimary,
                       ),
@@ -1689,7 +1689,7 @@ class _KernelConfigExperimentalCardState
     final storeRdrc = cacheFile['store_rdrc'] == true;
 
     return KernelConfigSectionCardShell(
-      icon: Icons.science_outlined,
+      icon: Icons.science_rounded,
       iconColor: mc.accent,
       title: '实验性功能',
       jsonKey: 'experimental',
@@ -2002,7 +2002,7 @@ class KernelConfigGenericSectionCard extends StatelessWidget {
         OutlinedButton.icon(
           key: ValueKey('generic-edit-$jsonKey'),
           onPressed: onEdit,
-          icon: const Icon(Icons.edit_outlined, size: 15),
+          icon: const Icon(Icons.edit_rounded, size: 16),
           label: const Text('编辑'),
           style: OutlinedButton.styleFrom(
             visualDensity: VisualDensity.compact,
@@ -2050,7 +2050,7 @@ class KernelConfigGenericSectionCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: MeridianTheme.mono(
-                        size: 12.5,
+                        size: 12,
                         weight: FontWeight.w600,
                         color: mc.inkPrimary,
                       ),
@@ -2143,9 +2143,9 @@ class KernelConfigGenericSectionCard extends StatelessWidget {
   };
 
   static IconData _iconForKey(String key) => switch (key) {
-    'endpoints' => Icons.hub_outlined,
-    'certificate' => Icons.verified_user_outlined,
-    'services' => Icons.miscellaneous_services_outlined,
+    'endpoints' => Icons.hub_rounded,
+    'certificate' => Icons.verified_user_rounded,
+    'services' => Icons.miscellaneous_services_rounded,
     _ => Icons.data_object_rounded,
   };
 
@@ -2255,7 +2255,7 @@ class _RuleSubCard extends StatelessWidget {
               _CompactIconButton(
                 key: ValueKey('$keyPrefix-edit-$index'),
                 tooltip: '编辑',
-                icon: Icons.edit_outlined,
+                icon: Icons.edit_rounded,
                 onPressed: onEdit,
               ),
               _CompactIconButton(
@@ -2272,7 +2272,7 @@ class _RuleSubCard extends StatelessWidget {
             summary,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13.5, color: mc.inkPrimary),
+            style: TextStyle(fontSize: 14, color: mc.inkPrimary),
           );
 
           if (narrow) {
@@ -2444,7 +2444,7 @@ class _SubItemActionGroup extends StatelessWidget {
         _CompactIconButton(
           key: editKey,
           tooltip: '编辑',
-          icon: Icons.edit_outlined,
+          icon: Icons.edit_rounded,
           onPressed: onEdit,
         ),
         _CompactIconButton(
@@ -2601,7 +2601,7 @@ class _InlineEmptyPlaceholder extends StatelessWidget {
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13.5, color: mc.inkMuted),
+              style: TextStyle(fontSize: 14, color: mc.inkMuted),
             ),
           ),
         ],
@@ -2623,7 +2623,7 @@ class _FieldLabel extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        fontSize: 13.5,
+        fontSize: 14,
         fontWeight: FontWeight.w600,
         color: mc.inkSecondary,
       ),
@@ -2665,12 +2665,12 @@ class _SwitchTile extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: mono
                   ? MeridianTheme.mono(
-                      size: 12.5,
+                      size: 12,
                       weight: FontWeight.w600,
                       color: mc.inkPrimary,
                     )
                   : TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: mc.inkPrimary,
                     ),
@@ -2764,7 +2764,7 @@ class _CompactDropdownField extends StatelessWidget {
               child: Text(
                 emptyLabel,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13.5, color: mc.inkMuted),
+                style: TextStyle(fontSize: 14, color: mc.inkMuted),
               ),
             ),
             for (final opt in uniqueOptions)
@@ -2874,7 +2874,7 @@ class _InlineApplyTextFieldState extends State<_InlineApplyTextField> {
           onSubmitted: (_) => _submit(),
           style: widget.mono
               ? MeridianTheme.mono(size: 13, color: mc.inkPrimary)
-              : TextStyle(fontSize: 13.5, color: mc.inkPrimary),
+              : TextStyle(fontSize: 14, color: mc.inkPrimary),
           decoration: InputDecoration(
             hintText: widget.hintText,
             suffixIcon: !hasSuffix
@@ -2887,8 +2887,8 @@ class _InlineApplyTextFieldState extends State<_InlineApplyTextField> {
                           tooltip: widget.obscureText ? '显示密钥' : '隐藏密钥',
                           icon: Icon(
                             widget.obscureText
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
+                                ? Icons.visibility_rounded
+                                : Icons.visibility_off_rounded,
                             size: 17,
                           ),
                           onPressed: widget.onToggleObscure,

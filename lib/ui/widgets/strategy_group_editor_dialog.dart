@@ -39,6 +39,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
   late final TextEditingController _urlCtrl;
   late final TextEditingController _intervalCtrl;
   late final TextEditingController _toleranceCtrl;
+  final ScrollController _membersScrollCtrl = ScrollController();
 
   late StrategyGroupType _type;
   late Set<String> _selectedMembers;
@@ -81,6 +82,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
     _urlCtrl.dispose();
     _intervalCtrl.dispose();
     _toleranceCtrl.dispose();
+    _membersScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -215,7 +217,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
           content: Text(
             '确定删除策略组「${initial.tag}」？删除后不可恢复。',
             style: TextStyle(
-              fontSize: 13,
+              fontSize: MeridianType.body,
               height: 1.5,
               color: mc.inkSecondary,
             ),
@@ -285,7 +287,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
                   hintText: '例如 hk-auto / 流媒体',
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: MeridianSpace.sm),
               Row(
                 children: [
                   Container(
@@ -293,7 +295,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
                     height: 36,
                     decoration: BoxDecoration(
                       color: mc.accentSoft,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: MeridianRadius.rMd,
                       border: Border.all(
                         color: mc.accent.withValues(alpha: 0.25),
                       ),
@@ -305,15 +307,18 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
                         isSelectable: _type == StrategyGroupType.selector,
                         customIconKey: _iconKey,
                       ),
-                      size: 18,
+                      size: MeridianIconSize.md,
                       color: mc.accent,
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: MeridianSpace.sm),
                   Expanded(
                     child: Text(
                       _iconKey.isEmpty ? '策略组图标：默认自动识别' : '策略组图标：已自定义',
-                      style: TextStyle(fontSize: 12.5, color: mc.inkSecondary),
+                      style: TextStyle(
+                        fontSize: MeridianType.body,
+                        color: mc.inkSecondary,
+                      ),
                     ),
                   ),
                   OutlinedButton.icon(
@@ -323,57 +328,61 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
                         context,
                         groupName: _tag.isEmpty ? '新策略组' : _tag,
                         currentKey: _iconKey,
+                        isSelectable: _type == StrategyGroupType.selector,
                       );
                       if (picked != null && mounted) {
                         setState(() => _iconKey = picked);
                       }
                     },
-                    icon: const Icon(Icons.palette_outlined, size: 15),
+                    icon: const Icon(
+                      Icons.palette_rounded,
+                      size: MeridianIconSize.sm,
+                    ),
                     label: const Text('选择图标'),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: MeridianSpace.md),
               _sectionTitle(mc, '类型'),
-              const SizedBox(height: 8),
+              const SizedBox(height: MeridianSpace.xs),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: MeridianSpace.xs,
+                runSpacing: MeridianSpace.xs,
                 children: [
                   for (final type in StrategyGroupType.values)
                     ChoiceChip(
                       key: ValueKey('strategy-group-type-${type.id}'),
                       label: Text(
                         type.label,
-                        style: const TextStyle(fontSize: 12.5),
+                        style: const TextStyle(fontSize: MeridianType.label),
                       ),
                       selected: _type == type,
                       onSelected: (_) => _changeType(type),
                     ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: MeridianSpace.xxs),
               Text(
                 _type == StrategyGroupType.urltest
-                    ? 'urltest 只能包含真实节点，由内核自动测速选择最快成员。'
-                    : 'selector 可以包含真实节点、已有策略组与 direct，由用户手动切换。',
+                    ? '仅包含真实节点，自动测速选择最快成员。'
+                    : '可包含真实节点、策略组与 direct，手动切换。',
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: MeridianType.label,
                   height: 1.5,
                   color: mc.inkMuted,
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: MeridianSpace.md),
               _buildMembers(mc),
-              const SizedBox(height: 14),
+              const SizedBox(height: MeridianSpace.md),
               _buildKeywords(mc),
-              const SizedBox(height: 14),
+              const SizedBox(height: MeridianSpace.md),
               if (_type == StrategyGroupType.selector)
                 _buildSelectorOptions(mc)
               else
                 _buildUrlTestOptions(mc),
               if (_errors.isNotEmpty) ...[
-                const SizedBox(height: 14),
+                const SizedBox(height: MeridianSpace.md),
                 _errorBox(
                   mc,
                   key: const ValueKey('strategy-group-errors'),
@@ -381,7 +390,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
                 ),
               ],
               if (_actionError != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: MeridianSpace.xs),
                 _errorBox(
                   mc,
                   key: const ValueKey('strategy-group-action-error'),
@@ -395,7 +404,10 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
           TextButton(
             key: const ValueKey('strategy-group-delete'),
             onPressed: _saving ? null : _delete,
-            child: Text('删除', style: TextStyle(fontSize: 13, color: mc.danger)),
+            child: Text(
+              '删除',
+              style: TextStyle(fontSize: MeridianType.body, color: mc.danger),
+            ),
           ),
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
@@ -420,7 +432,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 13,
+        fontSize: MeridianType.body,
         fontWeight: FontWeight.w600,
         color: mc.inkPrimary,
       ),
@@ -438,39 +450,63 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
             Expanded(child: _sectionTitle(mc, '成员')),
             Text(
               '已选 $selectedCount',
-              style: MeridianTheme.mono(size: 10.5, color: mc.inkMuted),
+              style: MeridianTheme.mono(
+                size: MeridianType.label,
+                color: mc.inkMuted,
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: MeridianSpace.xs),
         if (available.isEmpty)
           Text(
             '当前没有可选成员：先导入订阅或添加真实节点。',
-            style: TextStyle(fontSize: 11, color: mc.inkMuted),
+            style: TextStyle(
+              fontSize: MeridianType.label,
+              color: mc.inkMuted,
+            ),
           )
         else
           Container(
-            constraints: const BoxConstraints(maxHeight: 190),
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+            constraints: const BoxConstraints(maxHeight: 200),
+            padding: const EdgeInsets.all(MeridianSpace.xs),
             decoration: BoxDecoration(
               color: mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: MeridianRadius.rSm,
               border: Border.all(color: mc.border),
             ),
-            child: SingleChildScrollView(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final tag in available)
-                    FilterChip(
-                      key: ValueKey('strategy-group-member-$tag'),
-                      label: Text(tag, style: const TextStyle(fontSize: 12.5)),
-                      selected: _selectedMembers.contains(tag),
-                      onSelected: (_) => _toggleMember(tag),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const gap = MeridianSpace.xs;
+                final twoCol = constraints.maxWidth >= 320;
+                final colWidth = twoCol
+                    ? (constraints.maxWidth - gap - 8) / 2
+                    : (constraints.maxWidth - 8).clamp(80.0, double.infinity);
+                return Scrollbar(
+                  controller: _membersScrollCtrl,
+                  thumbVisibility: available.length > 6,
+                  child: SingleChildScrollView(
+                    controller: _membersScrollCtrl,
+                    padding: const EdgeInsets.only(right: MeridianSpace.xs),
+                    child: Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (final tag in available)
+                          SizedBox(
+                            width: colWidth,
+                            child: _MemberGridTile(
+                              key: ValueKey('strategy-group-member-$tag'),
+                              label: tag,
+                              selected: _selectedMembers.contains(tag),
+                              onTap: () => _toggleMember(tag),
+                            ),
+                          ),
+                      ],
                     ),
-                ],
-              ),
+                  ),
+                );
+              },
             ),
           ),
       ],
@@ -482,8 +518,8 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _sectionTitle(mc, '关键词过滤（可选）'),
-        const SizedBox(height: 8),
+        _sectionTitle(mc, '关键词过滤'),
+        const SizedBox(height: MeridianSpace.xs),
         TextField(
           key: const ValueKey('strategy-group-keywords'),
           controller: _keywordsCtrl,
@@ -492,22 +528,24 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
             _actionError = null;
           }),
           decoration: const InputDecoration(
-            hintText: '香港, HK, 日本',
-            helperText: '逗号分隔；只用于预览与一键加入成员，不写入运行时配置',
+            hintText: '香港, HK, 日本（逗号分隔）',
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: MeridianSpace.xxs),
         Row(
           children: [
             Expanded(
               child: Text(
                 matches.isEmpty
-                    ? '输入关键词后实时预览命中节点'
+                    ? '仅用于预览命中节点并一键加入'
                     : '命中 ${matches.length} 个节点：${_previewTags(matches)}',
                 key: const ValueKey('strategy-group-keyword-preview'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+                style: TextStyle(
+                  fontSize: MeridianType.label,
+                  color: mc.inkMuted,
+                ),
               ),
             ),
             if (matches.isNotEmpty)
@@ -515,9 +553,12 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
                 onPressed: _addKeywordMatches,
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
-                  minimumSize: const Size(0, 28),
+                  minimumSize: const Size(0, 32),
                 ),
-                child: const Text('加入成员', style: TextStyle(fontSize: 11.5)),
+                child: const Text(
+                  '加入成员',
+                  style: TextStyle(fontSize: MeridianType.label),
+                ),
               ),
           ],
         ),
@@ -537,7 +578,7 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(mc, '选择器选项'),
-        const SizedBox(height: 8),
+        const SizedBox(height: MeridianSpace.xs),
         // 用无状态的 DropdownButton 而不是 DropdownButtonFormField：
         // 成员列表在对话框内实时增删，FormField 的 initialValue 不会跟随
         // items 变化，容易残留已删除的值并触发断言。
@@ -562,18 +603,17 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
             ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: MeridianSpace.xs),
         SwitchListTile.adaptive(
           key: const ValueKey('strategy-group-interrupt'),
           contentPadding: EdgeInsets.zero,
           dense: true,
           title: Text(
             '切换成员时中断已有连接',
-            style: TextStyle(fontSize: 12.5, color: mc.inkPrimary),
-          ),
-          subtitle: Text(
-            'interrupt_exist_connections，仅对 selector 生效',
-            style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+            style: TextStyle(
+              fontSize: MeridianType.body,
+              color: mc.inkPrimary,
+            ),
           ),
           value: _interrupt,
           activeTrackColor: mc.accent,
@@ -590,16 +630,16 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle(mc, '自动测速选项'),
-        const SizedBox(height: 8),
+        const SizedBox(height: MeridianSpace.xs),
         TextField(
           key: const ValueKey('strategy-group-url'),
           controller: _urlCtrl,
           decoration: const InputDecoration(
-            labelText: '测速 URL',
+            labelText: '测速地址',
             hintText: 'https://www.gstatic.com/generate_204',
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: MeridianSpace.sm),
         Row(
           children: [
             Expanded(
@@ -607,29 +647,24 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
                 key: const ValueKey('strategy-group-interval'),
                 controller: _intervalCtrl,
                 decoration: const InputDecoration(
-                  labelText: '测速间隔 interval',
+                  labelText: '测速间隔',
                   hintText: '3m',
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: MeridianSpace.sm),
             Expanded(
               child: TextField(
                 key: const ValueKey('strategy-group-tolerance'),
                 controller: _toleranceCtrl,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: '容差 tolerance',
+                  labelText: '容差（ms）',
                   hintText: '50',
                 ),
               ),
             ),
           ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '间隔支持 30s / 3m / 1h 等 Go duration 写法；容差单位为毫秒。',
-          style: TextStyle(fontSize: 10.5, height: 1.5, color: mc.inkMuted),
         ),
       ],
     );
@@ -642,10 +677,13 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
   }) {
     return Container(
       key: key,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MeridianSpace.sm,
+        vertical: MeridianSpace.xs,
+      ),
       decoration: BoxDecoration(
         color: mc.dangerSoft,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: MeridianRadius.rSm,
         border: Border.all(color: mc.danger.withValues(alpha: 0.35)),
       ),
       child: Column(
@@ -653,13 +691,79 @@ class _StrategyGroupEditorDialogState extends State<StrategyGroupEditorDialog> {
         children: [
           for (final message in messages)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 1),
+              padding: const EdgeInsets.symmetric(vertical: 2),
               child: Text(
                 message,
-                style: TextStyle(fontSize: 11.5, height: 1.4, color: mc.danger),
+                style: TextStyle(
+                  fontSize: MeridianType.label,
+                  height: 1.4,
+                  color: mc.danger,
+                ),
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _MemberGridTile extends StatelessWidget {
+  const _MemberGridTile({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return Material(
+      color: selected ? mc.accentSoft : mc.surface,
+      borderRadius: MeridianRadius.rSm,
+      child: InkWell(
+        borderRadius: MeridianRadius.rSm,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: MeridianSpace.xs,
+            vertical: MeridianSpace.xs,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: MeridianRadius.rSm,
+            border: Border.all(
+              color: selected ? mc.accent.withValues(alpha: 0.55) : mc.border,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                selected
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                size: MeridianIconSize.sm,
+                color: selected ? mc.accent : mc.inkMuted,
+              ),
+              const SizedBox(width: MeridianSpace.xs),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: MeridianType.label,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: selected ? mc.accent : mc.inkPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

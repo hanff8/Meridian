@@ -43,17 +43,17 @@ const List<StrategyGroupIconOption> kStrategyGroupIcons =
       StrategyGroupIconOption(
         key: 'movie',
         label: '流媒体',
-        icon: Icons.movie_outlined,
+        icon: Icons.movie_rounded,
       ),
       StrategyGroupIconOption(
         key: 'ai',
         label: 'AI',
-        icon: Icons.smart_toy_outlined,
+        icon: Icons.smart_toy_rounded,
       ),
       StrategyGroupIconOption(
         key: 'social',
         label: '社交',
-        icon: Icons.forum_outlined,
+        icon: Icons.forum_rounded,
       ),
       StrategyGroupIconOption(
         key: 'search',
@@ -78,22 +78,22 @@ const List<StrategyGroupIconOption> kStrategyGroupIcons =
       StrategyGroupIconOption(
         key: 'game',
         label: '游戏',
-        icon: Icons.sports_esports_outlined,
+        icon: Icons.sports_esports_rounded,
       ),
       StrategyGroupIconOption(
         key: 'shield',
         label: '兜底',
-        icon: Icons.shield_outlined,
+        icon: Icons.shield_rounded,
       ),
       StrategyGroupIconOption(
         key: 'work',
         label: '办公',
-        icon: Icons.work_outline_rounded,
+        icon: Icons.work_rounded,
       ),
       StrategyGroupIconOption(
         key: 'cloud',
         label: '云端',
-        icon: Icons.cloud_outlined,
+        icon: Icons.cloud_rounded,
       ),
       StrategyGroupIconOption(
         key: 'flight',
@@ -113,18 +113,39 @@ const List<StrategyGroupIconOption> kStrategyGroupIcons =
       StrategyGroupIconOption(
         key: 'home',
         label: '家庭',
-        icon: Icons.home_outlined,
+        icon: Icons.home_rounded,
       ),
       StrategyGroupIconOption(
         key: 'lock',
         label: '加密',
-        icon: Icons.lock_outline_rounded,
+        icon: Icons.lock_rounded,
       ),
     ];
 
 final Map<String, IconData> _iconByKey = <String, IconData>{
   for (final option in kStrategyGroupIcons) option.key: option.icon,
 };
+
+String resolveDefaultStrategyGroupIconKey({
+  required String groupName,
+  bool isSelectable = true,
+}) {
+  final lower = groupName.trim().toLowerCase();
+  if (lower == 'app-streaming') return 'movie';
+  if (lower == 'app-ai') return 'ai';
+  if (lower == 'app-social') return 'social';
+  if (lower == 'app-google') return 'search';
+  if (lower == 'app-dev') return 'code';
+  if (lower == 'app-apple') return 'apple';
+  if (lower == 'app-microsoft') return 'microsoft';
+  if (lower == 'app-game') return 'game';
+  if (lower.startsWith('region-') || regionByGroupTag(groupName.trim()) != null) {
+    return 'public';
+  }
+  if (lower == 'final') return 'shield';
+  if (lower == 'auto') return 'bolt';
+  return isSelectable ? 'route' : 'speed';
+}
 
 /// 按用户自定义图标 key 或策略组名称解析最终展示的 [IconData]。
 IconData resolveStrategyGroupIcon({
@@ -138,21 +159,12 @@ IconData resolveStrategyGroupIcon({
     if (mapped != null) return mapped;
   }
 
-  final lower = groupName.trim().toLowerCase();
-  if (lower == 'app-streaming') return Icons.movie_outlined;
-  if (lower == 'app-ai') return Icons.smart_toy_outlined;
-  if (lower == 'app-social') return Icons.forum_outlined;
-  if (lower == 'app-google') return Icons.travel_explore_rounded;
-  if (lower == 'app-dev') return Icons.code_rounded;
-  if (lower == 'app-apple') return Icons.phone_iphone_rounded;
-  if (lower == 'app-microsoft') return Icons.window_rounded;
-  if (lower == 'app-game') return Icons.sports_esports_outlined;
-  if (lower.startsWith('region-') || regionByGroupTag(groupName.trim()) != null) {
-    return Icons.public_rounded;
-  }
-  if (lower == 'final') return Icons.shield_outlined;
-  if (lower == 'auto') return Icons.bolt_rounded;
-  return isSelectable ? Icons.alt_route_rounded : Icons.speed_rounded;
+  final defaultKey = resolveDefaultStrategyGroupIconKey(
+    groupName: groupName,
+    isSelectable: isSelectable,
+  );
+  return _iconByKey[defaultKey] ??
+      (isSelectable ? Icons.alt_route_rounded : Icons.speed_rounded);
 }
 
 /// 弹出策略组图标选择对话框。
@@ -161,73 +173,98 @@ Future<String?> showStrategyGroupIconPickerDialog(
   BuildContext context, {
   required String groupName,
   String? currentKey,
+  bool isSelectable = true,
 }) async {
   var selected = currentKey?.trim() ?? '';
+  final defaultKey = resolveDefaultStrategyGroupIconKey(
+    groupName: groupName,
+    isSelectable: isSelectable,
+  );
   return showDialog<String>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (context, setDialogState) {
         final mc = context.mc;
+        final activeKey = selected.isEmpty ? defaultKey : selected;
         return MeridianDialog(
           title: '设置策略组图标 · $groupName',
-          icon: Icons.palette_outlined,
+          icon: Icons.palette_rounded,
           maxWidth: 460,
           content: Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: MeridianSpace.xs,
+            runSpacing: MeridianSpace.xs,
             children: [
               for (final option in kStrategyGroupIcons)
-                InkWell(
-                  key: ValueKey('icon-option-${option.key}'),
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => setDialogState(() => selected = option.key),
-                  child: Container(
-                    width: 74,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: selected == option.key
-                          ? mc.accentSoft
-                          : mc.surfaceRecessed,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: selected == option.key
-                            ? mc.accent
-                            : mc.borderSubtle,
-                        width: selected == option.key ? 1.4 : 1,
+                () {
+                  final isSelected = activeKey == option.key;
+                  final isDefault = option.key == defaultKey;
+                  return InkWell(
+                    key: ValueKey('icon-option-${option.key}'),
+                    borderRadius: MeridianRadius.rMd,
+                    onTap: () => setDialogState(() => selected = option.key),
+                    child: Container(
+                      width: 74,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: MeridianSpace.xxs,
+                        vertical: MeridianSpace.xs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected ? mc.accentSoft : mc.surfaceRecessed,
+                        borderRadius: MeridianRadius.rMd,
+                        border: Border.all(
+                          color: isSelected ? mc.accent : mc.borderSubtle,
+                          width: isSelected
+                              ? MeridianElevation.focusBorderWidth
+                              : MeridianElevation.cardBorderWidth,
+                        ),
+                      ),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.center,
+                        children: [
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                option.icon,
+                                size: MeridianIconSize.md,
+                                color: isSelected ? mc.accent : mc.inkPrimary,
+                              ),
+                              const SizedBox(height: MeridianSpace.xxs),
+                              Text(
+                                option.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: MeridianType.label,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: isSelected
+                                      ? mc.accent
+                                      : mc.inkSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (isDefault && selected.isEmpty)
+                            Positioned(
+                              top: -MeridianSpace.xxs,
+                              right: 0,
+                              child: Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: mc.accent,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          option.icon,
-                          size: 20,
-                          color: selected == option.key
-                              ? mc.accent
-                              : mc.inkPrimary,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          option.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: selected == option.key
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: selected == option.key
-                                ? mc.accent
-                                : mc.inkSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                  );
+                }(),
             ],
           ),
           actions: [

@@ -233,7 +233,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
     final mc = context.mc;
     return MeridianDialog(
       title: widget.title,
-      icon: Icons.dns_outlined,
+      icon: Icons.dns_rounded,
       maxWidth: 560,
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -249,7 +249,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
                 ChoiceChip(
                   label: Text(
                     action.id,
-                    style: const TextStyle(fontSize: 12.5),
+                    style: const TextStyle(fontSize: 12),
                   ),
                   selected: _action == action,
                   onSelected: (_) => setState(() => _action = action),
@@ -267,7 +267,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
                 icon: const Icon(Icons.add_rounded, size: 15),
                 label: const Text(
                   '添加匹配条件',
-                  style: TextStyle(fontSize: 12.5),
+                  style: TextStyle(fontSize: 12),
                 ),
                 style: OutlinedButton.styleFrom(
                   visualDensity: VisualDensity.compact,
@@ -280,7 +280,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
           if (_active.isEmpty)
             Text(
               '未添加匹配条件：这条规则会匹配全部 DNS 查询。',
-              style: TextStyle(fontSize: 11, color: mc.inkMuted),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
             )
           else
             for (final key in _orderedActiveKeys())
@@ -310,7 +310,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: FontWeight.w600,
         color: mc.inkPrimary,
       ),
@@ -343,7 +343,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
           _clientSubnetField(),
           Text(
             'route-options 至少要填一项参数，否则内核会报 empty route option action。',
-            style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+            style: TextStyle(fontSize: 12, color: mc.inkMuted),
           ),
         ]);
       case DnsRuleAction.reject:
@@ -356,7 +356,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
             children: [
               for (final method in const ['default', 'drop'])
                 ChoiceChip(
-                  label: Text(method, style: const TextStyle(fontSize: 12.5)),
+                  label: Text(method, style: const TextStyle(fontSize: 12)),
                   selected: _rejectMethod == method,
                   onSelected: (_) => setState(() {
                     _rejectMethod = method;
@@ -386,7 +386,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
             children: [
               for (final rcode in _dnsRcodes)
                 ChoiceChip(
-                  label: Text(rcode, style: const TextStyle(fontSize: 12.5)),
+                  label: Text(rcode, style: const TextStyle(fontSize: 12)),
                   selected: _rcode == rcode,
                   onSelected: (_) => setState(() => _rcode = rcode),
                 ),
@@ -409,7 +409,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
         children.add(
           Text(
             'respond 动作不需要额外参数，直接返回空响应。',
-            style: TextStyle(fontSize: 11, color: mc.inkMuted),
+            style: TextStyle(fontSize: 12, color: mc.inkMuted),
           ),
         );
     }
@@ -420,7 +420,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
   }
 
   TextStyle _labelStyle(MeridianColors mc) => TextStyle(
-        fontSize: 11.5,
+        fontSize: 12,
         fontWeight: FontWeight.w600,
         color: mc.inkSecondary,
       );
@@ -437,7 +437,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
           children: [
             for (final server in widget.availableServers)
               ChoiceChip(
-                label: Text(server, style: const TextStyle(fontSize: 12.5)),
+                label: Text(server, style: const TextStyle(fontSize: 12)),
                 selected: _serverController.text.trim() == server,
                 onSelected: (_) => setState(() {
                   _serverController.text = server;
@@ -469,13 +469,13 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
           runSpacing: 8,
           children: [
             ChoiceChip(
-              label: const Text('不限', style: TextStyle(fontSize: 12.5)),
+              label: const Text('不限', style: TextStyle(fontSize: 12)),
               selected: _strategy == null,
               onSelected: (_) => setState(() => _strategy = null),
             ),
             for (final strategy in _dnsStrategies)
               ChoiceChip(
-                label: Text(strategy, style: const TextStyle(fontSize: 12.5)),
+                label: Text(strategy, style: const TextStyle(fontSize: 12)),
                 selected: _strategy == strategy,
                 onSelected: (_) => setState(() => _strategy = strategy),
               ),
@@ -530,7 +530,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
                 if (note != null)
                   Text(
                     note,
-                    style: TextStyle(fontSize: 10, color: mc.inkMuted),
+                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
                   ),
               ],
             ),
@@ -561,7 +561,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
                 child: Text(
                   spec.label,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: mc.inkSecondary,
                   ),
@@ -603,7 +603,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
           children: [
             for (final option in spec.options)
               FilterChip(
-                label: Text(option, style: const TextStyle(fontSize: 12.5)),
+                label: Text(option, style: const TextStyle(fontSize: 12)),
                 selected: selected.contains(option),
                 onSelected: (on) => setState(() {
                   final next = [...selected];
@@ -626,7 +626,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
               runSpacing: 8,
               children: [
                 ChoiceChip(
-                  label: const Text('不限', style: TextStyle(fontSize: 12.5)),
+                  label: const Text('不限', style: TextStyle(fontSize: 12)),
                   selected: _single(spec.key) == null,
                   onSelected: (_) => setState(() {
                     _values[spec.key] = null;
@@ -635,7 +635,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
                 ),
                 for (final option in spec.options)
                   ChoiceChip(
-                    label: Text(option, style: const TextStyle(fontSize: 12.5)),
+                    label: Text(option, style: const TextStyle(fontSize: 12)),
                     selected: _single(spec.key) == option,
                     onSelected: (_) => setState(() {
                       _values[spec.key] = option;
@@ -706,7 +706,7 @@ class _DnsRuleEditorDialogState extends State<DnsRuleEditorDialog> {
               children: [
                 for (final option in options)
                   FilterChip(
-                    label: Text(option, style: const TextStyle(fontSize: 12.5)),
+                    label: Text(option, style: const TextStyle(fontSize: 12)),
                     selected: selected.contains(option),
                     onSelected: (on) {
                       final next = [...selected];
@@ -1016,7 +1016,7 @@ class _AddMatchFieldDialog extends StatelessWidget {
     }
     return MeridianDialog(
       title: '添加匹配条件',
-      icon: Icons.filter_alt_outlined,
+      icon: Icons.filter_alt_rounded,
       maxWidth: 480,
       maxHeightFactor: 0.68,
       content: Column(
@@ -1047,7 +1047,7 @@ class _AddMatchFieldDialog extends StatelessWidget {
                     ActionChip(
                       label: Text(
                         field.label,
-                        style: const TextStyle(fontSize: 12.5),
+                        style: const TextStyle(fontSize: 12),
                       ),
                       onPressed: () => Navigator.of(context).pop(field.key),
                     ),

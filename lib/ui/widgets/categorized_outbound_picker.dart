@@ -137,9 +137,10 @@ class CategorizedOutboundPicker extends StatefulWidget {
 
 class _CategorizedOutboundPickerState extends State<CategorizedOutboundPicker> {
   static const int _searchThreshold = 8;
-  static const double _maxListHeight = 160;
+  static const double _maxListHeight = 144;
 
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _listScrollCtrl = ScrollController();
   late int _activeTab;
   String _query = '';
 
@@ -173,6 +174,7 @@ class _CategorizedOutboundPickerState extends State<CategorizedOutboundPicker> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _listScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -219,7 +221,7 @@ class _CategorizedOutboundPickerState extends State<CategorizedOutboundPicker> {
               child: Text(
                 widget.label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: MeridianType.label,
                   fontWeight: FontWeight.w600,
                   color: mc.inkSecondary,
                 ),
@@ -227,29 +229,35 @@ class _CategorizedOutboundPickerState extends State<CategorizedOutboundPicker> {
             ),
             if (isUnknownValue)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: MeridianSpace.xs,
+                  vertical: 2,
+                ),
                 decoration: BoxDecoration(
                   color: mc.accentSoft,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: MeridianRadius.rSm,
                   border: Border.all(color: mc.accent.withValues(alpha: 0.35)),
                 ),
                 child: Text(
                   '当前：$current',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: MeridianTheme.mono(size: 12, color: mc.accent),
+                  style: MeridianTheme.mono(
+                    size: MeridianType.label,
+                    color: mc.accent,
+                  ),
                 ),
               ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: MeridianSpace.xxs),
         Container(
           decoration: BoxDecoration(
             color: mc.surfaceRecessed,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: MeridianRadius.rMd,
             border: Border.all(color: mc.border),
           ),
-          padding: const EdgeInsets.all(8),
+          padding: MeridianSpace.allXs,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -264,7 +272,7 @@ class _CategorizedOutboundPickerState extends State<CategorizedOutboundPicker> {
                       onTap: () => _selectTab(0),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: MeridianSpace.xs),
                   Expanded(
                     child: _OutboundTabButton(
                       key: const ValueKey('outbound-tab-nodes'),
@@ -276,19 +284,25 @@ class _CategorizedOutboundPickerState extends State<CategorizedOutboundPicker> {
                 ],
               ),
               if (showSearch) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: MeridianSpace.xs),
                 TextField(
                   key: const ValueKey('outbound-search-field'),
                   controller: _searchCtrl,
                   onChanged: (v) => setState(() => _query = v),
-                  style: TextStyle(fontSize: 12.5, color: mc.inkPrimary),
+                  style: TextStyle(
+                    fontSize: MeridianType.label,
+                    color: mc.inkPrimary,
+                  ),
                   decoration: InputDecoration(
                     isDense: true,
                     hintText: '搜索节点名称...',
-                    hintStyle: TextStyle(fontSize: 12, color: mc.inkMuted),
+                    hintStyle: TextStyle(
+                      fontSize: MeridianType.label,
+                      color: mc.inkMuted,
+                    ),
                     prefixIcon: Icon(
                       Icons.search_rounded,
-                      size: 16,
+                      size: MeridianIconSize.sm,
                       color: mc.inkMuted,
                     ),
                     prefixIconConstraints: const BoxConstraints(
@@ -300,7 +314,7 @@ class _CategorizedOutboundPickerState extends State<CategorizedOutboundPicker> {
                         : IconButton(
                             tooltip: '清空搜索',
                             visualDensity: VisualDensity.compact,
-                            iconSize: 16,
+                            iconSize: MeridianIconSize.sm,
                             icon: Icon(Icons.close_rounded, color: mc.inkMuted),
                             onPressed: () {
                               _searchCtrl.clear();
@@ -308,13 +322,13 @@ class _CategorizedOutboundPickerState extends State<CategorizedOutboundPicker> {
                             },
                           ),
                     contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
+                      horizontal: MeridianSpace.sm,
+                      vertical: MeridianSpace.xs,
                     ),
                   ),
                 ),
               ],
-              const SizedBox(height: 8),
+              const SizedBox(height: MeridianSpace.xs),
               if (widget.allowEmpty && !isNodeTab && lowerQuery.isEmpty) ...[
                 _OutboundOptionRow(
                   label: widget.emptyLabel,
@@ -322,45 +336,76 @@ class _CategorizedOutboundPickerState extends State<CategorizedOutboundPicker> {
                   isEmptyOption: true,
                   onTap: () => widget.onChanged(null),
                 ),
-                if (filteredItems.isNotEmpty) const SizedBox(height: 4),
+                if (filteredItems.isNotEmpty)
+                  const SizedBox(height: MeridianSpace.xxs),
               ],
               if (activeItems.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.symmetric(vertical: MeridianSpace.sm),
                   child: Center(
                     child: Text(
                       isNodeTab ? '暂无纯节点' : '暂无策略组',
-                      style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                      style: TextStyle(
+                        fontSize: MeridianType.label,
+                        color: mc.inkMuted,
+                      ),
                     ),
                   ),
                 )
               else if (filteredItems.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.symmetric(vertical: MeridianSpace.sm),
                   child: Center(
                     child: Text(
                       '未找到匹配的出站',
-                      style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                      style: TextStyle(
+                        fontSize: MeridianType.label,
+                        color: mc.inkMuted,
+                      ),
                     ),
                   ),
                 )
               else
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: _maxListHeight),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    padding: EdgeInsets.zero,
-                    itemCount: filteredItems.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 4),
-                    itemBuilder: (_, index) {
-                      final tag = filteredItems[index];
-                      return _OutboundOptionRow(
-                        label: tag,
-                        selected: current == tag,
-                        isNode: isNodeTab,
-                        onTap: () => widget.onChanged(tag),
-                      );
-                    },
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (bounds) => LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: filteredItems.length > 4
+                          ? const [
+                              Colors.white,
+                              Colors.white,
+                              Colors.transparent,
+                            ]
+                          : const [Colors.white, Colors.white, Colors.white],
+                      stops: const [0.0, 0.84, 1.0],
+                    ).createShader(bounds),
+                    child: Scrollbar(
+                      controller: _listScrollCtrl,
+                      thumbVisibility: filteredItems.length > 4,
+                      child: ListView.separated(
+                        controller: _listScrollCtrl,
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.only(
+                          right: MeridianSpace.xxs,
+                          bottom: MeridianSpace.xs,
+                        ),
+                        itemCount: filteredItems.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: MeridianSpace.xxs),
+                        itemBuilder: (_, index) {
+                          final tag = filteredItems[index];
+                          return _OutboundOptionRow(
+                            label: tag,
+                            selected: current == tag,
+                            isNode: isNodeTab,
+                            onTap: () => widget.onChanged(tag),
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -393,9 +438,12 @@ class _OutboundTabButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          padding: const EdgeInsets.symmetric(
+            horizontal: MeridianSpace.sm,
+            vertical: MeridianSpace.xs,
+          ),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: MeridianRadius.rSm,
             border: Border.all(
               color: selected ? mc.accent.withValues(alpha: 0.45) : mc.border,
             ),
@@ -406,7 +454,7 @@ class _OutboundTabButton extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: MeridianType.label,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               color: selected ? mc.accent : mc.inkSecondary,
             ),
@@ -442,9 +490,12 @@ class _OutboundOptionRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          padding: const EdgeInsets.symmetric(
+            horizontal: MeridianSpace.xs,
+            vertical: MeridianSpace.xxs + 2,
+          ),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: MeridianRadius.rSm,
             border: Border.all(
               color: selected
                   ? mc.accent.withValues(alpha: 0.45)
@@ -456,7 +507,7 @@ class _OutboundOptionRow extends StatelessWidget {
               if (isEmptyOption)
                 Icon(
                   Icons.remove_circle_outline_rounded,
-                  size: 16,
+                  size: MeridianIconSize.sm,
                   color: selected ? mc.accent : mc.inkMuted,
                 )
               else
@@ -464,16 +515,16 @@ class _OutboundOptionRow extends StatelessWidget {
                   tag: label,
                   groupType: isNode ? 'node' : 'selector',
                   size: 18,
-                  borderRadius: 4,
+                  borderRadius: MeridianRadius.xs,
                 ),
-              const SizedBox(width: 8),
+              const SizedBox(width: MeridianSpace.xs),
               Expanded(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: MeridianType.label,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                     color: selected
                         ? mc.accent
@@ -482,7 +533,11 @@ class _OutboundOptionRow extends StatelessWidget {
                 ),
               ),
               if (selected)
-                Icon(Icons.check_rounded, size: 15, color: mc.accent),
+                Icon(
+                  Icons.check_rounded,
+                  size: MeridianIconSize.sm,
+                  color: mc.accent,
+                ),
             ],
           ),
         ),

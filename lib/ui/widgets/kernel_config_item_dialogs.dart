@@ -357,7 +357,7 @@ class _SectionTitle extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 13.5,
+          fontSize: MeridianType.body,
           fontWeight: FontWeight.w600,
           color: context.mc.inkPrimary,
         ),
@@ -391,7 +391,7 @@ class _LabeledSwitch extends StatelessWidget {
               child: Text(
                 title,
                 style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: MeridianType.body,
                   color: context.mc.inkPrimary,
                 ),
               ),
@@ -453,7 +453,15 @@ class _TagDropdownField extends StatelessWidget {
           ? effectiveValue
           : (items.isNotEmpty ? items.first.value : null),
       isExpanded: true,
-      decoration: InputDecoration(labelText: label),
+      isDense: true,
+      iconSize: MeridianIconSize.md,
+      decoration: InputDecoration(
+        labelText: label,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: MeridianSpace.sm,
+          vertical: MeridianSpace.sm,
+        ),
+      ),
       items: items,
       onChanged: (next) => onChanged(next ?? ''),
     );
@@ -487,7 +495,7 @@ class _ResponsivePair extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(flex: firstFlex, child: first),
-            const SizedBox(width: 12),
+            const SizedBox(width: MeridianSpace.sm),
             Expanded(flex: secondFlex, child: second),
           ],
         );
@@ -592,7 +600,7 @@ class _CollapsibleJsonEditorState extends State<_CollapsibleJsonEditor> {
                     child: Text(
                       widget.title,
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: MeridianType.body,
                         fontWeight: FontWeight.w600,
                         color: mc.inkPrimary,
                       ),
@@ -621,7 +629,10 @@ class _CollapsibleJsonEditorState extends State<_CollapsibleJsonEditor> {
                 controller: widget.controller,
                 minLines: 4,
                 maxLines: 10,
-                style: MeridianTheme.mono(size: 12.5, color: mc.inkPrimary),
+                style: MeridianTheme.mono(
+                  size: MeridianType.label,
+                  color: mc.inkPrimary,
+                ),
                 decoration: InputDecoration(
                   hintText: '{}',
                   errorText: widget.errorText,
@@ -657,10 +668,15 @@ class _TagMultiSelector extends StatefulWidget {
 
 class _TagMultiSelectorState extends State<_TagMultiSelector> {
   final TextEditingController _customCtrl = TextEditingController();
+  final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _gridScrollCtrl = ScrollController();
+  String _query = '';
 
   @override
   void dispose() {
     _customCtrl.dispose();
+    _searchCtrl.dispose();
+    _gridScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -687,30 +703,146 @@ class _TagMultiSelectorState extends State<_TagMultiSelector> {
 
   @override
   Widget build(BuildContext context) {
+    final mc = context.mc;
     final allTags = _dedupeOptions(<String>[
       ...widget.availableTags,
       ...widget.selectedTags,
     ]);
+    final lowerQuery = _query.trim().toLowerCase();
+    final filteredTags = lowerQuery.isEmpty
+        ? allTags
+        : allTags
+            .where((tag) => tag.toLowerCase().contains(lowerQuery))
+            .toList(growable: false);
+    final showSearch = allTags.length > 8;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionTitle(widget.label),
+        Row(
+          children: [
+            Expanded(child: _SectionTitle(widget.label)),
+            Text(
+              '已选 ${widget.selectedTags.length}',
+              style: MeridianTheme.mono(
+                size: MeridianType.label,
+                color: mc.inkMuted,
+              ),
+            ),
+          ],
+        ),
         if (allTags.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final tag in allTags)
-                FilterChip(
-                  label: Text(tag),
-                  selected: widget.selectedTags.contains(tag),
-                  onSelected: (selected) => _toggle(tag, selected),
+          if (showSearch) ...[
+            const SizedBox(height: MeridianSpace.xs),
+            TextField(
+              controller: _searchCtrl,
+              onChanged: (v) => setState(() => _query = v),
+              style: TextStyle(
+                fontSize: MeridianType.label,
+                color: mc.inkPrimary,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: '筛选标签...',
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  size: MeridianIconSize.sm,
+                  color: mc.inkMuted,
                 ),
-            ],
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 32,
+                  minHeight: 32,
+                ),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: '清空筛选',
+                        visualDensity: VisualDensity.compact,
+                        iconSize: MeridianIconSize.sm,
+                        icon: Icon(Icons.close_rounded, color: mc.inkMuted),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: MeridianSpace.sm,
+                  vertical: MeridianSpace.xs,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: MeridianSpace.xs),
+          Container(
+            constraints: const BoxConstraints(maxHeight: 200),
+            padding: const EdgeInsets.all(MeridianSpace.xs),
+            decoration: BoxDecoration(
+              color: mc.surfaceRecessed,
+              borderRadius: MeridianRadius.rSm,
+              border: Border.all(color: mc.border),
+            ),
+            child: filteredTags.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: MeridianSpace.sm,
+                    ),
+                    child: Center(
+                      child: Text(
+                        '未找到匹配标签',
+                        style: TextStyle(
+                          fontSize: MeridianType.label,
+                          color: mc.inkMuted,
+                        ),
+                      ),
+                    ),
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = MeridianSpace.xs;
+                      final twoCol = constraints.maxWidth >= 300;
+                      final colWidth = twoCol
+                          ? (constraints.maxWidth - gap - 8) / 2
+                          : (constraints.maxWidth - 8)
+                              .clamp(80.0, double.infinity);
+                      return Scrollbar(
+                        controller: _gridScrollCtrl,
+                        thumbVisibility: filteredTags.length > 6,
+                        child: SingleChildScrollView(
+                          controller: _gridScrollCtrl,
+                          padding: const EdgeInsets.only(right: MeridianSpace.xs),
+                          child: Wrap(
+                            spacing: gap,
+                            runSpacing: gap,
+                            children: [
+                              for (final tag in filteredTags)
+                                SizedBox(
+                                  width: colWidth,
+                                  child: FilterChip(
+                                    label: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        tag,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: MeridianType.label,
+                                        ),
+                                      ),
+                                    ),
+                                    selected: widget.selectedTags.contains(tag),
+                                    onSelected: (selected) =>
+                                        _toggle(tag, selected),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: MeridianSpace.xs),
         Row(
           children: [
             Expanded(
@@ -720,7 +852,7 @@ class _TagMultiSelectorState extends State<_TagMultiSelector> {
                 onSubmitted: (_) => _addCustom(),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: MeridianSpace.xs),
             OutlinedButton(
               onPressed: _addCustom,
               child: const Text('添加'),
@@ -1284,13 +1416,13 @@ class _DnsServerEditorDialogState extends State<_DnsServerEditorDialog> {
             ),
           ] else ...[
             _ResponsivePair(
-              firstFlex: 2,
-              secondFlex: 1,
+              firstFlex: 3,
+              secondFlex: 2,
               first: TextField(
                 key: const ValueKey('dns-server-host-field'),
                 controller: _serverCtrl,
                 decoration: const InputDecoration(
-                  labelText: '服务器 (server)',
+                  labelText: '服务器',
                   hintText: '223.5.5.5',
                 ),
               ),
@@ -1299,8 +1431,8 @@ class _DnsServerEditorDialogState extends State<_DnsServerEditorDialog> {
                 controller: _portCtrl,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
-                  labelText: '端口 (server_port)',
-                  hintText: '443',
+                  labelText: '端口',
+                  hintText: '53 / 443',
                   errorText: _portError,
                 ),
                 onChanged: (_) {
@@ -2568,7 +2700,7 @@ class _TopLevelSectionEditorDialogState
             controller: _valueCtrl,
             minLines: 6,
             maxLines: 14,
-            style: MeridianTheme.mono(size: 12.5, color: mc.inkPrimary),
+            style: MeridianTheme.mono(size: MeridianType.label, color: mc.inkPrimary),
             decoration: InputDecoration(
               hintText: '{}',
               errorText: _valueError,

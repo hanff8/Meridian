@@ -148,7 +148,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
         Text(
           '汇总当前生效配置自带的 route.rule_set 与用户自定义规则集。'
           '已缓存的文件会以 local 规则集注入运行配置，启动与热重载不再联网下载。',
-          style: TextStyle(fontSize: 10.5, height: 1.5, color: mc.inkMuted),
+          style: TextStyle(fontSize: 12, height: 1.5, color: mc.inkMuted),
         ),
         if (writeError != null) ...[
           const SizedBox(height: 10),
@@ -171,7 +171,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
                     '本地写入失败：$writeError。规则集缓存可能无法保存，'
                     '请检查数据目录权限或安全软件拦截。',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       height: 1.45,
                       color: mc.warning,
                     ),
@@ -188,13 +188,29 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            MeridianPill(
-              icon: Icons.rule_folder_outlined,
-              text: '共 ${statuses.length} 个 · 已缓存 '
-                  '${statuses.where((item) => item.localPath.trim().isNotEmpty).length}',
-              fg: mc.inkSecondary,
-              mono: false,
-            ),
+            () {
+              final cachedCount = statuses
+                  .where((item) => item.localPath.trim().isNotEmpty)
+                  .length;
+              final presetCachedCount = statuses
+                  .where(
+                    (item) =>
+                        item.origin == RuleSetOrigin.preset &&
+                        item.localPath.trim().isNotEmpty,
+                  )
+                  .length;
+              final addedCount = statuses
+                  .where((item) => item.origin != RuleSetOrigin.preset)
+                  .length;
+              return MeridianPill(
+                icon: Icons.rule_folder_rounded,
+                text: presetCachedCount > 0
+                    ? '已添加 $addedCount · 预设缓存 $presetCachedCount · 共 ${statuses.length}'
+                    : '共 ${statuses.length} 个 · 已缓存 $cachedCount',
+                fg: mc.inkSecondary,
+                mono: false,
+              );
+            }(),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -210,7 +226,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
                       : const Icon(Icons.refresh_rounded, size: 15),
                   label: Text(
                     _refreshing ? '刷新中' : '刷新状态',
-                    style: const TextStyle(fontSize: 12.5),
+                    style: const TextStyle(fontSize: 12),
                   ),
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -227,10 +243,10 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
                           height: 13,
                           child: CircularProgressIndicator(strokeWidth: 1.8),
                         )
-                      : const Icon(Icons.cloud_download_outlined, size: 15),
+                      : const Icon(Icons.cloud_download_rounded, size: 15),
                   label: Text(
                     _downloadingAll ? '下载中' : '全部下载 / 更新',
-                    style: const TextStyle(fontSize: 12.5),
+                    style: const TextStyle(fontSize: 12),
                   ),
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -253,7 +269,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
             ),
             child: Text(
               '当前配置与自定义设置中都没有规则集。可在下方添加常用 .srs 预设。',
-              style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
             ),
           )
         else
@@ -340,7 +356,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
           '占位符：{kind} 自动推导 geoip / geosite，{tag} 为规则集 tag，'
           '{ext} 为 srs / json。主源不可用时按下方自定义源顺序回退；'
           '下载源与代理偏好属于全局软件设置，切换原生直通配置不影响下载。',
-          style: TextStyle(fontSize: 10.5, height: 1.5, color: mc.inkMuted),
+          style: TextStyle(fontSize: 12, height: 1.5, color: mc.inkMuted),
         ),
         const SizedBox(height: 10),
         TextField(
@@ -371,7 +387,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
               ActionChip(
                 label: Text(
                   preset.name,
-                  style: const TextStyle(fontSize: 11.5),
+                  style: const TextStyle(fontSize: 12),
                 ),
                 onPressed: () => _applyHubTemplate(preset.template),
               ),
@@ -419,7 +435,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
         Text(
           '主源（URL 模板）失败时按列表顺序回退到下一个启用源；'
           '停用的源不参与下载。',
-          style: TextStyle(fontSize: 10.5, height: 1.5, color: mc.inkMuted),
+          style: TextStyle(fontSize: 12, height: 1.5, color: mc.inkMuted),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -429,7 +445,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             MeridianPill(
-              icon: Icons.dns_outlined,
+              icon: Icons.dns_rounded,
               text: '共 ${sources.length} 个源',
               fg: mc.inkSecondary,
               mono: false,
@@ -457,7 +473,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
             ),
             child: Text(
               '尚无自定义规则集源，仅使用规则集中心模板下载',
-              style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
             ),
           )
         else
@@ -539,7 +555,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
         Text(
           '为路由 / DNS 规则提供可引用的规则集。常用预设点击即添加并预下载；'
           '自定义条目可选择跟随规则集中心模板或指定固定地址 / 本地文件。',
-          style: TextStyle(fontSize: 10.5, height: 1.5, color: mc.inkMuted),
+          style: TextStyle(fontSize: 12, height: 1.5, color: mc.inkMuted),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -552,7 +568,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
                 child: FilterChip(
                   label: Text(
                     preset.label,
-                    style: const TextStyle(fontSize: 11.5),
+                    style: const TextStyle(fontSize: 12),
                   ),
                   selected: entries.any(
                     (entry) => entry.tag == preset.tag && entry.enabled,
@@ -570,7 +586,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             MeridianPill(
-              icon: Icons.rule_folder_outlined,
+              icon: Icons.rule_folder_rounded,
               text: '共 ${entries.length} 个',
               fg: mc.inkSecondary,
               mono: false,
@@ -598,7 +614,7 @@ class _RuleSetPanelState extends State<RuleSetPanel> {
             ),
             child: Text(
               '尚无规则集定义',
-              style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
             ),
           )
         else
@@ -795,7 +811,7 @@ class _SourceDialogState extends State<_SourceDialog> {
     final mc = context.mc;
     return MeridianDialog(
       title: widget.initial == null ? '新增规则集源' : '编辑规则集源',
-      icon: Icons.dns_outlined,
+      icon: Icons.dns_rounded,
       maxWidth: 480,
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -819,13 +835,13 @@ class _SourceDialogState extends State<_SourceDialog> {
           const SizedBox(height: 6),
           Text(
             '支持 {kind} / {tag} / {ext} 占位符；必须为 http:// 或 https:// 地址。',
-            style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+            style: TextStyle(fontSize: 12, color: mc.inkMuted),
           ),
           if (_error != null) ...[
             const SizedBox(height: 10),
             Text(
               _error!,
-              style: TextStyle(fontSize: 11.5, color: mc.danger),
+              style: TextStyle(fontSize: 12, color: mc.danger),
             ),
           ],
         ],
@@ -1151,7 +1167,7 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
     final mc = context.mc;
     return MeridianDialog(
       title: widget.initial == null ? '新增规则集' : '编辑规则集',
-      icon: Icons.rule_folder_outlined,
+      icon: Icons.rule_folder_rounded,
       maxWidth: 540,
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1183,7 +1199,7 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
           TextField(
             controller: _tagCtrl,
             decoration: const InputDecoration(
-              labelText: 'Tag（唯一标识）',
+              labelText: 'tag',
               hintText: '搜索或输入 geosite-cn / geoip-cn / 广告 / AI',
             ),
           ),
@@ -1208,7 +1224,7 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: MeridianTheme.mono(
-                      size: 10.5,
+                      size: 12,
                       color: preview.isEmpty ? mc.inkMuted : mc.inkSecondary,
                     ),
                   ),
@@ -1251,7 +1267,7 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 12,
                                   color: mc.inkMuted,
                                 ),
                               );
@@ -1284,7 +1300,7 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
                                       )
                                     else
                                       Icon(
-                                        Icons.cloud_sync_outlined,
+                                        Icons.cloud_sync_rounded,
                                         size: 13,
                                         color: mc.accent,
                                       ),
@@ -1292,7 +1308,7 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
                                     Text(
                                       syncing ? '同步中' : '同步官方完整库',
                                       style: TextStyle(
-                                        fontSize: 10.5,
+                                        fontSize: 12,
                                         fontWeight: FontWeight.w600,
                                         color: syncing
                                             ? mc.inkMuted
@@ -1320,7 +1336,7 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 12,
                             color: feedback.isError ? mc.danger : mc.signalUp,
                           ),
                         ),
@@ -1334,29 +1350,47 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
                       return ValueListenableBuilder<String?>(
                         valueListenable: _selectedCategory,
                         builder: (context, selected, _) {
-                          return SingleChildScrollView(
-                            key: const ValueKey('rule-set-category-bar'),
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-                            child: Row(
-                              children: [
-                                _CategoryFilterChip(
-                                  key: const ValueKey('rule-set-category-all'),
-                                  label: '全部',
-                                  selected: selected == null,
-                                  onTap: () => _selectedCategory.value = null,
-                                ),
-                                for (final cat in cats) ...[
-                                  const SizedBox(width: 6),
-                                  _CategoryFilterChip(
-                                    key: ValueKey('rule-set-category-$cat'),
-                                    label: cat,
-                                    selected: selected == cat,
-                                    onTap: () => _selectedCategory.value =
-                                        selected == cat ? null : cat,
-                                  ),
-                                ],
+                          return ShaderMask(
+                            blendMode: BlendMode.dstIn,
+                            shaderCallback: (bounds) => const LinearGradient(
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                              colors: [
+                                Colors.white,
+                                Colors.white,
+                                Colors.transparent,
                               ],
+                              stops: [0.0, 0.90, 1.0],
+                            ).createShader(bounds),
+                            child: SingleChildScrollView(
+                              key: const ValueKey('rule-set-category-bar'),
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.fromLTRB(
+                                MeridianSpace.xs,
+                                0,
+                                MeridianSpace.lg,
+                                MeridianSpace.xs,
+                              ),
+                              child: Row(
+                                children: [
+                                  _CategoryFilterChip(
+                                    key: const ValueKey('rule-set-category-all'),
+                                    label: '全部',
+                                    selected: selected == null,
+                                    onTap: () => _selectedCategory.value = null,
+                                  ),
+                                  for (final cat in cats) ...[
+                                    const SizedBox(width: MeridianSpace.xxs),
+                                    _CategoryFilterChip(
+                                      key: ValueKey('rule-set-category-$cat'),
+                                      label: cat,
+                                      selected: selected == cat,
+                                      onTap: () => _selectedCategory.value =
+                                          selected == cat ? null : cat,
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
                           );
                         },
@@ -1454,16 +1488,23 @@ class _RuleSetDialogState extends State<_RuleSetDialog> {
               ),
             ),
           ] else ...[
-            Text(
-              '保存时按规则集中心模板展开真实下载地址，并先行下载缓存。',
-              style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+            Padding(
+              padding: const EdgeInsets.only(bottom: MeridianSpace.xs),
+              child: Text(
+                '保存时按规则集中心模板展开真实下载地址，并先行下载缓存。',
+                style: TextStyle(
+                  fontSize: MeridianType.label,
+                  height: 1.45,
+                  color: mc.inkMuted,
+                ),
+              ),
             ),
           ],
           if (_error != null) ...[
             const SizedBox(height: 10),
             Text(
               _error!,
-              style: TextStyle(fontSize: 11.5, color: mc.danger),
+              style: TextStyle(fontSize: 12, color: mc.danger),
             ),
           ],
         ],
@@ -1587,7 +1628,7 @@ class _RuleSetStatusCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: mc.inkPrimary,
                           ),
@@ -1597,7 +1638,7 @@ class _RuleSetStatusCard extends StatelessWidget {
                       Text(
                         _formatExt(),
                         style: MeridianTheme.mono(
-                          size: 10,
+                          size: 12,
                           color: mc.inkMuted,
                         ),
                       ),
@@ -1622,7 +1663,7 @@ class _RuleSetStatusCard extends StatelessWidget {
                 child: Text(
                   downloading ? '下载中' : _stateLabel(),
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: tone,
                   ),
@@ -1649,39 +1690,43 @@ class _RuleSetStatusCard extends StatelessWidget {
             children: [
               Text(
                 _originLabel(status.origin),
-                style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+                style: TextStyle(
+                  fontSize: MeridianType.label,
+                  color: mc.inkMuted,
+                ),
               ),
               if (status.inActiveConfig) ...[
                 Text(
                   ' · ',
-                  style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
+                  style: TextStyle(
+                    fontSize: MeridianType.label,
+                    color: mc.inkMuted,
+                  ),
                 ),
                 Text(
                   '生效配置',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: MeridianType.label,
                     fontWeight: FontWeight.w600,
                     color: mc.accent,
                   ),
                 ),
               ],
-              if (meta.isNotEmpty) ...[
-                Text(
-                  ' · ',
-                  style: TextStyle(fontSize: 10.5, color: mc.inkMuted),
-                ),
-                Expanded(
-                  child: Text(
-                    meta,
-                    key: ValueKey('rule-set-meta-${status.tag}'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
-                  ),
-                ),
-              ],
             ],
           ),
+          if (meta.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              meta,
+              key: ValueKey('rule-set-meta-${status.tag}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: MeridianTheme.mono(
+                size: MeridianType.label,
+                color: mc.inkMuted,
+              ),
+            ),
+          ],
           if (cached && source.isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(
@@ -1689,7 +1734,7 @@ class _RuleSetStatusCard extends StatelessWidget {
               key: ValueKey('rule-set-source-${status.tag}'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
+              style: MeridianTheme.mono(size: 12, color: mc.inkMuted),
             ),
           ] else if ((localPath.isNotEmpty ? localPath : source).isNotEmpty) ...[
             const SizedBox(height: 2),
@@ -1697,7 +1742,7 @@ class _RuleSetStatusCard extends StatelessWidget {
               localPath.isNotEmpty ? localPath : source,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: MeridianTheme.mono(size: 10, color: mc.inkMuted),
+              style: MeridianTheme.mono(size: 12, color: mc.inkMuted),
             ),
           ],
         ],
@@ -1801,7 +1846,7 @@ class _SourceCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
-            Icons.dns_outlined,
+            Icons.dns_rounded,
             size: 16,
             color: active ? mc.accent : mc.inkMuted,
           ),
@@ -1815,7 +1860,7 @@ class _SourceCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: active ? mc.inkPrimary : mc.inkSecondary,
                   ),
@@ -1826,7 +1871,7 @@ class _SourceCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: MeridianTheme.mono(
-                    size: 11,
+                    size: 12,
                     color: active ? mc.inkSecondary : mc.inkMuted,
                   ),
                 ),
@@ -1851,7 +1896,7 @@ class _SourceCard extends StatelessWidget {
           ),
           _SmallIconButton(
             tooltip: '编辑',
-            icon: Icons.edit_outlined,
+            icon: Icons.edit_rounded,
             onPressed: onEdit,
           ),
           _SmallIconButton(
@@ -1911,7 +1956,7 @@ class _RuleSetEntryCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: active ? mc.inkPrimary : mc.inkMuted,
                         ),
@@ -1921,7 +1966,7 @@ class _RuleSetEntryCard extends StatelessWidget {
                     Text(
                       '${entry.type.id}·${entry.format.id}',
                       style: MeridianTheme.mono(
-                        size: 10,
+                        size: 12,
                         color: active ? mc.signalUp : mc.inkMuted,
                       ),
                     ),
@@ -1943,7 +1988,7 @@ class _RuleSetEntryCard extends StatelessWidget {
               ),
               _SmallIconButton(
                 tooltip: '编辑',
-                icon: Icons.edit_outlined,
+                icon: Icons.edit_rounded,
                 onPressed: onEdit,
               ),
               _SmallIconButton(
@@ -1962,7 +2007,7 @@ class _RuleSetEntryCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: MeridianTheme.mono(
-                size: 10,
+                size: 12,
                 color: active ? mc.inkSecondary : mc.inkMuted,
               ),
             ),
@@ -2012,7 +2057,7 @@ class _CategoryFilterChip extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 12,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               color: selected ? mc.accent : mc.inkSecondary,
             ),
@@ -2063,7 +2108,7 @@ class _RuleSetSuggestionTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: MeridianTheme.mono(
-                        size: 11.5,
+                        size: 12,
                         color: disabled ? mc.inkMuted : mc.inkPrimary,
                       ).copyWith(fontWeight: FontWeight.w600),
                     ),
@@ -2092,7 +2137,7 @@ class _RuleSetSuggestionTile extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 12,
                   height: 1.2,
                   color: mc.inkMuted,
                 ),
@@ -2127,7 +2172,7 @@ class _MiniBadge extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 9.5,
+          fontSize: 12,
           height: 1.2,
           fontWeight: FontWeight.w600,
           color: fg,
@@ -2153,7 +2198,7 @@ class _PreviewLine extends StatelessWidget {
           width: 82,
           child: Text(
             label,
-            style: MeridianTheme.mono(size: 11, color: mc.inkMuted),
+            style: MeridianTheme.mono(size: 12, color: mc.inkMuted),
           ),
         ),
         Expanded(
@@ -2162,7 +2207,7 @@ class _PreviewLine extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: MeridianTheme.mono(
-              size: 11,
+              size: 12,
               color: url.isEmpty ? mc.inkMuted : mc.inkSecondary,
             ),
           ),
@@ -2252,7 +2297,7 @@ class _ToggleRow extends StatelessWidget {
               Text(
                 title,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: mc.inkPrimary,
                 ),
@@ -2261,7 +2306,7 @@ class _ToggleRow extends StatelessWidget {
               Text(
                 subtitle,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   height: 1.5,
                   color: mc.inkSecondary,
                 ),

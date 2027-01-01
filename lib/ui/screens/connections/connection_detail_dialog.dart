@@ -51,13 +51,14 @@ void showConnectionDetailDialog({
       );
   }
 
+  Tooltip.dismissAllToolTips();
   showMeridianDialog<void>(
     context: context,
     builder: (dialogContext) {
       return MeridianDialog(
         title: '连接详情',
-        icon: Icons.hub_outlined,
-        maxWidth: 480,
+        icon: Icons.hub_rounded,
+        maxWidth: 500,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -119,9 +120,9 @@ void showConnectionDetailDialog({
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: MeridianTheme.mono(
-                              size: 10.5,
+                              size: MeridianType.label,
                               color: mc.inkMuted,
-                              height: 1.3,
+                              height: 1.35,
                             ),
                           ),
                       ],
@@ -143,11 +144,10 @@ void showConnectionDetailDialog({
               label: '策略链路',
               copyValue: chainRaw,
               onCopy: () => copyField('策略链路', chainRaw),
-              child: ConnectionPolicyText(
-                text: entry.chainDisplay,
+              child: _PolicyChainHops(
+                hops: item.chains,
+                fallbackText: entry.chainDisplay,
                 policyKind: entry.policyKind,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
               ),
             ),
             _DetailField(
@@ -215,16 +215,16 @@ void showConnectionDetailDialog({
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: MeridianSpace.sm),
             Text(
-              '一键分流（写入全局路由规则）',
+              '一键分流',
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: MeridianType.label,
                 fontWeight: FontWeight.w600,
                 color: mc.inkMuted,
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: MeridianSpace.xs),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -268,10 +268,6 @@ void showConnectionDetailDialog({
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('关闭'),
-          ),
           FilledButton.icon(
             onPressed: () {
               // 先关详情再开规则对话框：两个对话框叠在一起会互相遮挡。
@@ -301,8 +297,12 @@ void showConnectionDetailDialog({
                   );
               });
             },
-            icon: const Icon(Icons.rule_folder_outlined, size: 16),
+            icon: const Icon(Icons.rule_folder_rounded, size: MeridianIconSize.sm),
             label: const Text('添加分流规则'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
           ),
         ],
       );
@@ -357,10 +357,10 @@ class _DetailSummaryBar extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: MeridianTheme.mono(
-                    size: 13,
+                    size: MeridianType.body,
                     weight: FontWeight.w700,
                     color: colorScheme.onSurface,
-                    height: 1.25,
+                    height: 1.3,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -368,7 +368,10 @@ class _DetailSummaryBar extends StatelessWidget {
                   entry.processDisplay,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                  style: TextStyle(
+                    fontSize: MeridianType.label,
+                    color: mc.inkMuted,
+                  ),
                 ),
               ],
             ),
@@ -410,42 +413,52 @@ class _DetailField extends StatelessWidget {
     final canCopy = copyValue.trim().isNotEmpty && copyValue.trim() != '—';
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: MeridianSpace.xxs),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 5),
+            padding: const EdgeInsets.only(top: MeridianSpace.xxs),
             child: SizedBox(
               width: _kDetailLabelWidth,
               child: Text(
                 label,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: MeridianType.label,
                   fontWeight: FontWeight.w600,
                   color: mc.inkMuted,
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: MeridianSpace.xs),
           Expanded(
             child: InkWell(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: MeridianRadius.rSm,
               onTap: canCopy ? onCopy : null,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: MeridianSpace.sm,
+                  vertical: MeridianSpace.xxs,
+                ),
                 decoration: BoxDecoration(
                   color: mc.surfaceRecessed,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: MeridianRadius.rSm,
                 ),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(child: child),
                     if (canCopy) ...[
-                      const SizedBox(width: 8),
-                      Icon(Icons.copy_rounded, size: 13, color: mc.inkMuted),
+                      const SizedBox(width: MeridianSpace.xs),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.copy_rounded,
+                          size: MeridianIconSize.xs,
+                          color: mc.inkMuted,
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -454,6 +467,89 @@ class _DetailField extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _PolicyChainHops extends StatelessWidget {
+  const _PolicyChainHops({
+    required this.hops,
+    required this.fallbackText,
+    required this.policyKind,
+  });
+
+  final List<String> hops;
+  final String fallbackText;
+  final ConnectionPolicyKind policyKind;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    final cleanHops = hops
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList(growable: false);
+    if (cleanHops.isEmpty) {
+      final fallbackColor = switch (policyKind) {
+        ConnectionPolicyKind.block => mc.danger,
+        ConnectionPolicyKind.direct => mc.signalUp,
+        ConnectionPolicyKind.proxy => mc.inkPrimary,
+      };
+      return Text(
+        fallbackText,
+        softWrap: true,
+        style: MeridianTheme.mono(
+          size: MeridianType.label,
+          weight: FontWeight.w600,
+          color: fallbackColor,
+          height: 1.4,
+        ),
+      );
+    }
+    return Wrap(
+      spacing: MeridianSpace.xxs,
+      runSpacing: MeridianSpace.xxs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (var i = 0; i < cleanHops.length; i++) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: MeridianSpace.xs,
+              vertical: 2,
+            ),
+            decoration: BoxDecoration(
+              color: i == cleanHops.length - 1
+                  ? mc.accentSoft
+                  : mc.surface,
+              borderRadius: MeridianRadius.rXs,
+              border: Border.all(
+                color: i == cleanHops.length - 1
+                    ? mc.accent.withValues(alpha: 0.35)
+                    : mc.borderSubtle,
+              ),
+            ),
+            child: Text(
+              cleanHops[i],
+              style: MeridianTheme.mono(
+                size: MeridianType.label,
+                weight: i == cleanHops.length - 1
+                    ? FontWeight.w600
+                    : FontWeight.w500,
+                color: i == cleanHops.length - 1
+                    ? mc.accent
+                    : mc.inkPrimary,
+                height: 1.35,
+              ),
+            ),
+          ),
+          if (i < cleanHops.length - 1)
+            Icon(
+              Icons.chevron_right_rounded,
+              size: MeridianIconSize.xs,
+              color: mc.inkMuted,
+            ),
+        ],
+      ],
     );
   }
 }
@@ -539,13 +635,16 @@ class _QuickRuleButton extends StatelessWidget {
     return OutlinedButton.icon(
       onPressed: onTap,
       icon: Icon(icon, size: 14),
-      label: Text(label, style: const TextStyle(fontSize: 11.5)),
+      label: Text(label, style: const TextStyle(fontSize: MeridianType.label)),
       style: OutlinedButton.styleFrom(
         visualDensity: VisualDensity.compact,
         foregroundColor: colorScheme.primary,
         side: BorderSide(color: colorScheme.outlineVariant),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        minimumSize: const Size(0, 30),
+        padding: const EdgeInsets.symmetric(
+          horizontal: MeridianSpace.sm,
+          vertical: MeridianSpace.xs,
+        ),
+        minimumSize: const Size(0, 32),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
