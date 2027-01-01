@@ -689,7 +689,7 @@ void main() {
           expect(find.text('Liquid Glass'), findsWidgets);
           expect(find.text('实时 Liquid Glass 组件预览台'), findsOneWidget);
           expect(
-            find.text('控制层 Premium 共享采样 · 内容卡 Solid 零着色器'),
+            find.text('玻璃导航栏 + 清晰内容卡片'),
             findsOneWidget,
           );
           expect(find.byType(AdaptiveLiquidGlassLayer), findsOneWidget);

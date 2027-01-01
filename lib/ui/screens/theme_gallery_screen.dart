@@ -866,7 +866,7 @@ class _LiveGlassPreviewStageState extends State<_LiveGlassPreviewStage> {
                               const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
-                                  '控制层 Premium 共享采样 · 内容卡 Solid 零着色器',
+                                  '玻璃导航栏 + 清晰内容卡片',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,

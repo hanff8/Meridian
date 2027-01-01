@@ -273,6 +273,7 @@ class _MeridianDialogScrollView extends StatefulWidget {
 
 class _MeridianDialogScrollViewState extends State<_MeridianDialogScrollView> {
   final ScrollController _controller = ScrollController();
+  final GlobalKey _scrollKey = GlobalKey();
   bool _isScrollable = false;
   bool _canScrollDown = false;
 
@@ -306,6 +307,7 @@ class _MeridianDialogScrollViewState extends State<_MeridianDialogScrollView> {
   @override
   Widget build(BuildContext context) {
     final scrollContent = SingleChildScrollView(
+      key: _scrollKey,
       controller: _controller,
       padding: widget.padding,
       child: widget.child,

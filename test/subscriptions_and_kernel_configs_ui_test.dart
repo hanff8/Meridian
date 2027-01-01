@@ -125,18 +125,18 @@ void main() {
     await tester.pumpWidget(wrap(SettingsScreen(controller: controller)));
     await tester.pumpAndSettle();
 
-    expect(find.text('本机内核运行（Device Runtime）'), findsOneWidget);
-    expect(find.text('软件偏好（App Preferences）'), findsOneWidget);
+    expect(find.text('本机内核运行'), findsNWidgets(2));
+    expect(find.text('软件偏好'), findsNWidgets(2));
 
-    await tester.tap(find.text('软件偏好'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '软件偏好'));
     await tester.pumpAndSettle();
-    expect(find.text('本机内核运行（Device Runtime）'), findsNothing);
-    expect(find.text('软件偏好（App Preferences）'), findsOneWidget);
+    expect(find.text('本机内核运行'), findsOneWidget);
+    expect(find.text('软件偏好'), findsNWidgets(2));
 
-    await tester.tap(find.text('本机内核运行'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '本机内核运行'));
     await tester.pumpAndSettle();
-    expect(find.text('本机内核运行（Device Runtime）'), findsOneWidget);
-    expect(find.text('软件偏好（App Preferences）'), findsNothing);
+    expect(find.text('本机内核运行'), findsNWidgets(2));
+    expect(find.text('软件偏好'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

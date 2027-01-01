@@ -409,7 +409,7 @@ void main() {
 
     final badgeFinder = find.byKey(const ValueKey('custom-badge-移动自定义'));
     final listScrollable = find.descendant(
-      of: find.byType(ListView),
+      of: find.byType(CustomScrollView),
       matching: find.byType(Scrollable),
     );
     await tester.scrollUntilVisible(
