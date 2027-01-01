@@ -898,10 +898,10 @@ class _TelemetryMatrix extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: MeridianSpace.xs),
+                    const SizedBox(width: MeridianSpace.sm),
                     Expanded(
                       child: Text(
-                        '↓${_compactRate(controller.peakDownBps)} ↑${_compactRate(controller.peakUpBps)}',
+                        '↓${_compactRate(controller.peakDownBps)} · ↑${_compactRate(controller.peakUpBps)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
@@ -1376,6 +1376,8 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
                 showAction: compactHeader,
               );
 
+        final showRouteBadges = connected || info != null;
+
         return MeridianCard(
           surface: MeridianCardSurface.solid,
           glassTier: MeridianGlassTier.secondary,
@@ -1385,8 +1387,10 @@ class _OutboundIpCardState extends State<_OutboundIpCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               header,
-              const SizedBox(height: MeridianSpace.sm),
-              badges,
+              if (showRouteBadges) ...[
+                const SizedBox(height: MeridianSpace.sm),
+                badges,
+              ],
               const SizedBox(height: MeridianSpace.sm),
               body,
             ],
@@ -1901,6 +1905,10 @@ class _TrafficHeroCard extends StatelessWidget {
                               ? (connected
                                     ? MeridianColors.light.danger
                                     : mc.brand)
+                              : (connected &&
+                                    Theme.of(context).brightness ==
+                                        Brightness.dark)
+                              ? mc.danger.withValues(alpha: 0.18)
                               : mc.onOcean,
                           disabledBackgroundColor:
                               (glass ? mc.brand : mc.onOcean).withValues(
@@ -1909,7 +1917,9 @@ class _TrafficHeroCard extends StatelessWidget {
                           foregroundColor: glass
                               ? mc.onOcean
                               : connected
-                              ? MeridianColors.light.danger
+                              ? (Theme.of(context).brightness == Brightness.dark
+                                    ? mc.danger
+                                    : MeridianColors.light.danger)
                               : mc.brand,
                           disabledForegroundColor: glass
                               ? mc.onOcean
@@ -1918,8 +1928,20 @@ class _TrafficHeroCard extends StatelessWidget {
                               ? BorderSide(
                                   color: mc.onOcean.withValues(alpha: .42),
                                 )
+                              : (connected &&
+                                    Theme.of(context).brightness ==
+                                        Brightness.dark)
+                              ? BorderSide(
+                                  color: mc.danger.withValues(alpha: 0.48),
+                                )
                               : null,
-                          elevation: glass ? 4 : null,
+                          elevation: glass
+                              ? 4
+                              : (connected &&
+                                    Theme.of(context).brightness ==
+                                        Brightness.dark)
+                              ? 0
+                              : null,
                           shadowColor: glass
                               ? mc.brand.withValues(alpha: .36)
                               : null,

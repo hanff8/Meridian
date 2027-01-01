@@ -375,16 +375,16 @@ class _DnsQueryScreenState extends State<DnsQueryScreen> {
             icon: Icons.history_rounded,
             title: '暂无已关闭 DNS 记录',
             subtitle: ctrl.isConnected
-                ? '已完成的 DNS 解析与连接记录将保留在此处'
-                : '启动代理并完成域名解析后，历史记录将保留在此处',
+                ? '已完成的 DNS 解析记录将保留在这里'
+                : '启动代理并完成解析后将保留历史记录',
           );
         } else if (effectiveMode == DnsViewMode.active && active.isEmpty) {
           tableBody = MeridianEmptyState(
             icon: Icons.dns_rounded,
             title: ctrl.isConnected ? '暂无 DNS 解析记录' : '隧道尚未启动',
             subtitle: ctrl.isConnected
-                ? '有网络域名解析或 DNS 连接产生时将实时展示在此处'
-                : '启动 sing-box 后将实时显示产生的 DNS 连接与域名解析详情',
+                ? '有域名解析或 DNS 连接时将实时显示'
+                : '启动 sing-box 后将实时显示 DNS 解析详情',
             action: closed.isNotEmpty
                 ? OutlinedButton.icon(
                     key: const ValueKey<String>('dns-view-closed-history'),
@@ -1005,11 +1005,25 @@ class _DnsTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final hasAnyServer = items.any((r) => r.server.trim().isNotEmpty);
+    final hasAnyRule = items.any((r) => r.rule.trim().isNotEmpty);
+    final hasAnySource = items.any((r) => r.source.trim().isNotEmpty);
+    // 仅当三个元数据列在所有可见行中全部为空时统一折叠，避免全 `—` 占满 40% 宽度，
+    // 同时在有任意元数据（如 server/rule）时保留完整独立列表头。
+    final showMetaColumns = hasAnyServer || hasAnyRule || hasAnySource;
+    final showServer = showMetaColumns;
+    final showRule = showMetaColumns;
+    final showSource = showMetaColumns;
+    final minTableWidth = _kTableMinWidth -
+        (showServer ? 0 : _kServerWidth + _kColGap) -
+        (showRule ? 0 : 120 + _kColGap) -
+        (showSource ? 0 : _kSourceWidth + _kColGap);
+
     return LayoutBuilder(
       builder: (context, constraints) {
         // 窄屏把整张表放进横向滚动：表头与数据行在同一个滚动视图里，
         // 因此左右滚动天然同步，任何一列都不会被压缩或溢出。
-        final width = math.max(constraints.maxWidth, _kTableMinWidth);
+        final width = math.max(constraints.maxWidth, minTableWidth);
         final needsScroll = width > constraints.maxWidth + 0.5;
 
         final table = SizedBox(
@@ -1021,6 +1035,9 @@ class _DnsTable extends StatelessWidget {
                 sortColumn: sortColumn,
                 sortAsc: sortAsc,
                 onSort: onSort,
+                showServer: showServer,
+                showRule: showRule,
+                showSource: showSource,
               ),
               Divider(height: 1, thickness: 1, color: mc.borderSubtle),
               Expanded(
@@ -1035,6 +1052,9 @@ class _DnsTable extends StatelessWidget {
                         record: record,
                         timeText: timeFormatter(record.timestamp),
                         onTap: () => onTap(record),
+                        showServer: showServer,
+                        showRule: showRule,
+                        showSource: showSource,
                       ),
                     );
                   },
@@ -1066,11 +1086,17 @@ class _DnsTableHeader extends StatelessWidget {
     required this.sortColumn,
     required this.sortAsc,
     required this.onSort,
+    required this.showServer,
+    required this.showRule,
+    required this.showSource,
   });
 
   final _DnsSortColumn sortColumn;
   final bool sortAsc;
   final ValueChanged<_DnsSortColumn> onSort;
+  final bool showServer;
+  final bool showRule;
+  final bool showSource;
 
   @override
   Widget build(BuildContext context) {
@@ -1135,39 +1161,45 @@ class _DnsTableHeader extends StatelessWidget {
               onSort: onSort,
             ),
           ),
-          const SizedBox(width: _kColGap),
-          SizedBox(
-            width: _kServerWidth,
-            child: _SortHeader(
-              label: 'DNS 服务器',
-              column: _DnsSortColumn.server,
-              activeColumn: sortColumn,
-              ascending: sortAsc,
-              onSort: onSort,
+          if (showServer) ...[
+            const SizedBox(width: _kColGap),
+            SizedBox(
+              width: _kServerWidth,
+              child: _SortHeader(
+                label: 'DNS 服务器',
+                column: _DnsSortColumn.server,
+                activeColumn: sortColumn,
+                ascending: sortAsc,
+                onSort: onSort,
+              ),
             ),
-          ),
-          const SizedBox(width: _kColGap),
-          Expanded(
-            flex: 2,
-            child: _SortHeader(
-              label: '规则',
-              column: _DnsSortColumn.rule,
-              activeColumn: sortColumn,
-              ascending: sortAsc,
-              onSort: onSort,
+          ],
+          if (showRule) ...[
+            const SizedBox(width: _kColGap),
+            Expanded(
+              flex: 2,
+              child: _SortHeader(
+                label: '规则',
+                column: _DnsSortColumn.rule,
+                activeColumn: sortColumn,
+                ascending: sortAsc,
+                onSort: onSort,
+              ),
             ),
-          ),
-          const SizedBox(width: _kColGap),
-          SizedBox(
-            width: _kSourceWidth,
-            child: _SortHeader(
-              label: '来源',
-              column: _DnsSortColumn.source,
-              activeColumn: sortColumn,
-              ascending: sortAsc,
-              onSort: onSort,
+          ],
+          if (showSource) ...[
+            const SizedBox(width: _kColGap),
+            SizedBox(
+              width: _kSourceWidth,
+              child: _SortHeader(
+                label: '来源',
+                column: _DnsSortColumn.source,
+                activeColumn: sortColumn,
+                ascending: sortAsc,
+                onSort: onSort,
+              ),
             ),
-          ),
+          ],
           const SizedBox(width: _kColGap),
           SizedBox(
             width: _kLatencyWidth,
@@ -1191,11 +1223,17 @@ class _DnsRow extends StatelessWidget {
     required this.record,
     required this.timeText,
     required this.onTap,
+    required this.showServer,
+    required this.showRule,
+    required this.showSource,
   });
 
   final DnsConnectionRecord record;
   final String timeText;
   final VoidCallback onTap;
+  final bool showServer;
+  final bool showRule;
+  final bool showSource;
 
   @override
   Widget build(BuildContext context) {
@@ -1285,48 +1323,54 @@ class _DnsRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: _kColGap),
-              SizedBox(
-                width: _kServerWidth,
-                child: Text(
-                  record.server.isEmpty ? '—' : record.server,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: MeridianTheme.mono(
-                    size: 12,
-                    color: mc.inkSecondary,
-                    height: 1.25,
+              if (showServer) ...[
+                const SizedBox(width: _kColGap),
+                SizedBox(
+                  width: _kServerWidth,
+                  child: Text(
+                    record.server.isEmpty ? '—' : record.server,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MeridianTheme.mono(
+                      size: 12,
+                      color: mc.inkSecondary,
+                      height: 1.25,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: _kColGap),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  record.rule.isEmpty ? '—' : record.rule,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: mc.inkMuted,
-                    height: 1.25,
+              ],
+              if (showRule) ...[
+                const SizedBox(width: _kColGap),
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    record.rule.isEmpty ? '—' : record.rule,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: mc.inkMuted,
+                      height: 1.25,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: _kColGap),
-              SizedBox(
-                width: _kSourceWidth,
-                child: Text(
-                  record.source.isEmpty ? '—' : record.source,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: mc.inkMuted,
-                    height: 1.25,
+              ],
+              if (showSource) ...[
+                const SizedBox(width: _kColGap),
+                SizedBox(
+                  width: _kSourceWidth,
+                  child: Text(
+                    record.source.isEmpty ? '—' : record.source,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: mc.inkMuted,
+                      height: 1.25,
+                    ),
                   ),
                 ),
-              ),
+              ],
               const SizedBox(width: _kColGap),
               SizedBox(
                 width: _kLatencyWidth,
@@ -1583,20 +1627,17 @@ void _showDnsDetail(
   final messenger = ScaffoldMessenger.of(context);
   final fields = <(String, String)>[
     ('时间', _formatDateTime(record.timestamp)),
-    ('域名 / 目标', record.domain.isEmpty ? '—' : record.domain),
-    ('类型', record.queryType.isEmpty ? '—' : record.queryType),
+    if (record.domain.trim().isNotEmpty) ('域名 / 目标', record.domain),
+    if (record.queryType.trim().isNotEmpty) ('类型', record.queryType),
     ('状态', record.status.label),
-    (
-      '解析结果',
-      record.answers.isEmpty ? '—' : record.answers.join(', '),
-    ),
-    ('DNS 服务器', record.server.isEmpty ? '—' : record.server),
-    ('命中规则', record.rule.isEmpty ? '—' : record.rule),
-    ('来源', record.source.isEmpty ? '—' : record.source),
-    ('网络', record.network.isEmpty ? '—' : record.network),
-    ('耗时', record.latencyMs == null ? '—' : '${record.latencyMs}ms'),
-    ('原始日志', record.rawDetail.isEmpty ? '—' : record.rawDetail),
+    if (record.answers.isNotEmpty) ('解析结果', record.answers.join(', ')),
+    if (record.server.trim().isNotEmpty) ('DNS 服务器', record.server),
+    if (record.rule.trim().isNotEmpty) ('命中规则', record.rule),
+    if (record.source.trim().isNotEmpty) ('来源', record.source),
+    if (record.network.trim().isNotEmpty) ('网络', record.network),
+    if (record.latencyMs != null) ('耗时', '${record.latencyMs}ms'),
   ];
+  final rawDetail = record.rawDetail.trim();
 
   showDialog<void>(
     context: context,
@@ -1604,14 +1645,14 @@ void _showDnsDetail(
       return MeridianDialog(
         title: 'DNS 解析详情',
         icon: Icons.dns_rounded,
-        maxWidth: 460,
+        maxWidth: 480,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (record.answers.any(isFakeIp))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: _FakeIpPill(),
@@ -1634,11 +1675,31 @@ void _showDnsDetail(
                     );
                 },
               ),
+            if (rawDetail.isNotEmpty) ...[
+              const SizedBox(height: MeridianSpace.xs),
+              _DetailField(
+                label: '原始日志',
+                value: rawDetail,
+                scrollableMaxHeight: 160,
+                onCopy: () {
+                  Clipboard.setData(ClipboardData(text: rawDetail));
+                  messenger
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      const SnackBar(
+                        content: Text('已复制 原始日志'),
+                        duration: Duration(seconds: 1),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                },
+              ),
+            ],
           ],
         ),
         actions: [
           if (record.domain.trim().isNotEmpty)
-            OutlinedButton.icon(
+            FilledButton.icon(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
                 showDynamicRuleDialog(
@@ -1666,15 +1727,34 @@ class _DetailField extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onCopy,
+    this.scrollableMaxHeight,
   });
 
   final String label;
   final String value;
   final VoidCallback onCopy;
+  final double? scrollableMaxHeight;
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mc;
+    final trimmed = value.trim();
+    final canCopy = trimmed.isNotEmpty && trimmed != '—';
+    final valueText = Text(
+      value,
+      style: MeridianTheme.mono(
+        size: 12,
+        color: mc.inkPrimary,
+        height: 1.4,
+      ),
+    );
+    final valueWidget = scrollableMaxHeight == null
+        ? valueText
+        : ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: scrollableMaxHeight!),
+            child: SingleChildScrollView(child: valueText),
+          );
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -1697,8 +1777,8 @@ class _DetailField extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: onCopy,
+              borderRadius: MeridianRadius.rSm,
+              onTap: canCopy ? onCopy : null,
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 8,
@@ -1706,23 +1786,23 @@ class _DetailField extends StatelessWidget {
                 ),
                 decoration: BoxDecoration(
                   color: mc.surfaceRecessed,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: MeridianRadius.rSm,
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        value,
-                        style: MeridianTheme.mono(
-                          size: 12,
-                          color: mc.inkPrimary,
-                          height: 1.35,
+                    Expanded(child: valueWidget),
+                    if (canCopy) ...[
+                      const SizedBox(width: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.copy_rounded,
+                          size: 14,
+                          color: mc.inkMuted,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(Icons.copy_rounded, size: 14, color: mc.inkMuted),
+                    ],
                   ],
                 ),
               ),
@@ -1861,40 +1941,122 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
         return MeridianDialog(
           title: '手动 DNS 解析',
           icon: Icons.travel_explore_rounded,
-          maxWidth: 480,
+          maxWidth: 560,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '通过当前内核的 Clash API /dns/query 发起一次查询，'
-                '结果只显示在本弹窗，不影响实时 DNS 记录。',
+                '发起一次独立的 DNS 解析查询，结果仅在当前弹窗展示。',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: MeridianType.body,
                   height: 1.45,
                   color: mc.inkSecondary,
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _domainCtrl,
-                enabled: !querying,
-                textInputAction: TextInputAction.search,
-                autocorrect: false,
-                enableSuggestions: false,
-                onSubmitted: (_) {
-                  if (connected && !querying) _submit();
+              const SizedBox(height: MeridianSpace.sm),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final domainField = TextField(
+                    controller: _domainCtrl,
+                    enabled: !querying,
+                    textInputAction: TextInputAction.search,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    onSubmitted: (_) {
+                      if (connected && !querying) _submit();
+                    },
+                    style: TextStyle(fontSize: 14, color: mc.inkPrimary),
+                    decoration: InputDecoration(
+                      labelText: '域名',
+                      hintText: '例如 example.com',
+                      prefixIcon: Icon(
+                        Icons.travel_explore_rounded,
+                        size: 16,
+                        color: mc.inkMuted,
+                      ),
+                    ),
+                  );
+                  final typeDropdown = SizedBox(
+                    width: 96,
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _recordType,
+                      decoration: const InputDecoration(labelText: '记录类型'),
+                      icon: Icon(
+                        Icons.expand_more_rounded,
+                        size: 20,
+                        color: mc.inkMuted,
+                      ),
+                      items: [
+                        for (final type in _recordTypes)
+                          DropdownMenuItem<String>(
+                            value: type,
+                            child: Text(
+                              type,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: mc.inkPrimary,
+                                fontFeatures: const <FontFeature>[
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                      onChanged: querying
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => _recordType = value);
+                              }
+                            },
+                    ),
+                  );
+                  final queryButton = SizedBox(
+                    height: 44,
+                    child: FilledButton.icon(
+                      onPressed: connected && !querying ? _submit : null,
+                      icon: querying
+                          ? SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: mc.accent,
+                              ),
+                            )
+                          : const Icon(Icons.search_rounded, size: 16),
+                      label: Text(querying ? '查询中' : '查询'),
+                    ),
+                  );
+                  if (constraints.maxWidth < 400) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        domainField,
+                        const SizedBox(height: MeridianSpace.xs),
+                        Row(
+                          children: [
+                            typeDropdown,
+                            const SizedBox(width: MeridianSpace.xs),
+                            Expanded(child: queryButton),
+                          ],
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: domainField),
+                      const SizedBox(width: MeridianSpace.xs),
+                      typeDropdown,
+                      const SizedBox(width: MeridianSpace.xs),
+                      queryButton,
+                    ],
+                  );
                 },
-                style: TextStyle(fontSize: 14, color: mc.inkPrimary),
-                decoration: InputDecoration(
-                  labelText: '域名',
-                  hintText: '例如 example.com',
-                  prefixIcon: Icon(
-                    Icons.travel_explore_rounded,
-                    size: 16,
-                    color: mc.inkMuted,
-                  ),
-                ),
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -1946,66 +2108,14 @@ class _ManualQueryDialogState extends State<_ManualQueryDialog> {
                           ),
                   ),
               ],
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: _recordType,
-                decoration: const InputDecoration(labelText: '记录类型'),
-                icon: Icon(
-                  Icons.expand_more_rounded,
-                  size: 20,
-                  color: mc.inkMuted,
-                ),
-                items: [
-                  for (final type in _recordTypes)
-                    DropdownMenuItem<String>(
-                      value: type,
-                      child: Text(
-                        type,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: mc.inkPrimary,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-                onChanged: querying
-                    ? null
-                    : (value) {
-                        if (value != null) {
-                          setState(() => _recordType = value);
-                        }
-                      },
-              ),
               if (!connected) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: MeridianSpace.xs),
                 _InlineNotice(
                   icon: Icons.power_settings_new_rounded,
                   message: '请先启动代理后再查询 DNS',
                   tone: mc.warning,
                 ),
               ],
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.icon(
-                  onPressed: connected && !querying ? _submit : null,
-                  icon: querying
-                      ? SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: mc.accent,
-                          ),
-                        )
-                      : const Icon(Icons.search_rounded, size: 16),
-                  label: Text(querying ? '查询中' : '查询'),
-                ),
-              ),
               if (querying) ...[
                 const SizedBox(height: 12),
                 Row(

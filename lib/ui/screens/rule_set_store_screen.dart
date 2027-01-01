@@ -345,12 +345,26 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
     final hPad = MeridianTheme.isCompact(context)
         ? MeridianSpace.md
         : MeridianSpace.lg;
+    final installedTags = {
+      for (final entry in _settings.routeRuleSets) entry.tag,
+    };
     final installedCount =
         _settings.routeRuleSets.where((e) => e.enabled).length;
-    final cachedCount = widget.controller.ruleSetStatuses
+    final statuses = widget.controller.ruleSetStatuses;
+    final cachedCount = statuses
         .where((s) => s.localPath.trim().isNotEmpty)
         .length;
+    final presetCachedCount = statuses
+        .where(
+          (s) =>
+              s.localPath.trim().isNotEmpty && !installedTags.contains(s.tag),
+        )
+        .length;
     final mc = context.mc;
+
+    final badgeText = presetCachedCount > 0
+        ? '已添加 $installedCount · 预设缓存 $presetCachedCount · 共 $cachedCount'
+        : '已添加 $installedCount · 已缓存 $cachedCount';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -361,7 +375,7 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
             title: '规则集',
             badge: MeridianPill(
               icon: Icons.rule_folder_rounded,
-              text: '已添加 $installedCount · 已缓存 $cachedCount',
+              text: badgeText,
               fg: mc.inkSecondary,
             ),
             subtitle: '浏览、检索并同步 sing-box 官方规则集，或管理本地缓存与下载源',
@@ -373,7 +387,7 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
           child: _StoreSegmentedTabs(
             selectedTab: _selectedTab,
             catalogCount: _searchIndex.totalCount,
-            installedCount: _settings.routeRuleSets.length,
+            installedCount: installedCount + presetCachedCount,
             onSelect: (tab) {
               if (_selectedTab != tab) {
                 setState(() => _selectedTab = tab);
@@ -524,47 +538,61 @@ class _RuleSetStoreScreenState extends State<RuleSetStoreScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _CategoryChip(
-                            key: const ValueKey('ruleset-store-cat-all'),
-                            label: '全部',
-                            selected: _selectedCategory == null,
-                            onSelected: () {
-                              if (_selectedCategory == null) return;
-                              setState(() {
-                                _selectedCategory = null;
-                                _visibleItems = _searchIndex.search(
-                                  _searchCtrl.text,
-                                  category: null,
-                                );
-                              });
-                            },
-                          ),
-                          for (final category in categories) ...[
-                            const SizedBox(width: MeridianSpace.xs),
+                    child: ShaderMask(
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: (bounds) => const LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          Colors.white,
+                          Colors.white,
+                          Colors.transparent,
+                        ],
+                        stops: [0.0, 0.90, 1.0],
+                      ).createShader(bounds),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.only(right: MeridianSpace.lg),
+                        child: Row(
+                          children: [
                             _CategoryChip(
-                              key: ValueKey('ruleset-store-cat-$category'),
-                              label: category,
-                              selected: _selectedCategory == category,
+                              key: const ValueKey('ruleset-store-cat-all'),
+                              label: '全部',
+                              selected: _selectedCategory == null,
                               onSelected: () {
-                                final next =
-                                    _selectedCategory == category
-                                        ? null
-                                        : category;
+                                if (_selectedCategory == null) return;
                                 setState(() {
-                                  _selectedCategory = next;
+                                  _selectedCategory = null;
                                   _visibleItems = _searchIndex.search(
                                     _searchCtrl.text,
-                                    category: next,
+                                    category: null,
                                   );
                                 });
                               },
                             ),
+                            for (final category in categories) ...[
+                              const SizedBox(width: MeridianSpace.xs),
+                              _CategoryChip(
+                                key: ValueKey('ruleset-store-cat-$category'),
+                                label: category,
+                                selected: _selectedCategory == category,
+                                onSelected: () {
+                                  final next =
+                                      _selectedCategory == category
+                                          ? null
+                                          : category;
+                                  setState(() {
+                                    _selectedCategory = next;
+                                    _visibleItems = _searchIndex.search(
+                                      _searchCtrl.text,
+                                      category: next,
+                                    );
+                                  });
+                                },
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),

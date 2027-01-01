@@ -638,10 +638,16 @@ class _NodesScreenState extends State<NodesScreen> {
         }
 
         for (final entry in visibleGroups) {
+          final isExpanded =
+              query.isNotEmpty || _expandedGroups.contains(entry.group.name);
           if (_shouldVirtualizeGroup(entry, query)) {
             if (pendingCards.isNotEmpty) {
               flushPendingRows();
-              slivers.add(const SliverToBoxAdapter(child: SizedBox(height: MeridianSpace.md)));
+              slivers.add(
+                const SliverToBoxAdapter(
+                  child: SizedBox(height: MeridianSpace.md),
+                ),
+              );
             }
             slivers.addAll(
               _buildVirtualizedGroupSlivers(
@@ -653,7 +659,37 @@ class _NodesScreenState extends State<NodesScreen> {
                 customGroupByTag: customGroupByTag,
               ),
             );
-            slivers.add(const SliverToBoxAdapter(child: SizedBox(height: MeridianSpace.md)));
+            slivers.add(
+              const SliverToBoxAdapter(
+                child: SizedBox(height: MeridianSpace.md),
+              ),
+            );
+          } else if (isExpanded) {
+            if (pendingCards.isNotEmpty) {
+              flushPendingRows();
+              slivers.add(
+                const SliverToBoxAdapter(
+                  child: SizedBox(height: MeridianSpace.md),
+                ),
+              );
+            }
+            slivers.add(
+              SliverToBoxAdapter(
+                child: _buildGroupCard(
+                  ctrl: ctrl,
+                  entry: entry,
+                  groupByName: groupByName,
+                  nodeByTag: nodeByTag,
+                  customGroupByTag: customGroupByTag,
+                  query: query,
+                ),
+              ),
+            );
+            slivers.add(
+              const SliverToBoxAdapter(
+                child: SizedBox(height: MeridianSpace.md),
+              ),
+            );
           } else {
             pendingCards.add(entry);
           }
@@ -1055,15 +1091,20 @@ class _NodesScreenState extends State<NodesScreen> {
     final expandedTags = _collectExpandedTags(groups, groupByName);
     final searchTags = _collectSearchTags(groups, groupByName, query, nodeByTag);
 
-    return Wrap(
-      spacing: MeridianSpace.sm,
-      runSpacing: MeridianSpace.sm,
-      alignment: WrapAlignment.start,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        SizedBox(
-          width: 320,
-          child: TextField(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final searchWidth = constraints.maxWidth >= 1060
+            ? (constraints.maxWidth - 780).clamp(160.0, 280.0)
+            : 260.0;
+        return Wrap(
+          spacing: MeridianSpace.sm,
+          runSpacing: MeridianSpace.sm,
+          alignment: WrapAlignment.start,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: searchWidth,
+              child: TextField(
             onChanged: (v) => setState(() => _searchQuery = v),
             style: TextStyle(fontSize: MeridianType.body, color: mc.inkPrimary),
             decoration: InputDecoration(
@@ -1210,7 +1251,9 @@ class _NodesScreenState extends State<NodesScreen> {
           isGrid: _gridMode,
           onChanged: _setGridMode,
         ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -2166,8 +2209,14 @@ class _MemberTile extends StatelessWidget {
                         Builder(
                           builder: (context) {
                             final memberFlagCode = resolveRegionCodeForGroup(tag);
+                            final displayTag = memberFlagCode == null
+                                ? tag
+                                : _stripRedundantCountryPrefix(
+                                    tag,
+                                    memberFlagCode,
+                                  );
                             final tagText = Text(
-                              tag,
+                              displayTag,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -2285,4 +2334,18 @@ class _MemberTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 当国旗徽章已展示两位地区代码时，去除紧跟的非 ASCII 地区名称前的重复前缀
+/// （如 `JP 日本` → `日本`），保留 `JP AWS日本01`、`JP-01` 等具体节点命名。
+String _stripRedundantCountryPrefix(String tag, String regionCode) {
+  final code = regionCode.trim();
+  if (code.length != 2) return tag;
+  final pattern = RegExp(
+    '^${RegExp.escape(code)}\\s+([^\\x00-\\x7F].*)\$',
+    caseSensitive: false,
+  );
+  final match = pattern.firstMatch(tag.trimLeft());
+  if (match == null) return tag;
+  return match.group(1) ?? tag;
 }

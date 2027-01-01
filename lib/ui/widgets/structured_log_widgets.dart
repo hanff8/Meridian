@@ -231,7 +231,7 @@ class _StructuredLogDetailDialog extends StatelessWidget {
     final level = logLevelColors(log.entry.level, mc);
     final fields = log.displayFields;
     final tableEntries = fields.entries
-        .where((e) => e.key != _rawLabel)
+        .where((e) => e.key != _rawLabel && e.value.trim().isNotEmpty && e.value.trim() != '—')
         .toList(growable: false);
 
     void closeThen(VoidCallback action) {
@@ -243,7 +243,7 @@ class _StructuredLogDetailDialog extends StatelessWidget {
     final tag = log.tag;
     final contextId = log.contextId;
 
-    final actions = <Widget>[
+    final secondaryActions = <Widget>[
       if (onFilterModule != null && module != null && module.isNotEmpty)
         OutlinedButton.icon(
           key: const ValueKey<String>('log-detail-filter-module'),
@@ -267,6 +267,9 @@ class _StructuredLogDetailDialog extends StatelessWidget {
           label: const Text('追踪此会话 ID'),
           onPressed: () => closeThen(() => onFilterContextId!(contextId)),
         ),
+    ];
+
+    final primaryActions = <Widget>[
       TextButton.icon(
         key: const ValueKey<String>('log-detail-copy-line'),
         icon: const Icon(Icons.copy_rounded, size: 16),
@@ -284,16 +287,47 @@ class _StructuredLogDetailDialog extends StatelessWidget {
         onPressed: () => _copyToClipboard(
           context,
           buildStructuredLogJson(log, formattedTime),
-          ' JSON',
+          'JSON',
         ),
       ),
+      TextButton(
+        key: const ValueKey<String>('log-detail-close'),
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('关闭'),
+      ),
     ];
+
+    final footer = SizedBox(
+      width: 580,
+      child: Wrap(
+        spacing: MeridianSpace.xs,
+        runSpacing: MeridianSpace.xs,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (secondaryActions.isNotEmpty)
+            Wrap(
+              spacing: MeridianSpace.xs,
+              runSpacing: MeridianSpace.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: secondaryActions,
+            ),
+          Wrap(
+            spacing: MeridianSpace.xs,
+            runSpacing: MeridianSpace.xs,
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: primaryActions,
+          ),
+        ],
+      ),
+    );
 
     return MeridianDialog(
       title: '日志详情',
       icon: Icons.data_object_rounded,
-      maxWidth: 580,
-      actions: actions,
+      maxWidth: 620,
+      actions: [footer],
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -346,19 +380,22 @@ class _StructuredLogDetailDialog extends StatelessWidget {
           Container(
             key: const ValueKey<String>('log-detail-raw'),
             width: double.infinity,
+            constraints: const BoxConstraints(maxHeight: 200),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: mc.surfaceRecessed,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: MeridianRadius.rSm,
               border: Border.all(color: cs.outlineVariant),
             ),
-            child: SelectableText(
-              log.entry.message,
-              style: MeridianTheme.mono(
-                size: 14,
-                weight: FontWeight.w400,
-                color: mc.inkPrimary,
-                height: 1.5,
+            child: SingleChildScrollView(
+              child: SelectableText(
+                log.entry.message,
+                style: MeridianTheme.mono(
+                  size: 14,
+                  weight: FontWeight.w400,
+                  color: mc.inkPrimary,
+                  height: 1.5,
+                ),
               ),
             ),
           ),
@@ -368,48 +405,86 @@ class _StructuredLogDetailDialog extends StatelessWidget {
   }
 }
 
-class _DetailFieldRow extends StatelessWidget {
+class _DetailFieldRow extends StatefulWidget {
   const _DetailFieldRow({required this.label, required this.value});
 
   final String label;
   final String value;
 
   @override
+  State<_DetailFieldRow> createState() => _DetailFieldRowState();
+}
+
+class _DetailFieldRowState extends State<_DetailFieldRow> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final mc = context.mc;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          SizedBox(
-            width: 92,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: mc.inkSecondary,
+    final trimmed = widget.value.trim();
+    final canCopy = trimmed.isNotEmpty && trimmed != '—';
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 88,
+              child: Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: mc.inkSecondary,
+                ),
               ),
             ),
-          ),
-          Expanded(
-            child: SelectableText(
-              value,
-              style: MeridianTheme.mono(
-                size: 14,
-                weight: FontWeight.w500,
-                color: mc.inkPrimary,
-                height: 1.4,
+            const SizedBox(width: 8),
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: mc.surfaceRecessed,
+                  borderRadius: MeridianRadius.rSm,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        widget.value,
+                        style: MeridianTheme.mono(
+                          size: 14,
+                          weight: FontWeight.w500,
+                          color: mc.inkPrimary,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                    if (canCopy)
+                      _CopyIconButton(
+                        buttonKey: ValueKey<String>(
+                          'log-detail-copy-${widget.label}',
+                        ),
+                        tooltip: '复制${widget.label}',
+                        subtle: !_hovered,
+                        onPressed: () => _copyToClipboard(
+                          context,
+                          widget.value,
+                          widget.label,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-          _CopyIconButton(
-            buttonKey: ValueKey<String>('log-detail-copy-$label'),
-            tooltip: '复制$label',
-            onPressed: () => _copyToClipboard(context, value, label),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -420,21 +495,26 @@ class _CopyIconButton extends StatelessWidget {
     required this.buttonKey,
     required this.tooltip,
     required this.onPressed,
+    this.subtle = false,
   });
 
   final Key buttonKey;
   final String tooltip;
   final VoidCallback onPressed;
+  final bool subtle;
 
   @override
   Widget build(BuildContext context) {
+    final color = subtle
+        ? context.mc.inkMuted.withValues(alpha: 0.45)
+        : context.mc.inkSecondary;
     return IconButton(
       key: buttonKey,
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-      icon: Icon(Icons.copy_rounded, size: 16, color: context.mc.inkMuted),
+      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      icon: Icon(Icons.copy_rounded, size: 14, color: color),
       onPressed: onPressed,
     );
   }

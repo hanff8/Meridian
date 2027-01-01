@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/compiler/singbox_target_version.dart';
 import '../../core/config/app_grouper.dart';
@@ -134,7 +135,10 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                 const SizedBox(height: MeridianSpace.sm),
                 TextField(
                   controller: descCtrl,
-                  decoration: const InputDecoration(labelText: '配置说明（可选）'),
+                  decoration: const InputDecoration(
+                    labelText: '配置说明',
+                    hintText: '可选',
+                  ),
                 ),
                 const SizedBox(height: MeridianSpace.md),
                 Text(
@@ -198,7 +202,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                 SwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('节点名前缀所属订阅名'),
+                  title: const Text('节点名前缀订阅名'),
                   value: prefixSub,
                   onChanged: (v) => setDialogState(() => prefixSub = v),
                 ),
@@ -214,35 +218,53 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                 SwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('自动测速组 (auto)'),
+                  title: const Text('自动测速组'),
                   value: enableAuto,
                   onChanged: (v) => setDialogState(() => enableAuto = v),
                 ),
                 SwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('按地区自动分组 (region-*)'),
+                  title: const Text('按地区自动分组'),
                   value: enableRegion,
                   onChanged: (v) => setDialogState(() => enableRegion = v),
                 ),
                 const SizedBox(height: MeridianSpace.xs),
-                Wrap(
-                  spacing: MeridianSpace.xs,
-                  runSpacing: MeridianSpace.xs,
-                  children: [
-                    for (final app in appCatalog)
-                      FilterChip(
-                        label: Text(app.label),
-                        selected: enabledAppIds.contains(app.id),
-                        onSelected: (v) => setDialogState(() {
-                          if (v) {
-                            enabledAppIds.add(app.id);
-                          } else {
-                            enabledAppIds.remove(app.id);
-                          }
-                        }),
-                      ),
-                  ],
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    const chipGap = MeridianSpace.xs;
+                    final chipCols = constraints.maxWidth >= 420 ? 4 : 2;
+                    final chipWidth =
+                        (constraints.maxWidth - chipGap * (chipCols - 1)) /
+                        chipCols;
+                    return Wrap(
+                      spacing: chipGap,
+                      runSpacing: chipGap,
+                      children: [
+                        for (final app in appCatalog)
+                          SizedBox(
+                            width: chipWidth,
+                            child: FilterChip(
+                              label: Center(
+                                child: Text(
+                                  app.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              selected: enabledAppIds.contains(app.id),
+                              onSelected: (v) => setDialogState(() {
+                                if (v) {
+                                  enabledAppIds.add(app.id);
+                                } else {
+                                  enabledAppIds.remove(app.id);
+                                }
+                              }),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: MeridianSpace.sm),
                 DropdownButtonFormField<KernelFinalPolicy>(
@@ -394,7 +416,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                   }
                 },
                 icon: const Icon(Icons.check_rounded, size: MeridianIconSize.sm),
-                label: const Text('保存配置'),
+                label: const Text('保存'),
               ),
             ],
           );
@@ -443,6 +465,62 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                 onChanged: (v) => setDialogState(() => takeover = v),
               ),
               const SizedBox(height: MeridianSpace.sm),
+              Wrap(
+                spacing: MeridianSpace.xs,
+                runSpacing: MeridianSpace.xs,
+                alignment: WrapAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final data = await Clipboard.getData(
+                        Clipboard.kTextPlain,
+                      );
+                      final text = data?.text;
+                      if (text != null && text.isNotEmpty) {
+                        jsonCtrl.text = text;
+                        setDialogState(() => errorText = null);
+                      }
+                    },
+                    icon: const Icon(
+                      Icons.content_paste_rounded,
+                      size: MeridianIconSize.sm,
+                    ),
+                    label: const Text('粘贴'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      final raw = jsonCtrl.text.trim();
+                      if (raw.isEmpty) return;
+                      try {
+                        final decoded = jsonDecode(raw);
+                        jsonCtrl.text = const JsonEncoder.withIndent(
+                          '  ',
+                        ).convert(decoded);
+                        setDialogState(() => errorText = null);
+                      } catch (e) {
+                        setDialogState(() => errorText = 'JSON 格式化失败: $e');
+                      }
+                    },
+                    icon: const Icon(
+                      Icons.auto_fix_high_rounded,
+                      size: MeridianIconSize.sm,
+                    ),
+                    label: const Text('格式化'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      jsonCtrl.clear();
+                      setDialogState(() => errorText = null);
+                    },
+                    icon: const Icon(
+                      Icons.clear_all_rounded,
+                      size: MeridianIconSize.sm,
+                    ),
+                    label: const Text('清空'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: MeridianSpace.xs),
               TextField(
                 controller: jsonCtrl,
                 maxLines: 12,
@@ -490,7 +568,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                 }
               },
               icon: const Icon(Icons.check_rounded, size: MeridianIconSize.sm),
-              label: const Text('校验并保存'),
+              label: const Text('保存'),
             ),
           ],
         ),
@@ -507,12 +585,14 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
   Widget _buildConfigCard(
     KernelConfig config,
     String activeId,
-    List<KernelConfig> configs,
-  ) {
+    List<KernelConfig> configs, {
+    bool equalizeHeight = false,
+  }) {
     return _KernelConfigCard(
       config: config,
       isActive: config.id == activeId,
       enabledSubscriptionCount: widget.controller.enabledSubscriptions.length,
+      equalizeHeight: equalizeHeight,
       onActivate: () => widget.controller.selectKernelConfig(config.id),
       onEdit: () => config.isManaged
           ? _openManagedEditor(editing: config)
@@ -561,18 +641,25 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
         for (var i = 0; i < configs.length; i += cols) {
           if (rows.isNotEmpty) rows.add(const SizedBox(height: 12));
           rows.add(
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var c = 0; c < cols; c++) ...[
-                  if (c > 0) const SizedBox(width: 12),
-                  Expanded(
-                    child: i + c < configs.length
-                        ? _buildConfigCard(configs[i + c], activeId, configs)
-                        : const SizedBox.shrink(),
-                  ),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var c = 0; c < cols; c++) ...[
+                    if (c > 0) const SizedBox(width: 12),
+                    Expanded(
+                      child: i + c < configs.length
+                          ? _buildConfigCard(
+                              configs[i + c],
+                              activeId,
+                              configs,
+                              equalizeHeight: true,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           );
         }
@@ -630,7 +717,7 @@ class _KernelConfigsScreenState extends State<KernelConfigsScreen> {
                 MeridianPageHeader(
                   title: '内核配置',
                   subtitle:
-                      '订阅节点 + 内核配置 + 本机运行参数 ──▶ sing-box v${targetVer.normalized} 编译器',
+                      '订阅节点 + 内核配置 + 本机运行参数 → sing-box v${targetVer.normalized} 编译器',
                   actions: actionButtons,
                 ),
                 const SizedBox(height: 16),
@@ -667,6 +754,7 @@ class _KernelConfigCard extends StatelessWidget {
     required this.onActivate,
     required this.onEdit,
     required this.onPreview,
+    this.equalizeHeight = false,
     this.onOpenRouting,
     this.onOpenDeploy,
     this.onRefreshRaw,
@@ -676,6 +764,7 @@ class _KernelConfigCard extends StatelessWidget {
   final KernelConfig config;
   final bool isActive;
   final int enabledSubscriptionCount;
+  final bool equalizeHeight;
   final VoidCallback onActivate;
   final VoidCallback onEdit;
   final VoidCallback onPreview;
@@ -811,7 +900,10 @@ class _KernelConfigCard extends StatelessWidget {
                     ),
                 ],
               ),
-            const SizedBox(height: MeridianSpace.sm),
+            if (equalizeHeight)
+              const Spacer()
+            else
+              const SizedBox(height: MeridianSpace.sm),
             Wrap(
               spacing: MeridianSpace.xs,
               runSpacing: MeridianSpace.xs,

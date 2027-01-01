@@ -106,7 +106,9 @@ class _ConnectionTableState extends State<ConnectionTable> {
         final listView = ListView.builder(
           controller: _verticalController,
           primary: false,
-          padding: EdgeInsets.only(bottom: needsHorizontalScroll ? 10 : 0),
+          padding: EdgeInsets.only(
+            bottom: needsHorizontalScroll ? MeridianSpace.sm : 0,
+          ),
           shrinkWrap: !hasBoundedHeight,
           physics: hasBoundedHeight
               ? null

@@ -524,7 +524,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
             key: ValueKey<String>('conn-closed-empty'),
             icon: Icons.history_rounded,
             title: '暂无已关闭连接记录',
-            subtitle: '连接关闭或代理停止后，历史会话会自动归档在此处',
+            subtitle: '连接关闭或代理停止后将自动归档',
           );
         } else if (filtered.isEmpty) {
           stateChild = MeridianEmptyState(
@@ -535,7 +535,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
             title: isClosedMode ? '没有匹配的已关闭连接' : '当前暂无活动连接',
             subtitle: isClosedMode
                 ? '调整协议、策略筛选或搜索关键字后重试'
-                : '网络请求发出后，实时会话将显示在此处',
+                : '网络请求发出后将实时显示',
           );
         } else {
           stateChild = ConnectionTable(
@@ -1386,6 +1386,8 @@ class _ConnectionsFilterStrip extends StatelessWidget {
                     ),
                   ),
                   visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   onPressed: onOpenFacetSheet,
                 ),
               _CompactFilterDropdown(

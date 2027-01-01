@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/models/subscription.dart';
@@ -82,14 +83,15 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
               TextField(
                 controller: nameCtrl,
                 decoration: const InputDecoration(
-                  labelText: '订阅名称（留空自动识别）',
+                  labelText: '订阅名称',
+                  hintText: '留空自动识别',
                 ),
               ),
               const SizedBox(height: MeridianSpace.sm),
               TextField(
                 controller: urlCtrl,
                 decoration: const InputDecoration(
-                  labelText: '订阅链接 (HTTP/HTTPS)',
+                  labelText: '订阅链接',
                   hintText: 'https://example.com/subscribe/...',
                 ),
               ),
@@ -176,7 +178,43 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                 controller: nameCtrl,
                 decoration: const InputDecoration(labelText: '节点组名称'),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: MeridianSpace.sm),
+              Wrap(
+                spacing: MeridianSpace.xs,
+                runSpacing: MeridianSpace.xs,
+                alignment: WrapAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final data = await Clipboard.getData(
+                        Clipboard.kTextPlain,
+                      );
+                      final text = data?.text;
+                      if (text != null && text.isNotEmpty) {
+                        contentCtrl.text = text;
+                        setDialogState(() => errorText = null);
+                      }
+                    },
+                    icon: const Icon(
+                      Icons.content_paste_rounded,
+                      size: MeridianIconSize.sm,
+                    ),
+                    label: const Text('粘贴'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      contentCtrl.clear();
+                      setDialogState(() => errorText = null);
+                    },
+                    icon: const Icon(
+                      Icons.clear_all_rounded,
+                      size: MeridianIconSize.sm,
+                    ),
+                    label: const Text('清空'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: MeridianSpace.xs),
               TextField(
                 controller: contentCtrl,
                 maxLines: 8,
@@ -349,159 +387,230 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   }
 
   Future<void> _openNodesPreviewDialog(Subscription sub) async {
+    final searchCtrl = TextEditingController();
+    var nodeQuery = '';
     await showMeridianDialog<void>(
       context: context,
-      builder: (dialogContext) => ListenableBuilder(
-        listenable: Listenable.merge([
-          widget.controller,
-          widget.controller.nodeLatency,
-        ]),
-        builder: (context, _) {
-          final mc = context.mc;
-          final current = widget.controller.subscriptions.firstWhere(
-            (item) => item.id == sub.id,
-            orElse: () => sub,
-          );
-          final testingAll = widget.controller.isTestingSubscription(
-            current.id,
-          );
-          final listHeight = (current.nodes.length * 58.0).clamp(120.0, 420.0);
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => ListenableBuilder(
+          listenable: Listenable.merge([
+            widget.controller,
+            widget.controller.nodeLatency,
+          ]),
+          builder: (context, _) {
+            final mc = context.mc;
+            final current = widget.controller.subscriptions.firstWhere(
+              (item) => item.id == sub.id,
+              orElse: () => sub,
+            );
+            final testingAll = widget.controller.isTestingSubscription(
+              current.id,
+            );
+            final q = nodeQuery.trim().toLowerCase();
+            final visibleNodes = q.isEmpty
+                ? current.nodes
+                : current.nodes
+                      .where(
+                        (n) =>
+                            n.tag.toLowerCase().contains(q) ||
+                            n.displayProtocol.toLowerCase().contains(q) ||
+                            n.endpointLabel.toLowerCase().contains(q),
+                      )
+                      .toList(growable: false);
+            final showSearch = current.nodes.length > 10;
+            final listHeight = (visibleNodes.length * 58.0).clamp(
+              120.0,
+              showSearch ? 360.0 : 420.0,
+            );
 
-          return MeridianDialog(
-            title: '${current.name} · 节点列表',
-            subtitle: '共 ${current.nodes.length} 个代理节点 · 支持逐节点或批量测速',
-            icon: Icons.dns_rounded,
-            maxWidth: 600,
-            content: current.nodes.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: MeridianSpace.lg),
-                    child: Text('该订阅暂无可用节点'),
-                  )
-                : SizedBox(
-                    height: listHeight,
-                    child: ListView.separated(
-                      itemCount: current.nodes.length,
-                      separatorBuilder: (_, _) => Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: mc.borderSubtle,
-                      ),
-                      itemBuilder: (context, index) {
-                        final node = current.nodes[index];
-                        final delay =
-                            widget.controller.latencyForTag(node.tag) ??
-                            node.latencyMs;
-                        final testing = widget.controller.isTestingTag(
-                          node.tag,
-                        );
-                        final hasDelay = delay != null && delay > 0;
-                        return ListTile(
-                          dense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: MeridianSpace.xxs,
-                            vertical: MeridianSpace.xxs,
-                          ),
-                          title: Text(
-                            node.tag,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: MeridianType.body,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          subtitle: Text(
-                            '${node.displayProtocol} · ${node.endpointLabel}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: MeridianType.caption,
-                              color: mc.inkSecondary,
-                            ),
-                          ),
-                          trailing: InkWell(
-                            key: ValueKey(
-                              'sub-node-test-${current.id}-$index',
-                            ),
-                            borderRadius: MeridianRadius.rSm,
-                            onTap: testing
-                                ? null
-                                : () => widget.controller
-                                      .testSubscriptionNodeLatency(
-                                        current.id,
-                                        node,
-                                      ),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: MeridianSpace.xs,
-                                vertical: MeridianSpace.xxs,
+            return MeridianDialog(
+              title: '${current.name} · 节点列表',
+              subtitle: '共 ${current.nodes.length} 个代理节点',
+              icon: Icons.dns_rounded,
+              maxWidth: 600,
+              content: current.nodes.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: MeridianSpace.lg),
+                      child: Text('该订阅暂无可用节点'),
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (showSearch) ...[
+                          TextField(
+                            controller: searchCtrl,
+                            onChanged: (v) =>
+                                setDialogState(() => nodeQuery = v),
+                            decoration: InputDecoration(
+                              hintText: '搜索节点名称、协议或地址',
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: MeridianIconSize.md,
                               ),
-                              decoration: BoxDecoration(
-                                color: mc.latencyBg(hasDelay ? delay : null),
-                                borderRadius: MeridianRadius.rSm,
-                                border: Border.all(
-                                  color: hasDelay
-                                      ? mc
-                                            .latencyColor(delay)
-                                            .withValues(alpha: 0.35)
-                                      : mc.borderSubtle,
-                                ),
-                              ),
-                              child: testing
-                                  ? SizedBox(
-                                      width: 12,
-                                      height: 12,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 1.6,
-                                        valueColor:
-                                            AlwaysStoppedAnimation<Color>(
-                                              mc.accent,
-                                            ),
+                              suffixIcon: nodeQuery.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: '清空',
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: MeridianIconSize.sm,
                                       ),
-                                    )
-                                  : Text(
-                                      hasDelay ? '$delay ms' : '测速',
-                                      style: MeridianTheme.tabular(
-                                        size: MeridianType.label,
-                                        weight: FontWeight.w600,
-                                        color: mc.latencyColor(
-                                          hasDelay ? delay : null,
-                                        ),
-                                      ),
+                                      onPressed: () {
+                                        searchCtrl.clear();
+                                        setDialogState(() => nodeQuery = '');
+                                      },
                                     ),
                             ),
                           ),
-                        );
-                      },
-                    ),
-                  ),
-            actions: [
-              if (current.nodes.isNotEmpty)
-                OutlinedButton.icon(
-                  key: ValueKey('sub-dialog-test-all-${current.id}'),
-                  onPressed: testingAll
-                      ? null
-                      : () => widget.controller.testSubscriptionLatency(
-                          current.id,
+                          const SizedBox(height: MeridianSpace.sm),
+                        ],
+                        SizedBox(
+                          height: listHeight,
+                          child: visibleNodes.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    '没有匹配的节点',
+                                    style: TextStyle(
+                                      fontSize: MeridianType.body,
+                                      color: mc.inkMuted,
+                                    ),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  itemCount: visibleNodes.length,
+                                  separatorBuilder: (_, _) => Divider(
+                                    height: 1,
+                                    thickness: 1,
+                                    color: mc.borderSubtle,
+                                  ),
+                                  itemBuilder: (context, index) {
+                                    final node = visibleNodes[index];
+                                    final delay =
+                                        widget.controller.latencyForTag(
+                                          node.tag,
+                                        ) ??
+                                        node.latencyMs;
+                                    final testing = widget.controller
+                                        .isTestingTag(node.tag);
+                                    final hasDelay =
+                                        delay != null && delay > 0;
+                                    return ListTile(
+                                      dense: true,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: MeridianSpace.xxs,
+                                            vertical: MeridianSpace.xxs,
+                                          ),
+                                      title: Text(
+                                        node.tag,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: MeridianType.body,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      subtitle: Text(
+                                        '${node.displayProtocol} · ${node.endpointLabel}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: MeridianType.caption,
+                                          color: mc.inkSecondary,
+                                        ),
+                                      ),
+                                      trailing: InkWell(
+                                        key: ValueKey(
+                                          'sub-node-test-${current.id}-$index',
+                                        ),
+                                        borderRadius: MeridianRadius.rSm,
+                                        onTap: testing
+                                            ? null
+                                            : () => widget.controller
+                                                  .testSubscriptionNodeLatency(
+                                                    current.id,
+                                                    node,
+                                                  ),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: MeridianSpace.xs,
+                                            vertical: MeridianSpace.xxs,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: mc.latencyBg(
+                                              hasDelay ? delay : null,
+                                            ),
+                                            borderRadius: MeridianRadius.rSm,
+                                            border: Border.all(
+                                              color: hasDelay
+                                                  ? mc
+                                                        .latencyColor(delay)
+                                                        .withValues(alpha: 0.35)
+                                                  : mc.borderSubtle,
+                                            ),
+                                          ),
+                                          child: testing
+                                              ? SizedBox(
+                                                  width: 12,
+                                                  height: 12,
+                                                  child: CircularProgressIndicator(
+                                                    strokeWidth: 1.6,
+                                                    valueColor:
+                                                        AlwaysStoppedAnimation<
+                                                          Color
+                                                        >(mc.accent),
+                                                  ),
+                                                )
+                                              : Text(
+                                                  hasDelay
+                                                      ? '$delay ms'
+                                                      : '测速',
+                                                  style: MeridianTheme.tabular(
+                                                    size: MeridianType.label,
+                                                    weight: FontWeight.w600,
+                                                    color: mc.latencyColor(
+                                                      hasDelay ? delay : null,
+                                                    ),
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                         ),
-                  icon: testingAll
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.speed_rounded, size: 16),
-                  label: Text(testingAll ? '测速中...' : '全部测速'),
+                      ],
+                    ),
+              actions: [
+                if (current.nodes.isNotEmpty)
+                  FilledButton.icon(
+                    key: ValueKey('sub-dialog-test-all-${current.id}'),
+                    onPressed: testingAll
+                        ? null
+                        : () => widget.controller.testSubscriptionLatency(
+                            current.id,
+                          ),
+                    icon: testingAll
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.speed_rounded, size: 16),
+                    label: Text(testingAll ? '测速中...' : '全部测速'),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('关闭'),
                 ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('关闭'),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
+    searchCtrl.dispose();
   }
 
   Future<void> _openRenameDialog(Subscription sub) async {
@@ -510,6 +619,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
       context: context,
       builder: (dialogContext) => MeridianDialog(
         title: '重命名订阅',
+        icon: Icons.drive_file_rename_outline_rounded,
         content: TextField(
           controller: ctrl,
           autofocus: true,
@@ -753,7 +863,10 @@ class _SubscriptionCard extends StatelessWidget {
         highlighted: subscription.enabled,
         highlightColor: colorScheme.primary,
         backgroundColor: cardBg,
-        padding: MeridianSpace.cardPadding,
+        padding: const EdgeInsets.symmetric(
+          horizontal: MeridianSpace.md,
+          vertical: MeridianSpace.sm,
+        ),
         radius: MeridianRadius.lg,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -863,64 +976,95 @@ class _SubscriptionCard extends StatelessWidget {
                 ],
               ),
             ],
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (onRefresh != null)
-                  FilledButton.tonalIcon(
-                    onPressed: refreshing ? null : onRefresh,
-                    icon: refreshing
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.sync_rounded, size: 16),
-                    label: Text(refreshing ? '刷新中' : '刷新'),
-                  ),
-                OutlinedButton.icon(
-                  key: ValueKey('sub-preview-${subscription.id}'),
-                  onPressed: onPreviewNodes,
-                  icon: const Icon(Icons.list_alt_rounded, size: 16),
-                  label: const Text('查看节点'),
-                ),
-                if (onTestLatency != null)
-                  OutlinedButton.icon(
-                    key: ValueKey('sub-test-${subscription.id}'),
-                    onPressed: testingLatency ? null : onTestLatency,
-                    icon: testingLatency
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.speed_rounded, size: 16),
-                    label: Text(testingLatency ? '测速中' : '节点测速'),
-                  ),
-                if (onConfigureAutoUpdate != null)
-                  OutlinedButton.icon(
-                    onPressed: onConfigureAutoUpdate,
-                    icon: const Icon(Icons.schedule_rounded, size: 16),
-                    label: Text(
-                      subscription.autoUpdateEnabled
-                          ? '每 ${subscription.autoUpdateHours}h 更新'
-                          : '自动更新',
+            const SizedBox(height: MeridianSpace.xs),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final primaryBtns = <Widget>[
+                  if (onRefresh != null)
+                    FilledButton.tonalIcon(
+                      onPressed: refreshing ? null : onRefresh,
+                      icon: refreshing
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.sync_rounded, size: 16),
+                      label: Text(refreshing ? '刷新中' : '刷新'),
                     ),
+                  OutlinedButton.icon(
+                    key: ValueKey('sub-preview-${subscription.id}'),
+                    onPressed: onPreviewNodes,
+                    icon: const Icon(Icons.list_alt_rounded, size: 16),
+                    label: const Text('查看节点'),
                   ),
-                TextButton.icon(
-                  onPressed: onRename,
-                  icon: const Icon(Icons.edit_rounded, size: MeridianIconSize.sm),
-                  label: const Text('重命名'),
-                ),
-                TextButton.icon(
-                  onPressed: onDelete,
-                  style: TextButton.styleFrom(foregroundColor: mc.danger),
-                  icon: const Icon(Icons.delete_rounded, size: MeridianIconSize.sm),
-                  label: const Text('删除'),
-                ),
-              ],
+                  if (onTestLatency != null)
+                    OutlinedButton.icon(
+                      key: ValueKey('sub-test-${subscription.id}'),
+                      onPressed: testingLatency ? null : onTestLatency,
+                      icon: testingLatency
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.speed_rounded, size: 16),
+                      label: Text(testingLatency ? '测速中' : '节点测速'),
+                    ),
+                  if (onConfigureAutoUpdate != null)
+                    OutlinedButton.icon(
+                      onPressed: onConfigureAutoUpdate,
+                      icon: const Icon(Icons.schedule_rounded, size: 16),
+                      label: Text(
+                        subscription.autoUpdateEnabled
+                            ? '每 ${subscription.autoUpdateHours}h 更新'
+                            : '自动更新',
+                      ),
+                    ),
+                ];
+                final secondaryBtns = <Widget>[
+                  TextButton.icon(
+                    onPressed: onRename,
+                    icon: const Icon(
+                      Icons.edit_rounded,
+                      size: MeridianIconSize.sm,
+                    ),
+                    label: const Text('重命名'),
+                  ),
+                  TextButton.icon(
+                    onPressed: onDelete,
+                    style: TextButton.styleFrom(foregroundColor: mc.danger),
+                    icon: const Icon(
+                      Icons.delete_rounded,
+                      size: MeridianIconSize.sm,
+                    ),
+                    label: const Text('删除'),
+                  ),
+                ];
+                if (constraints.maxWidth >= 560) {
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Wrap(
+                          spacing: MeridianSpace.xs,
+                          runSpacing: MeridianSpace.xs,
+                          children: primaryBtns,
+                        ),
+                      ),
+                      const SizedBox(width: MeridianSpace.xs),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: secondaryBtns,
+                      ),
+                    ],
+                  );
+                }
+                return Wrap(
+                  spacing: MeridianSpace.xs,
+                  runSpacing: MeridianSpace.xs,
+                  children: [...primaryBtns, ...secondaryBtns],
+                );
+              },
             ),
           ],
         ),

@@ -20,7 +20,7 @@ import '../widgets/structured_log_widgets.dart';
 // 行内栅格常量：时间戳 / 级别 / 来源列宽与间距统一，保证纵向对齐轴一致。
 const double _kColGap = 8;
 const double _kRowInset = 8;
-const double _kTimeWidth = 54;
+const double _kTimeWidth = 72;
 const double _kLevelWidth = 54;
 const double _kSourceMaxWidth = 120;
 
@@ -311,6 +311,7 @@ class _LogsScreenState extends State<LogsScreen> {
       logLevelColors(level, mc).bg;
 
   void _openDetail(StructuredCoreLog parsed) {
+    Tooltip.dismissAllToolTips();
     showStructuredLogDetailDialog(
       context,
       log: parsed,
@@ -515,38 +516,37 @@ class _LogsScreenState extends State<LogsScreen> {
                                         itemBuilder: (context, index) {
                                           final log = entries[index];
                                           final parsed = _parsedFor(log);
-                                          return RepaintBoundary(
-                                            child: _LogLine(
-                                              sequence: log.sequence,
-                                              parsed: parsed,
-                                              onModuleTap: (value) => setState(
-                                                () => _moduleFilter = value,
-                                              ),
-                                              onTagTap: (value) => setState(
-                                                () => _tagFilter = value,
-                                              ),
-                                              onContextTap: (value) => setState(
-                                                () => _contextIdFilter = value,
-                                              ),
-                                              onDetailTap: () =>
-                                                  _openDetail(parsed),
-                                              time: _timeFmt.format(
-                                                log.timestamp,
-                                              ),
-                                              level: log.level.toUpperCase(),
-                                              levelColor: _colorForLevel(
-                                                log.level,
-                                                mc,
-                                              ),
-                                              levelBg: _bgForLevel(
-                                                log.level,
-                                                mc,
-                                              ),
-                                              message: parsed.body,
-                                              source: log.source,
-                                              showSource: showSource,
-                                              striped: index.isOdd,
+                                          return _LogLine(
+                                            key: ValueKey<int>(log.sequence),
+                                            sequence: log.sequence,
+                                            parsed: parsed,
+                                            onModuleTap: (value) => setState(
+                                              () => _moduleFilter = value,
                                             ),
+                                            onTagTap: (value) => setState(
+                                              () => _tagFilter = value,
+                                            ),
+                                            onContextTap: (value) => setState(
+                                              () => _contextIdFilter = value,
+                                            ),
+                                            onDetailTap: () =>
+                                                _openDetail(parsed),
+                                            time: _timeFmt.format(
+                                              log.timestamp,
+                                            ),
+                                            level: log.level.toUpperCase(),
+                                            levelColor: _colorForLevel(
+                                              log.level,
+                                              mc,
+                                            ),
+                                            levelBg: _bgForLevel(
+                                              log.level,
+                                              mc,
+                                            ),
+                                            message: parsed.body,
+                                            source: log.source,
+                                            showSource: showSource,
+                                            striped: index.isOdd,
                                           );
                                         },
                                       ),
@@ -733,6 +733,7 @@ class _LogToolbar extends StatelessWidget {
 
     final tagDropdown = _LogFilterDropdown<String>(
       dropdownKey: const ValueKey<String>('logs-filter-tag-dropdown'),
+      hugContent: true,
       value: tagFilter,
       active: tagFilter != 'ALL',
       fillColor: controlFill,
@@ -920,6 +921,7 @@ class _LogFilterDropdown<T> extends StatelessWidget {
     required this.fillColor,
     required this.borderColor,
     required this.onChanged,
+    this.hugContent = false,
   });
 
   final Key dropdownKey;
@@ -929,11 +931,87 @@ class _LogFilterDropdown<T> extends StatelessWidget {
   final Color fillColor;
   final Color borderColor;
   final ValueChanged<T> onChanged;
+  final bool hugContent;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final radius = MeridianRadius.rSm;
+    final fg = active ? cs.onPrimaryContainer : cs.onSurface;
+    final iconColor = active ? cs.onPrimaryContainer : cs.onSurfaceVariant;
+    final labelStyle = TextStyle(
+      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+      fontSize: MeridianType.label,
+      fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+      color: fg,
+    );
+
+    if (hugContent) {
+      final selectedLabel = items
+          .firstWhere((item) => item.$1 == value, orElse: () => items.first)
+          .$2;
+      return PopupMenuButton<T>(
+        key: dropdownKey,
+        initialValue: value,
+        tooltip: '筛选标签',
+        color: cs.surfaceContainerHigh,
+        shape: RoundedRectangleBorder(borderRadius: radius),
+        onSelected: onChanged,
+        itemBuilder: (context) => [
+          for (final item in items)
+            PopupMenuItem<T>(
+              value: item.$1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 240),
+                child: Text(
+                  item.$2,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: MeridianType.label,
+                    fontWeight:
+                        item.$1 == value ? FontWeight.w700 : FontWeight.w500,
+                    color: item.$1 == value ? cs.primary : cs.onSurface,
+                  ),
+                ),
+              ),
+            ),
+        ],
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.only(left: 12, right: 4),
+          decoration: BoxDecoration(
+            color: active ? cs.primaryContainer : fillColor,
+            borderRadius: radius,
+            border: Border.all(
+              color: active ? cs.primary.withValues(alpha: 0.42) : borderColor,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: Text(
+                  selectedLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  style: labelStyle,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.expand_more_rounded,
+                size: MeridianIconSize.sm,
+                color: iconColor,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Container(
       height: 32,
       padding: const EdgeInsets.only(left: 12, right: 4),
@@ -954,14 +1032,9 @@ class _LogFilterDropdown<T> extends StatelessWidget {
           icon: Icon(
             Icons.expand_more_rounded,
             size: MeridianIconSize.sm,
-            color: active ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+            color: iconColor,
           ),
-          style: TextStyle(
-            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-            fontSize: MeridianType.label,
-            fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-            color: active ? cs.onPrimaryContainer : cs.onSurface,
-          ),
+          style: labelStyle,
           items: [
             for (final item in items)
               DropdownMenuItem<T>(
@@ -1088,6 +1161,7 @@ class _BackToLatestButton extends StatelessWidget {
 
 class _LogLine extends StatelessWidget {
   const _LogLine({
+    super.key,
     required this.sequence,
     required this.parsed,
     required this.time,
@@ -1124,6 +1198,9 @@ class _LogLine extends StatelessWidget {
       width: _kTimeWidth,
       child: Text(
         time,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.visible,
         style: MeridianTheme.mono(
           size: 12,
           weight: FontWeight.w400,
@@ -1165,6 +1242,8 @@ class _LogLine extends StatelessWidget {
   Widget _bodyText(MeridianColors mc) {
     return Text(
       message,
+      softWrap: true,
+      overflow: TextOverflow.clip,
       style: MeridianTheme.mono(
         size: 14,
         weight: FontWeight.w400,
