@@ -63,7 +63,7 @@ class _NodeSourceCardState extends State<_NodeSourceCard> {
             children: [
               const MeridianSectionHeader(
                 title: '订阅来源',
-                icon: Icons.hub_outlined,
+                icon: Icons.hub_rounded,
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -122,7 +122,7 @@ class _NodeSourceCardState extends State<_NodeSourceCard> {
                   child: Row(
                     children: [
                       Icon(
-                        Icons.layers_outlined,
+                        Icons.layers_rounded,
                         color: colorScheme.onSurfaceVariant,
                         size: 17,
                       ),
@@ -201,7 +201,7 @@ class _NodeSourceCardState extends State<_NodeSourceCard> {
         _CollapsibleSectionCard(
           title: '关键词筛选',
           subtitle: filterSummary,
-          icon: Icons.filter_alt_outlined,
+          icon: Icons.filter_alt_rounded,
           expanded: _filtersExpanded,
           onToggle: () => setState(() => _filtersExpanded = !_filtersExpanded),
           child: Column(
@@ -268,7 +268,7 @@ class _StrategyGroupsCard extends StatelessWidget {
             children: [
               TemplateSectionHeaderWithTrailing(
                 title: '自动与地区分组',
-                icon: Icons.account_tree_outlined,
+                icon: Icons.account_tree_rounded,
                 threshold: 310,
                 trailing: [
                   TemplateDeployActionButton(
@@ -303,7 +303,7 @@ class _StrategyGroupsCard extends StatelessWidget {
                   child: Text(
                     '🇭🇰 🇯🇵 🇺🇸 🇸🇬 🇹🇼 …',
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12,
                       color: colorScheme.onSecondaryContainer,
                     ),
                   ),
@@ -348,7 +348,7 @@ class _StrategyGroupsCard extends StatelessWidget {
                     child: Text(
                       '应用分流 (${selectedApps.length}/${appCatalog.length})',
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: colorScheme.onSurface,
                       ),
@@ -429,7 +429,7 @@ class _StrategyGroupsCard extends StatelessWidget {
               Text(
                 '自定义策略组 (${recipe.customGroups.length})',
                 style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: colorScheme.onSurface,
                 ),
@@ -511,7 +511,7 @@ class _StrategyGroupsCard extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       color: mc.inkMuted,
                                     ),
                                   ),
@@ -520,7 +520,7 @@ class _StrategyGroupsCard extends StatelessWidget {
                             ),
                           ),
                           TemplateDeployIconButton(
-                            icon: Icons.edit_outlined,
+                            icon: Icons.edit_rounded,
                             tooltip: '编辑策略组',
                             onPressed: () => onEditCustomGroup(group),
                           ),

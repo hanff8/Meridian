@@ -305,7 +305,7 @@ class _RoutingConfigPanelState extends State<_RoutingConfigPanel> {
           subtitle: customCount == 0
               ? '按域名后缀或 IP CIDR 强制直连、代理或拦截'
               : '已配置 $customCount 条域名 / IP 规则',
-          icon: Icons.rule_folder_outlined,
+          icon: Icons.rule_folder_rounded,
           badge: customCount > 0
               ? MeridianPill(
                   text: '$customCount',
@@ -570,7 +570,7 @@ class _RoutingModeCard extends StatelessWidget {
                   child: Text(
                     _contextNote,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12,
                       height: 1.45,
                       color: warn ? mc.warning : colorScheme.onSurfaceVariant,
                     ),
@@ -699,7 +699,7 @@ class _ModeOptionTile extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 12,
                             fontWeight: i == 0
                                 ? FontWeight.w600
                                 : FontWeight.w500,
@@ -745,7 +745,7 @@ class _ModeOptionTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -778,7 +778,7 @@ class _DnsSettingsCard extends StatelessWidget {
         children: [
           MeridianSectionHeader(
             title: 'DNS 服务器与解析',
-            icon: Icons.dns_outlined,
+            icon: Icons.dns_rounded,
             badge: r.enableDns && r.enableFakeIp
                 ? MeridianPill(
                     text: 'FakeIP',
@@ -895,7 +895,7 @@ class _InboundControlCardState extends State<_InboundControlCard> {
             children: [
               const MeridianSectionHeader(
                 title: '入站设置',
-                icon: Icons.router_outlined,
+                icon: Icons.router_rounded,
               ),
               const SizedBox(height: 6),
               _M3SwitchRow(
@@ -1053,7 +1053,7 @@ class _InboundControlCardState extends State<_InboundControlCard> {
         _CollapsibleSectionCard(
           title: '控制面与外部面板（高级）',
           subtitle: apiSummary,
-          icon: Icons.admin_panel_settings_outlined,
+          icon: Icons.admin_panel_settings_rounded,
           expanded: _advancedExpanded,
           onToggle: () =>
               setState(() => _advancedExpanded = !_advancedExpanded),
@@ -1467,7 +1467,7 @@ class _CustomRouteRulesCard extends StatelessWidget {
               FilledButton.tonalIcon(
                 onPressed: () => _addRule(context),
                 icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('添加路由策略', style: TextStyle(fontSize: 12.5)),
+                label: const Text('添加路由策略', style: TextStyle(fontSize: 12)),
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   minimumSize: const Size(0, 32),
@@ -1479,7 +1479,7 @@ class _CustomRouteRulesCard extends StatelessWidget {
           if (rules.isEmpty)
             Text(
               '暂无自定义路由策略。可按域名、IP、进程名、协议或端口精准分流到任意策略组。',
-              style: TextStyle(fontSize: 11.5, color: mc.inkMuted, height: 1.45),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted, height: 1.45),
             )
           else
             for (final (i, rule) in rules.indexed) ...[
@@ -1620,7 +1620,7 @@ class _CustomDnsRulesCard extends StatelessWidget {
               FilledButton.tonalIcon(
                 onPressed: recipe.enableDns ? () => _addRule(context) : null,
                 icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('添加 DNS 策略', style: TextStyle(fontSize: 12.5)),
+                label: const Text('添加 DNS 策略', style: TextStyle(fontSize: 12)),
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   minimumSize: const Size(0, 32),
@@ -1632,12 +1632,12 @@ class _CustomDnsRulesCard extends StatelessWidget {
           if (!recipe.enableDns)
             Text(
               '当前已关闭 DNS 分流，开启后可添加并生效自定义 DNS 策略。',
-              style: TextStyle(fontSize: 11.5, color: mc.inkMuted, height: 1.45),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted, height: 1.45),
             )
           else if (rules.isEmpty)
             Text(
               '暂无自定义 DNS 策略。可针对指定域名、查询类型或规则集指定解析服务器或拒绝解析。',
-              style: TextStyle(fontSize: 11.5, color: mc.inkMuted, height: 1.45),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted, height: 1.45),
             )
           else
             for (final (i, rule) in rules.indexed) ...[
@@ -1744,7 +1744,7 @@ class _CustomRuleItemTile extends StatelessWidget {
           IconButton(
             tooltip: '编辑策略',
             onPressed: onEdit,
-            icon: const Icon(Icons.edit_outlined, size: 17),
+            icon: const Icon(Icons.edit_rounded, size: 17),
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints.tightFor(width: 30, height: 30),
             padding: EdgeInsets.zero,
@@ -1814,7 +1814,7 @@ class _M3SwitchRow extends StatelessWidget {
                     const SizedBox(height: 1),
                     Text(
                       subtitle!,
-                      style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                      style: TextStyle(fontSize: 12, color: mc.inkMuted),
                     ),
                   ],
                 ],
@@ -1901,7 +1901,7 @@ class _CollapsibleSectionCard extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 13.5,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                   color: colorScheme.onSurface,
                                 ),
@@ -1918,7 +1918,7 @@ class _CollapsibleSectionCard extends StatelessWidget {
                           subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                          style: TextStyle(fontSize: 12, color: mc.inkMuted),
                         ),
                       ],
                     ),
@@ -2113,7 +2113,7 @@ class _KeywordListFieldState extends State<_KeywordListField> {
             helperText: widget.helperText,
             helperMaxLines: widget.helperText == null ? null : 2,
             helperStyle: TextStyle(fontSize: 11, color: mc.inkMuted),
-            hintStyle: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+            hintStyle: TextStyle(fontSize: 12, color: mc.inkMuted),
             filled: true,
             fillColor: colorScheme.surfaceContainerHighest.withValues(
               alpha: 0.45,
@@ -2239,7 +2239,7 @@ class _InlineTextFieldState extends State<_InlineTextField> {
           decoration: InputDecoration(
             isDense: true,
             hintText: widget.hint,
-            hintStyle: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+            hintStyle: TextStyle(fontSize: 12, color: mc.inkMuted),
             filled: true,
             fillColor: colorScheme.surfaceContainerHighest.withValues(
               alpha: 0.45,

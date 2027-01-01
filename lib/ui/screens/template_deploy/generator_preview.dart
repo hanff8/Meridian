@@ -150,10 +150,10 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
               hasJson &&
               (draft.filteredOutCount > 0 || draft.duplicateCount > 0))
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(
-                '节点清洗：已滤除 ${draft.filteredOutCount} 个（其中重复 ${draft.duplicateCount} 个）',
-                style: TextStyle(fontSize: 11, color: mc.inkMuted),
+                '节点清洗：已滤除 ${draft.filteredOutCount} 个（重复 ${draft.duplicateCount} 个）',
+                style: TextStyle(fontSize: 12, color: mc.inkMuted),
               ),
             ),
           if (messages.isNotEmpty)
@@ -187,13 +187,13 @@ class _ConfigPreviewCardState extends State<_ConfigPreviewCard> {
                     TemplateDeployIconButton(
                       icon: widget.copied
                           ? Icons.check_rounded
-                          : Icons.copy_all_outlined,
+                          : Icons.copy_all_rounded,
                       tooltip: widget.copied ? '已复制' : '复制',
                       active: widget.copied,
                       onPressed: widget.onCopyJson,
                     ),
                     TemplateDeployIconButton(
-                      icon: Icons.format_align_left_outlined,
+                      icon: Icons.format_align_left_rounded,
                       tooltip: '格式化 JSON',
                       onPressed: widget.onFormatJson,
                     ),
@@ -502,7 +502,7 @@ class _WarningsBanner extends StatelessWidget {
               child: Text(
                 '• $w',
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   height: 1.45,
                   color: mc.warning,
                 ),
@@ -542,7 +542,7 @@ class _PreviewFooter extends StatelessWidget {
         children: [
           OutlinedButton.icon(
             onPressed: hasJson ? onSaveAsProfile : null,
-            icon: const Icon(Icons.save_as_outlined, size: 17),
+            icon: const Icon(Icons.save_as_rounded, size: 17),
             label: const Text('保存为本地配置文件'),
           ),
           FilledButton.icon(

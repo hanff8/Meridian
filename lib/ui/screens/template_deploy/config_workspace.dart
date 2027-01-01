@@ -97,7 +97,7 @@ class ConfigWorkspace extends StatelessWidget {
       children: [
         TemplateDeployActionButton(
           label: '载入 JSON',
-          icon: Icons.file_open_outlined,
+          icon: Icons.file_open_rounded,
           compact: compact,
           onPressed: busy ? null : () => _edit(context, load: true),
         ),
@@ -109,7 +109,7 @@ class ConfigWorkspace extends StatelessWidget {
         ),
         TemplateDeployActionButton(
           label: '检查与迁移',
-          icon: Icons.fact_check_outlined,
+          icon: Icons.fact_check_rounded,
           filled: true,
           compact: compact,
           onPressed: draft.canUse ? () => _review(context) : null,

@@ -63,6 +63,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late String _androidNetworkSwitchBehavior;
   bool _coreManagerExpanded = false;
   bool _customPathsExpanded = false;
+  bool _clashSecretVisible = false;
   int _sectionFilter = 0; // 0: 全部, 1: 本机内核运行, 2: 软件偏好
 
   bool _batteryIgnoring = false;
@@ -421,6 +422,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   ChoiceChip(
                     label: const Text('全部设置'),
@@ -437,13 +439,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     selected: _sectionFilter == 2,
                     onSelected: (_) => setState(() => _sectionFilter = 2),
                   ),
+                  const SizedBox(width: 4),
+                  MeridianPill(
+                    text: switch (_sectionFilter) {
+                      1 =>
+                        'Mixed :${_mixedPortCtrl.text.trim()} · API :${_clashPortCtrl.text.trim()} · TUN ${_tunEnabled ? '开' : '关'}',
+                      2 => '外观 · 内核 · 常规',
+                      _ => '显示全部 2 大分区',
+                    },
+                    fg: _sectionFilter == 0 ? mc.inkMuted : mc.accent,
+                    bg: _sectionFilter == 0
+                        ? mc.surfaceRecessed
+                        : mc.accentSoft,
+                    mono: _sectionFilter == 1,
+                  ),
                 ],
               ),
               const SizedBox(height: 16),
 
               if (_sectionFilter != 2) ...[
                 const MeridianSectionHeader(
-                  title: '本机内核运行（Device Runtime）',
+                  title: '本机内核运行',
                   icon: Icons.router_rounded,
                 ),
                 const SizedBox(height: 12),
@@ -455,11 +471,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   _portField(
                     controller: _mixedPortCtrl,
-                    label: 'Mixed 混合代理端口 (HTTP + SOCKS5)',
+                    label: 'Mixed 混合代理端口',
                   ),
                   const SizedBox(height: 12),
                   _SettingRow(
-                    title: '允许局域网设备接入 (0.0.0.0)',
+                    title: '允许局域网设备接入',
                     subtitle: '开启后同一局域网下的手机或终端可共享当前设备代理端口',
                     onTap: () => setState(() => _allowLan = !_allowLan),
                     trailing: Switch(
@@ -507,9 +523,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   TextField(
                     controller: _clashSecretCtrl,
                     focusNode: _focusOf(_clashSecretCtrl),
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Clash API 凭据（留空则下次启动自动生成）',
+                    obscureText: !_clashSecretVisible,
+                    decoration: InputDecoration(
+                      labelText: 'Clash API 凭据',
+                      hintText: '留空则下次启动自动生成',
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: _clashSecretVisible ? '隐藏凭据' : '显示凭据',
+                            icon: Icon(
+                              _clashSecretVisible
+                                  ? Icons.visibility_off_rounded
+                                  : Icons.visibility_rounded,
+                              size: 18,
+                            ),
+                            onPressed: () => setState(
+                              () =>
+                                  _clashSecretVisible = !_clashSecretVisible,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: '复制凭据',
+                            icon: const Icon(Icons.copy_rounded, size: 18),
+                            onPressed: () async {
+                              final text = _clashSecretCtrl.text;
+                              if (text.isEmpty) return;
+                              await Clipboard.setData(
+                                ClipboardData(text: text),
+                              );
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('已复制凭据')),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   if (isMobile) ...[
@@ -572,7 +622,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 12),
                   _SettingRow(
-                    title: '严格路由防泄漏 (strict_route)',
+                    title: '严格路由防泄漏',
                     subtitle: '防止开启 TUN 时系统多网卡环境产生 DNS 或 UDP 旁路泄漏',
                     onTap: () =>
                         setState(() => _tunStrictRoute = !_tunStrictRoute),
@@ -618,7 +668,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
               if (_sectionFilter != 1) ...[
                 const MeridianSectionHeader(
-                  title: '软件偏好（App Preferences）',
+                  title: '软件偏好',
                   icon: Icons.tune_rounded,
                 ),
                 const SizedBox(height: 12),
@@ -628,7 +678,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 listenable: widget.controller.visualStyleListenable,
                 builder: (context, _) {
                   final style = widget.controller.visualStyle;
-                  final isGlass = style == AppVisualStyle.liquidGlass;
                   return _SettingsSectionCard(
                     title: '外观与主题',
                     icon: Icons.palette_rounded,
@@ -636,27 +685,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _SettingRow(
                         title: '界面视觉风格',
                         subtitle: style.summary,
-                        trailing: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 180),
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            alignment: WrapAlignment.end,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              MeridianPill(
-                                text: '即时生效',
-                                fg: mc.inkSecondary,
-                                bg: mc.surfaceRecessed,
-                              ),
-                              MeridianPill(
-                                text: style.label,
-                                dotColor: isGlass ? mc.accent : mc.signalUp,
-                                fg: isGlass ? mc.accent : mc.signalUp,
-                                bg: isGlass ? mc.accentSoft : mc.signalUpSoft,
-                              ),
-                            ],
-                          ),
+                        trailing: MeridianPill(
+                          text: '即时生效',
+                          fg: mc.inkSecondary,
+                          bg: mc.surfaceRecessed,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -695,9 +727,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const SizedBox(height: 12),
                       _SettingRow(
                         title: '深色模式',
-                        subtitle: widget.controller.settings.darkMode
-                            ? '已使用深色外观'
-                            : '已使用浅色外观',
                         onTap: () => widget.controller.toggleDarkMode(),
                         trailing: Switch(
                           value: widget.controller.settings.darkMode,
@@ -870,26 +899,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       expanded: _coreManagerExpanded,
                       unmountWhenCollapsed: true,
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: mc.surfaceRecessed,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .outlineVariant,
-                              ),
-                            ),
-                            child: SizedBox(
-                              height: 560,
-                              child: CoreDownloadScreen(
-                                controller: widget.controller,
-                              ),
-                            ),
-                          ),
+                        padding: const EdgeInsets.only(top: 16),
+                        child: CoreDownloadScreen(
+                          controller: widget.controller,
+                          embedded: true,
                         ),
                       ),
                     ),
@@ -1467,13 +1480,13 @@ class _SettingsSectionCardState extends State<_SettingsSectionCard> {
 class _SettingRow extends StatelessWidget {
   const _SettingRow({
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     required this.trailing,
     this.onTap,
   });
 
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final Widget trailing;
   final VoidCallback? onTap;
 
@@ -1498,15 +1511,17 @@ class _SettingRow extends StatelessWidget {
                     color: colorScheme.onSurface,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.5,
-                    color: mc.inkSecondary,
+                if (subtitle case final sub? when sub.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    sub,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: mc.inkSecondary,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

@@ -100,7 +100,7 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
           subtitle: report.parseError ?? '请检查 JSON 语法或切换到「编辑」视图修改。',
           action: TemplateDeployActionButton(
             label: '切换到 JSON 编辑',
-            icon: Icons.edit_outlined,
+            icon: Icons.edit_rounded,
             filled: true,
             onPressed: widget.onSwitchToEdit,
           ),
@@ -168,7 +168,7 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
                         Text(
                           _orderBannerText(report),
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                             height: 1.4,
                             color: colorScheme.onSurface,
@@ -224,7 +224,7 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
                 idPrefix: 'dns',
                 title: 'DNS 规则',
                 subtitle: 'dns.rules → dns.final',
-                icon: Icons.dns_outlined,
+                icon: Icons.dns_rounded,
                 pipeline: report.dns,
                 expandedKeys: _expandedKeys,
                 onToggleExpand: _toggleExpanded,
@@ -272,7 +272,7 @@ class _RulePipelineViewState extends State<_RulePipelineView> {
                       children: [
                         Expanded(
                           child: _PipelineSubTab(
-                            icon: Icons.dns_outlined,
+                            icon: Icons.dns_rounded,
                             label: 'DNS 规则 (${report.dns.totalRules})',
                             selected: _narrowTab == 0,
                             onTap: () => setState(() => _narrowTab = 0),
@@ -354,7 +354,7 @@ class _OrderConflictBanner extends StatelessWidget {
                   icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
                   label: const Text(
                     '一键修复推荐顺序',
-                    style: TextStyle(fontSize: 11.5),
+                    style: TextStyle(fontSize: 12),
                   ),
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -436,7 +436,7 @@ class _PipelineSubTab extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                       color: selected
                           ? colorScheme.onSecondaryContainer
@@ -970,7 +970,7 @@ class _PipelineStageCard extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: 12,
                                     fontWeight: highlighted
                                         ? FontWeight.w700
                                         : FontWeight.w600,
@@ -1082,7 +1082,7 @@ class _PipelineStageCard extends StatelessWidget {
                             Text(
                               stage.note!,
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 12,
                                 height: 1.35,
                                 color: mc.inkMuted,
                               ),
@@ -1206,7 +1206,7 @@ class _FinalFallbackCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: colorScheme.onSurface,
                   ),

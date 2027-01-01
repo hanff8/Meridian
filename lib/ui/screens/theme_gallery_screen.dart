@@ -418,7 +418,7 @@ class _Material3MiniPreview extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Container(
-                          width: 44,
+                          width: 48,
                           height: 6,
                           decoration: BoxDecoration(
                             color: colors.inkPrimary.withValues(alpha: 0.7),
@@ -428,7 +428,7 @@ class _Material3MiniPreview extends StatelessWidget {
                         const SizedBox(height: 8),
                         Container(
                           width: 72,
-                          height: 5,
+                          height: 4,
                           decoration: BoxDecoration(
                             color: colors.inkMuted.withValues(alpha: 0.45),
                             borderRadius: BorderRadius.circular(4),
@@ -505,69 +505,70 @@ class _LiquidGlassMiniPreview extends StatelessWidget {
               ],
             ),
             const Spacer(),
-            GlassContainer(
-              useOwnLayer: true,
-              quality: GlassQuality.standard,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 8,
-              ),
-              shape: const LiquidRoundedSuperellipse(
-                borderRadius: MeridianTheme.radiusControl,
-              ),
-              settings: glassSettings,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: colors.inkPrimary.withValues(alpha: 0.78),
-                      borderRadius: BorderRadius.circular(4),
+            Row(
+              children: [
+                Expanded(
+                  child: GlassContainer(
+                    useOwnLayer: true,
+                    quality: GlassQuality.standard,
+                    height: 46,
+                    padding: const EdgeInsets.all(8),
+                    shape: const LiquidRoundedSuperellipse(
+                      borderRadius: MeridianTheme.radiusControl,
+                    ),
+                    settings: glassSettings,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: colors.inkPrimary.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          width: 72,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: colors.inkSecondary.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Container(
-                    width: 68,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: colors.inkSecondary.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(4),
+                ),
+                const SizedBox(width: 8),
+                GlassButton.custom(
+                  useOwnLayer: true,
+                  quality: GlassQuality.standard,
+                  height: 46,
+                  width: 64,
+                  stretch: 0.15,
+                  style: GlassButtonStyle.prominent,
+                  shape: const LiquidRoundedSuperellipse(
+                    borderRadius: MeridianTheme.radiusControl,
+                  ),
+                  settings: MeridianGlassSurface.settingsFor(
+                    dark: dark,
+                    accent: colors.accent,
+                    highlighted: true,
+                  ),
+                  onTap: () {},
+                  child: Text(
+                    '连接',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: colors.inkPrimary,
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: GlassButton.custom(
-                useOwnLayer: true,
-                quality: GlassQuality.standard,
-                height: 30,
-                width: 68,
-                stretch: 0.15,
-                style: GlassButtonStyle.prominent,
-                shape: const LiquidRoundedSuperellipse(
-                  borderRadius: MeridianTheme.radiusControl,
                 ),
-                settings: MeridianGlassSurface.settingsFor(
-                  dark: dark,
-                  accent: colors.accent,
-                  highlighted: true,
-                ),
-                onTap: () {},
-                child: Text(
-                  '预览',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: colors.inkPrimary,
-                  ),
-                ),
-              ),
+              ],
             ),
           ],
         ),
@@ -594,24 +595,13 @@ class _AppearanceModeCard extends StatelessWidget {
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '明暗外观',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: mc.inkPrimary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                dark ? '当前为深色外观' : '当前为浅色外观',
-                style: TextStyle(fontSize: 12, color: mc.inkMuted),
-              ),
-            ],
+          Text(
+            '明暗外观',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: mc.inkPrimary,
+            ),
           ),
           Wrap(
             spacing: 8,

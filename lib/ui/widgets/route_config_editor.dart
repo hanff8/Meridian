@@ -155,7 +155,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.alt_route_outlined, size: 40, color: mc.inkMuted),
+              Icon(Icons.alt_route_rounded, size: 40, color: mc.inkMuted),
               const SizedBox(height: 12),
               Text(
                 _parseError ?? '暂无可编辑的配置',
@@ -167,7 +167,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
                     ? '请先在「模板与部署」页生成配置，再回到这里编辑策略组与路由规则'
                     : '请回到「模板与部署」页修正配置 JSON 后重试',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                style: TextStyle(fontSize: 12, color: mc.inkMuted),
               ),
             ],
           ),
@@ -248,7 +248,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
   Widget _muted(String text) {
     return Text(
       text,
-      style: TextStyle(fontSize: 11.5, color: context.mc.inkMuted),
+      style: TextStyle(fontSize: 12, color: context.mc.inkMuted),
     );
   }
 
@@ -348,7 +348,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
           const SizedBox(height: 4),
           Text(
             'selector / urltest 出站组；点击卡片展开成员，可编辑 tag、成员与类型。',
-            style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+            style: TextStyle(fontSize: 12, color: mc.inkSecondary),
           ),
           if (groups.length > _kGroupSearchThreshold) ...[
             const SizedBox(height: 10),
@@ -402,8 +402,8 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
                       children: [
                         Icon(
                           group.type == 'urltest'
-                              ? Icons.speed_outlined
-                              : Icons.call_split_outlined,
+                              ? Icons.speed_rounded
+                              : Icons.call_split_rounded,
                           size: 15,
                           color: mc.accent,
                         ),
@@ -428,7 +428,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
                           color: mc.inkMuted,
                         ),
                         _EditorIconButton(
-                          icon: Icons.edit_outlined,
+                          icon: Icons.edit_rounded,
                           tooltip: '编辑策略组',
                           onPressed: () => _showGroupDialog(context, group),
                         ),
@@ -486,7 +486,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
                   children: [
                     Text(
                       '成员',
-                      style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+                      style: TextStyle(fontSize: 12, color: mc.inkSecondary),
                     ),
                     const SizedBox(height: 4),
                     group.members.isEmpty
@@ -636,11 +636,11 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
                 ? const MeridianPill(
                     text: '筛选中（清除筛选后可拖拽排序）',
                     mono: false,
-                    icon: Icons.filter_alt_outlined,
+                    icon: Icons.filter_alt_rounded,
                   )
                 : Text(
                     '按顺序匹配；越靠前越优先，拖拽手柄或使用上下箭头调整顺序。',
-                    style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+                    style: TextStyle(fontSize: 12, color: mc.inkSecondary),
                   ),
           ),
           const SizedBox(height: 10),
@@ -843,7 +843,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
                       ),
               ),
               _EditorIconButton(
-                icon: Icons.copy_all_outlined,
+                icon: Icons.copy_all_rounded,
                 tooltip: '复制规则',
                 onPressed: () => _apply(
                   (c) => isDns
@@ -853,7 +853,7 @@ class _RouteConfigEditorState extends State<RouteConfigEditor> {
                 ),
               ),
               _EditorIconButton(
-                icon: Icons.edit_outlined,
+                icon: Icons.edit_rounded,
                 tooltip: '编辑规则',
                 onPressed: () => isDns
                     ? _showDnsRuleDialog(context, rule, index)
@@ -1107,12 +1107,12 @@ class _WorkspaceBar extends StatelessWidget {
                   bg: isManualDraft ? mc.warningSoft : mc.accentSoft,
                   icon: isManualDraft
                       ? Icons.edit_note_rounded
-                      : Icons.description_outlined,
+                      : Icons.description_rounded,
                 ),
               if (onImportConfig != null)
                 TemplateDeployActionButton(
                   label: '导入为当前配置',
-                  icon: Icons.download_done_outlined,
+                  icon: Icons.download_done_rounded,
                   filled: true,
                   compact: true,
                   onPressed: onImportConfig,
@@ -1120,7 +1120,7 @@ class _WorkspaceBar extends StatelessWidget {
               if (onOpenDeploy != null)
                 TemplateDeployActionButton(
                   label: '前往 OpenWrt 部署',
-                  icon: Icons.router_outlined,
+                  icon: Icons.router_rounded,
                   compact: true,
                   onPressed: onOpenDeploy,
                 ),
@@ -1161,7 +1161,7 @@ class _LabeledSelect extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
             color: mc.inkSecondary,
           ),
@@ -1274,7 +1274,7 @@ class _EditorCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             description,
-            style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+            style: TextStyle(fontSize: 12, color: mc.inkSecondary),
           ),
           const SizedBox(height: 12),
           ...children,
@@ -1300,7 +1300,7 @@ class _SmallActionButton extends StatelessWidget {
     return OutlinedButton.icon(
       onPressed: onPressed,
       icon: Icon(icon, size: 15),
-      label: Text(label, style: const TextStyle(fontSize: 12.5)),
+      label: Text(label, style: const TextStyle(fontSize: 12)),
       style: OutlinedButton.styleFrom(
         visualDensity: VisualDensity.compact,
         minimumSize: const Size(0, 32),
@@ -1447,19 +1447,19 @@ class _GroupDialogState extends State<_GroupDialog> {
         children: [
           _EditorField(
             controller: _tagController,
-            label: '策略组 tag',
-            helperText: '例如 proxy / auto',
+            label: '策略组名称',
+            hintText: 'proxy / auto',
           ),
           const SizedBox(height: 12),
           Text(
             '类型',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: mc.inkSecondary,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           SegmentedButton<String>(
             segments: const [
               ButtonSegment(value: 'selector', label: Text('selector')),
@@ -1468,19 +1468,19 @@ class _GroupDialogState extends State<_GroupDialog> {
             selected: {_type},
             onSelectionChanged: (s) => setState(() => _type = s.first),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Text(
-            '成员（从现有 outbound tag 选择）',
+            '成员',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: mc.inkSecondary,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               for (final tag in widget.tags)
                 FilterChip(
@@ -1551,7 +1551,7 @@ class _RawRuleDialogState extends State<_RawRuleDialog> {
         children: [
           Text(
             '该规则包含复合条件或额外字段，直接编辑完整 JSON 以保留全部内容。',
-            style: TextStyle(fontSize: 11.5, color: mc.inkSecondary),
+            style: TextStyle(fontSize: 12, color: mc.inkSecondary),
           ),
           const SizedBox(height: 10),
           TextFormField(
@@ -1683,14 +1683,14 @@ class _RuleDialogState extends State<_RuleDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '动作 action',
+            '动作',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: mc.inkSecondary,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             initialValue: _action,
             items: [
@@ -1705,12 +1705,12 @@ class _RuleDialogState extends State<_RuleDialog> {
           Text(
             '匹配类型',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: mc.inkSecondary,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             initialValue: _matchKey,
             items: [
@@ -1724,14 +1724,14 @@ class _RuleDialogState extends State<_RuleDialog> {
           const SizedBox(height: 12),
           if (_matchKey == 'rule_set') ...[
             Text(
-              '规则集 (rule_set)',
+              '规则集',
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: mc.inkSecondary,
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             MultiRuleSetDropdown(
               availableTags: widget.ruleSetTags,
               selectedTags: _selectedRuleSets,
@@ -1741,19 +1741,22 @@ class _RuleDialogState extends State<_RuleDialog> {
           ] else
             _EditorField(
               controller: _valueController,
-              label: '匹配值（多个用逗号分隔）',
-              helperText: '可留空表示仅指定目标',
+              label: '匹配值',
+              hintText: _matchKey == 'port'
+                  ? '80, 443'
+                  : 'example.com, example.org',
+              helperText: '多个值用逗号分隔，留空仅指定目标',
             ),
           const SizedBox(height: 12),
           Text(
-            '目标 outbound',
+            '目标出站',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: mc.inkSecondary,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             initialValue: _outbound,
             items: [
@@ -1909,7 +1912,7 @@ class _DnsRuleDialogState extends State<_DnsRuleDialog> {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 11.5,
+        fontSize: 12,
         fontWeight: FontWeight.w600,
         color: context.mc.inkSecondary,
       ),
@@ -1928,7 +1931,7 @@ class _DnsRuleDialogState extends State<_DnsRuleDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _label('匹配类型'),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             initialValue: _matchKey,
             items: [
@@ -1941,8 +1944,8 @@ class _DnsRuleDialogState extends State<_DnsRuleDialog> {
           ),
           const SizedBox(height: 12),
           if (_matchKey == 'rule_set') ...[
-            _label('规则集 (rule_set)'),
-            const SizedBox(height: 6),
+            _label('规则集'),
+            const SizedBox(height: 8),
             MultiRuleSetDropdown(
               availableTags: widget.ruleSetTags,
               selectedTags: _selectedRuleSets,
@@ -1952,14 +1955,15 @@ class _DnsRuleDialogState extends State<_DnsRuleDialog> {
           ] else
             _EditorField(
               controller: _valueController,
-              label: '匹配值（多个用逗号分隔）',
-              helperText: _matchKey == 'query_type'
-                  ? '例如 A, AAAA, HTTPS'
-                  : '可留空表示仅指定动作',
+              label: '匹配值',
+              hintText: _matchKey == 'query_type'
+                  ? 'A, AAAA, HTTPS'
+                  : 'example.com, example.org',
+              helperText: '多个值用逗号分隔，留空仅指定动作',
             ),
           const SizedBox(height: 12),
-          _label('动作 action'),
-          const SizedBox(height: 6),
+          _label('动作'),
+          const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             initialValue: _action,
             items: [
@@ -1972,12 +1976,12 @@ class _DnsRuleDialogState extends State<_DnsRuleDialog> {
           ),
           if (_action == 'route') ...[
             const SizedBox(height: 12),
-            _label('目标 DNS 服务器 (server)'),
-            const SizedBox(height: 6),
+            _label('目标 DNS 服务器'),
+            const SizedBox(height: 8),
             if (widget.servers.isEmpty)
               Text(
-                '当前草稿没有 dns.servers，保存后规则不带 server。',
-                style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+                '当前草稿没有 dns.servers，保存后规则不带 server',
+                style: TextStyle(fontSize: 12, color: mc.inkMuted),
               )
             else
               DropdownButtonFormField<String>(
@@ -2035,11 +2039,13 @@ class _EditorField extends StatelessWidget {
   const _EditorField({
     required this.controller,
     required this.label,
+    this.hintText,
     this.helperText,
   });
 
   final TextEditingController controller;
   final String label;
+  final String? hintText;
   final String? helperText;
 
   @override
@@ -2051,39 +2057,19 @@ class _EditorField extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
             color: mc.inkSecondary,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         TextField(
           controller: controller,
-          style: TextStyle(fontSize: 13, color: mc.inkPrimary),
+          style: TextStyle(fontSize: 14, color: mc.inkPrimary),
           decoration: InputDecoration(
-            hintText: helperText,
+            hintText: hintText,
             helperText: helperText,
             helperMaxLines: helperText == null ? null : 2,
-            filled: true,
-            fillColor: mc.surface,
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10,
-            ),
-            hintStyle: TextStyle(fontSize: 11.5, color: mc.inkMuted),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: mc.border),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: mc.border),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: mc.accent, width: 1.3),
-            ),
           ),
         ),
       ],

@@ -188,9 +188,9 @@ class _RecipeToolbar extends StatelessWidget {
   final VoidCallback onGenerate;
 
   IconData get _scenarioIcon => switch (recipe.scenario) {
-    GeneratorScenario.openwrtRouter => Icons.router_outlined,
-    GeneratorScenario.tunDesktop => Icons.desktop_windows_outlined,
-    _ => Icons.layers_outlined,
+    GeneratorScenario.openwrtRouter => Icons.router_rounded,
+    GeneratorScenario.tunDesktop => Icons.desktop_windows_rounded,
+    _ => Icons.layers_rounded,
   };
 
   Widget _buildSelector(BuildContext context, double maxWidth) {
@@ -235,7 +235,7 @@ class _RecipeToolbar extends StatelessWidget {
                   color: colorScheme.primary,
                 ),
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontSize: 13.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: colorScheme.onSurface,
                 ),
@@ -292,13 +292,13 @@ class _RecipeToolbar extends StatelessWidget {
       children: [
         TemplateDeployActionButton(
           label: '保存',
-          icon: Icons.save_outlined,
+          icon: Icons.save_rounded,
           compact: true,
           onPressed: saving ? null : onSaveRecipe,
         ),
         TemplateDeployActionButton(
           label: '另存为',
-          icon: Icons.file_copy_outlined,
+          icon: Icons.file_copy_rounded,
           compact: true,
           onPressed: saving ? null : onSaveRecipeAs,
         ),
@@ -410,10 +410,10 @@ class _ParameterPanelState extends State<_ParameterPanel> {
   Widget build(BuildContext context) {
     final recipe = widget.recipe;
     const sections = [
-      (label: '节点来源', icon: Icons.hub_outlined),
-      (label: '策略组', icon: Icons.account_tree_outlined),
+      (label: '节点来源', icon: Icons.hub_rounded),
+      (label: '策略组', icon: Icons.account_tree_rounded),
       (label: '路由配置', icon: Icons.alt_route_rounded),
-      (label: 'DNS 与入站', icon: Icons.dns_outlined),
+      (label: 'DNS 与入站', icon: Icons.dns_rounded),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -425,56 +425,70 @@ class _ParameterPanelState extends State<_ParameterPanel> {
         ),
         const SizedBox(height: 12),
         Expanded(
-          child: MeridianFadeThrough(
-            child: ListView(
-              key: ValueKey(_section),
-              primary: false,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.only(bottom: 8),
-              children: [
-                if (_section == 0)
-                  _NodeSourceCard(
-                    recipe: recipe,
-                    profiles: widget.profiles,
-                    activeProfile: widget.activeProfile,
-                    onChanged: _handleRecipeChanged,
-                  ),
-                if (_section == 1)
-                  _StrategyGroupsCard(
-                    recipe: recipe,
-                    onChanged: _handleRecipeChanged,
-                    onAddCustomGroup: widget.onAddCustomGroup,
-                    onEditCustomGroup: widget.onEditCustomGroup,
-                    onDeleteCustomGroup: widget.onDeleteCustomGroup,
-                  ),
-                if (_section == 2)
-                  _RoutingConfigPanel(
-                    recipe: recipe,
-                    lastProxyPolicy: _lastProxyPolicy,
-                    onChanged: _handleRecipeChanged,
-                  ),
-                if (_section == 3) ...[
-                  _DnsSettingsCard(
-                    recipe: recipe,
-                    onChanged: _handleRecipeChanged,
-                  ),
-                  const SizedBox(height: 12),
-                  _CustomDnsRulesCard(
-                    recipe: recipe,
-                    onChanged: _handleRecipeChanged,
-                  ),
-                  const SizedBox(height: 12),
-                  _InboundControlCard(
-                    recipe: recipe,
-                    onChanged: _handleRecipeChanged,
-                  ),
-                  const SizedBox(height: 12),
-                  _ProbeSettings(
-                    recipe: recipe,
-                    onChanged: _handleRecipeChanged,
-                  ),
-                ],
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0xFFFFFFFF),
+                Color(0xFFFFFFFF),
+                Color(0x00FFFFFF),
               ],
+              stops: [0.0, 0.93, 1.0],
+            ).createShader(bounds),
+            child: MeridianFadeThrough(
+              child: ListView(
+                key: ValueKey(_section),
+                primary: false,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.only(bottom: 24),
+                children: [
+                  if (_section == 0)
+                    _NodeSourceCard(
+                      recipe: recipe,
+                      profiles: widget.profiles,
+                      activeProfile: widget.activeProfile,
+                      onChanged: _handleRecipeChanged,
+                    ),
+                  if (_section == 1)
+                    _StrategyGroupsCard(
+                      recipe: recipe,
+                      onChanged: _handleRecipeChanged,
+                      onAddCustomGroup: widget.onAddCustomGroup,
+                      onEditCustomGroup: widget.onEditCustomGroup,
+                      onDeleteCustomGroup: widget.onDeleteCustomGroup,
+                    ),
+                  if (_section == 2)
+                    _RoutingConfigPanel(
+                      recipe: recipe,
+                      lastProxyPolicy: _lastProxyPolicy,
+                      onChanged: _handleRecipeChanged,
+                    ),
+                  if (_section == 3) ...[
+                    _DnsSettingsCard(
+                      recipe: recipe,
+                      onChanged: _handleRecipeChanged,
+                    ),
+                    const SizedBox(height: 12),
+                    _CustomDnsRulesCard(
+                      recipe: recipe,
+                      onChanged: _handleRecipeChanged,
+                    ),
+                    const SizedBox(height: 12),
+                    _InboundControlCard(
+                      recipe: recipe,
+                      onChanged: _handleRecipeChanged,
+                    ),
+                    const SizedBox(height: 12),
+                    _ProbeSettings(
+                      recipe: recipe,
+                      onChanged: _handleRecipeChanged,
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -620,7 +634,7 @@ class _SectionSwitcherBar extends StatelessWidget {
                                             fontWeight: selected == i
                                                 ? FontWeight.w700
                                                 : FontWeight.w500,
-                                            fontSize: 12.5,
+                                            fontSize: 12,
                                             color: selected == i
                                                 ? selectedFg
                                                 : unselectedFg,
@@ -690,7 +704,7 @@ class _CompactWorkspaceState extends State<_CompactWorkspace> {
               icon: Icon(
                 draft.error != null
                     ? Icons.warning_amber_rounded
-                    : Icons.account_tree_outlined,
+                    : Icons.account_tree_rounded,
               ),
             ),
           ],

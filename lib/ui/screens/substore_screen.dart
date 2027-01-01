@@ -372,7 +372,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                               child: Text(
                                 '使用剪贴板中的订阅链接',
                                 style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                   color: mc.accent,
                                 ),
@@ -696,7 +696,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                       child: Row(
                         children: [
                           Icon(
-                            Icons.stop_circle_outlined,
+                            Icons.stop_circle_rounded,
                             size: 16,
                             color: mc.danger,
                           ),
@@ -734,7 +734,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                     value: _SubStoreMenuAction.remoteMode,
                     child: Row(
                       children: [
-                        Icon(Icons.cloud_outlined, size: 16),
+                        Icon(Icons.cloud_rounded, size: 16),
                         SizedBox(width: 8),
                         Text('改连远端 Sub-Store', style: TextStyle(fontSize: 13)),
                       ],
@@ -797,7 +797,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
             children: [
               Row(
                 children: [
-                  Icon(Icons.dns_outlined, size: 18, color: mc.accent),
+                  Icon(Icons.dns_rounded, size: 18, color: mc.accent),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -815,7 +815,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                 const SizedBox(height: 8),
                 Text(
                   _service.lastError,
-                  style: TextStyle(fontSize: 11.5, color: mc.danger),
+                  style: TextStyle(fontSize: 12, color: mc.danger),
                 ),
               ],
               const SizedBox(height: 10),
@@ -847,7 +847,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                     OutlinedButton.icon(
                       onPressed: _busy ? null : _stop,
                       icon: Icon(
-                        Icons.stop_circle_outlined,
+                        Icons.stop_circle_rounded,
                         size: 16,
                         color: mc.danger,
                       ),
@@ -866,7 +866,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                   ),
                   OutlinedButton.icon(
                     onPressed: _openRemoteSettingsDialog,
-                    icon: const Icon(Icons.cloud_outlined, size: 15),
+                    icon: const Icon(Icons.cloud_rounded, size: 15),
                     label: const Text('远端模式'),
                   ),
                 ],
@@ -886,7 +886,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                     Text(
                       '运行日志 (${_logs.length})',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: mc.inkPrimary,
                       ),
@@ -1106,7 +1106,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                 child: Row(
                   children: [
                     Icon(
-                      Icons.stop_circle_outlined,
+                      Icons.stop_circle_rounded,
                       size: 16,
                       color: mc.danger,
                     ),
@@ -1123,7 +1123,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                 value: _SubStoreMenuAction.settings,
                 child: Row(
                   children: [
-                    Icon(Icons.settings_outlined, size: 16),
+                    Icon(Icons.settings_rounded, size: 16),
                     SizedBox(width: 8),
                     Text('服务设置', style: TextStyle(fontSize: 13)),
                   ],
@@ -1142,7 +1142,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
             ],
             child: const _MenuTriggerBox(icon: Icons.more_horiz_rounded),
           ),
-        ] else ...[
+        ] else if (_activeTab != 0) ...[
           _ToolButton(
             label: starting ? '启动中...' : '启动服务',
             icon: Icons.play_arrow_rounded,
@@ -1150,7 +1150,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
             onPressed: (_busy || starting) ? null : _start,
           ),
           _CompactIconAction(
-            icon: Icons.settings_outlined,
+            icon: Icons.settings_rounded,
             tooltip: '服务设置',
             onPressed: _openSettings,
           ),
@@ -1226,7 +1226,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
           radius: 12,
           padding: EdgeInsets.zero,
           child: MeridianEmptyState(
-            icon: Icons.desktop_windows_outlined,
+            icon: Icons.desktop_windows_rounded,
             title: 'Sub-Store 面板需要桌面浏览器',
             subtitle:
                 '移动端不提供内嵌 WebView。请在同一局域网的电脑上访问 '
@@ -1341,7 +1341,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
     final tone = unavailable ? mc.danger : mc.accent;
     final icon = unavailable
         ? Icons.report_gmailerrorred_rounded
-        : Icons.dns_outlined;
+        : Icons.dns_rounded;
     final title = unavailable ? 'Sub-Store 运行时不可用' : 'Sub-Store 尚未运行';
     final subtitle = unavailable
         ? '未找到 Node 运行时或脚本。请打开「设置」指定 Node 可执行文件路径，或检查随包 substore 目录。'
@@ -1400,7 +1400,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                     ),
                     _ToolButton(
                       label: '服务设置',
-                      icon: Icons.settings_outlined,
+                      icon: Icons.settings_rounded,
                       onPressed: _openSettings,
                     ),
                   ],
@@ -1429,7 +1429,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               MeridianSectionHeader(
-                icon: Icons.dns_outlined,
+                icon: Icons.dns_rounded,
                 iconColor: running ? mc.signalUp : mc.accent,
                 title: '本地托管服务',
                 badge: _StatusBadge(status: _status),
@@ -1492,7 +1492,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                   ),
                   _ToolButton(
                     label: '参数设置',
-                    icon: Icons.settings_outlined,
+                    icon: Icons.settings_rounded,
                     onPressed: _openSettings,
                   ),
                 ],
@@ -1533,7 +1533,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                 TextButton.icon(
                   onPressed: _logs.isEmpty ? null : _copyLogs,
                   icon: const Icon(Icons.copy_rounded, size: 14),
-                  label: const Text('复制日志', style: TextStyle(fontSize: 11.5)),
+                  label: const Text('复制日志', style: TextStyle(fontSize: 12)),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
@@ -1545,7 +1545,7 @@ class _SubStoreScreenState extends State<SubStoreScreen> {
                     Icons.vertical_align_bottom_rounded,
                     size: 15,
                   ),
-                  label: const Text('底部', style: TextStyle(fontSize: 11.5)),
+                  label: const Text('底部', style: TextStyle(fontSize: 12)),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
@@ -1630,7 +1630,7 @@ class _ViewTabSwitcher extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           _TabPill(
-            icon: Icons.web_outlined,
+            icon: Icons.web_rounded,
             label: '工作台',
             selected: selectedIndex == 0,
             onTap: () => onSelect(0),
@@ -1986,7 +1986,7 @@ class _InfoPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: TextStyle(fontSize: 11.5, color: mc.inkMuted)),
+          Text(label, style: TextStyle(fontSize: 12, color: mc.inkMuted)),
           const SizedBox(width: 6),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 260),
@@ -2233,7 +2233,7 @@ class _SettingToggleRow extends StatelessWidget {
               Text(
                 subtitle,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   height: 1.5,
                   color: mc.inkSecondary,
                 ),
@@ -2335,39 +2335,63 @@ class _SubStoreSettingsDialogState extends State<_SubStoreSettingsDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '若启动时提示「找不到 Node 运行时」，可在此指定本机的 Node 可执行文件路径；留空则自动在包内 substore 目录与系统 PATH 中探测。',
+            '留空则自动在包内 substore 目录与系统 PATH 中探测。',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               height: 1.5,
               color: mc.inkSecondary,
             ),
           ),
           const SizedBox(height: 16),
+          Text(
+            'Node 可执行文件路径',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: mc.inkSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
           TextField(
             controller: _nodeCtrl,
-            style: MeridianTheme.mono(size: 12.5),
+            style: MeridianTheme.mono(size: 12),
             decoration: const InputDecoration(
-              labelText: 'Node 可执行文件路径',
               hintText: '例如 C:/Program Files/nodejs/node.exe',
             ),
           ),
           const SizedBox(height: 12),
+          Text(
+            '服务端口',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: mc.inkSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
           TextField(
             controller: _portCtrl,
             keyboardType: TextInputType.number,
-            style: MeridianTheme.mono(size: 12.5),
+            style: MeridianTheme.mono(size: 12),
             decoration: const InputDecoration(
-              labelText: '服务端口',
               hintText: '3001',
             ),
           ),
           const SizedBox(height: 12),
+          Text(
+            '数据目录',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: mc.inkSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
           TextField(
             controller: _dataCtrl,
-            style: MeridianTheme.mono(size: 12.5),
+            style: MeridianTheme.mono(size: 12),
             decoration: const InputDecoration(
-              labelText: '数据目录（留空使用默认）',
-              hintText: '例如 D:/Meridian/substore-data',
+              hintText: '留空使用默认，例如 D:/Meridian/substore-data',
             ),
           ),
           const SizedBox(height: 12),
@@ -2381,7 +2405,7 @@ class _SubStoreSettingsDialogState extends State<_SubStoreSettingsDialog> {
             const SizedBox(height: 12),
             Text(
               _error!,
-              style: TextStyle(fontSize: 11.5, color: mc.danger),
+              style: TextStyle(fontSize: 12, color: mc.danger),
             ),
           ],
         ],
@@ -2478,7 +2502,7 @@ class _MobileLocalSettingsDialogState extends State<_MobileLocalSettingsDialog> 
             title: Text(
               '启动应用时自动拉起 Sub-Store',
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: mc.inkPrimary,
               ),
@@ -2490,7 +2514,7 @@ class _MobileLocalSettingsDialogState extends State<_MobileLocalSettingsDialog> 
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(_error!, style: TextStyle(fontSize: 11.5, color: mc.danger)),
+            Text(_error!, style: TextStyle(fontSize: 12, color: mc.danger)),
           ],
         ],
       ),
@@ -2537,7 +2561,7 @@ class _MobileLocalLaunchCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.storefront_outlined, size: 22, color: mc.accent),
+                Icon(Icons.storefront_rounded, size: 22, color: mc.accent),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -2584,7 +2608,7 @@ class _MobileLocalLaunchCard extends StatelessWidget {
                 ),
                 child: Text(
                   lastError,
-                  style: TextStyle(fontSize: 11.5, color: mc.danger),
+                  style: TextStyle(fontSize: 12, color: mc.danger),
                 ),
               ),
             ],
@@ -2617,7 +2641,7 @@ class _MobileLocalLaunchCard extends StatelessWidget {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: onSwitchRemote,
-                    icon: const Icon(Icons.cloud_outlined, size: 15),
+                    icon: const Icon(Icons.cloud_rounded, size: 15),
                     label: const Text('改连远端'),
                   ),
                 ),
@@ -2687,7 +2711,7 @@ class _RemoteSubStoreSettingsDialogState
     final hasRemote = widget.initialUrl.trim().isNotEmpty;
     return MeridianDialog(
       title: '远端 Sub-Store 地址',
-      icon: Icons.cloud_outlined,
+      icon: Icons.cloud_rounded,
       maxWidth: 460,
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2696,7 +2720,7 @@ class _RemoteSubStoreSettingsDialogState
           Text(
             '填写远端/局域网地址将改连外部 Sub-Store；留空保存则使用本机内置完整后端。',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               height: 1.5,
               color: mc.inkSecondary,
             ),
@@ -2721,7 +2745,7 @@ class _RemoteSubStoreSettingsDialogState
             title: Text(
               '通过 Sub-Store 官方前端打开',
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: mc.inkPrimary,
               ),
@@ -2735,7 +2759,7 @@ class _RemoteSubStoreSettingsDialogState
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: TextStyle(fontSize: 11.5, color: mc.danger),
+              style: TextStyle(fontSize: 12, color: mc.danger),
             ),
           ],
         ],

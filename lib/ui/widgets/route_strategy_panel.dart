@@ -100,8 +100,8 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
         icon: Icons.alt_route_rounded,
         children: [
           RoutingToggleRow(
-            title: '绕过局域网与中国大陆地址 (CN Direct)',
-            subtitle: '自动对私有网段、.cn 域名与常用国内服务启用本地直连与国内 DNS 解析',
+            title: '绕过局域网与中国大陆地址',
+            subtitle: '私有网段、.cn 域名与常用国内服务直连',
             value: s.bypassLanAndChina,
             onChanged: locked
                 ? null
@@ -109,14 +109,14 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
           ),
           const SizedBox(height: 12),
           Text(
-            '最终出站（未命中任何路由规则时使用）',
+            '最终出站',
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
               color: locked ? context.mc.inkSecondary : context.mc.inkPrimary,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             isExpanded: true,
             initialValue: _routeFinalOrDefault(s.routeFinal),
@@ -141,11 +141,11 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
       const SizedBox(height: 12),
       RoutingSectionCard(
         title: '进程与系统网络接口',
-        icon: Icons.lan_outlined,
+        icon: Icons.lan_rounded,
         children: [
           RoutingToggleRow(
             title: '自动探测出口网络接口',
-            subtitle: '自动绑定默认网卡，避免多网卡环境下流量从错误接口发出',
+            subtitle: '自动绑定默认网卡，避免多网卡环境出口异常',
             value: s.routeAutoDetectInterface,
             onChanged: locked
                 ? null
@@ -153,20 +153,20 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
                       s.copyWith(routeAutoDetectInterface: v),
                     ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           RoutingToggleRow(
             title: '进程匹配',
-            subtitle: '按进程名 / 路径 / Android 包名分流（find_process）',
+            subtitle: '按进程名、路径或 Android 包名分流',
             value: s.routeFindProcess,
             onChanged: locked
                 ? null
                 : (v) => _persist(s.copyWith(routeFindProcess: v)),
           ),
           if (AppSettings.isMobileHost) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             RoutingToggleRow(
               title: '覆盖 Android VPN',
-              subtitle: '允许在 Android 上覆盖已有 VPN 连接（override_android_vpn）',
+              subtitle: '允许在 Android 上覆盖已有 VPN 连接',
               value: s.routeOverrideAndroidVpn,
               onChanged: locked
                   ? null
@@ -175,17 +175,17 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
           ],
           const SizedBox(height: 12),
           RoutingEditableField(
-            label: '默认出口网卡（可选）',
+            label: '默认出口网卡',
             value: s.routeDefaultInterface,
             hint: 'eth0 / en0',
             enabled: !locked,
             onPersist: (v) => _persist(s.copyWith(routeDefaultInterface: v)),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           RoutingEditableField(
-            label: '默认路由标记（0 表示不设置）',
+            label: '默认路由标记',
             value: s.routeDefaultMark > 0 ? '${s.routeDefaultMark}' : '',
-            hint: '0',
+            hint: '0 表示不设置',
             enabled: !locked,
             keyboardType: TextInputType.number,
             onPersist: (v) {
@@ -194,7 +194,7 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
               _persist(s.copyWith(routeDefaultMark: parsed));
             },
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             isExpanded: true,
             initialValue: s.routeDefaultDomainResolver.trim(),
@@ -215,19 +215,19 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
                       s.copyWith(routeDefaultDomainResolver: v ?? ''),
                     ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            s.dnsEnabled
-                ? '留空或指向不存在的服务器时使用直连 DNS。'
-                : '自定义 DNS 未启用，当前此项不可编辑。',
-            style: TextStyle(fontSize: 10.5, color: context.mc.inkMuted),
-          ),
+          if (!s.dnsEnabled) ...[
+            const SizedBox(height: 8),
+            Text(
+              '自定义 DNS 未启用，当前此项不可编辑',
+              style: TextStyle(fontSize: 12, color: context.mc.inkMuted),
+            ),
+          ],
         ],
       ),
       const SizedBox(height: 12),
       RoutingSectionCard(
         title: '多网络策略与回退',
-        icon: Icons.hub_outlined,
+        icon: Icons.hub_rounded,
         children: [
           DropdownButtonFormField<String>(
             isExpanded: true,
@@ -266,7 +266,7 @@ class _RouteStrategyPanelState extends State<RouteStrategyPanel> {
           ),
           const SizedBox(height: 12),
           RoutingEditableField(
-            label: '回退延迟（可选）',
+            label: '回退延迟',
             value: s.routeDefaultFallbackDelay,
             hint: '300ms',
             enabled: !locked,
@@ -360,7 +360,7 @@ class _NetworkTypeChips extends StatelessWidget {
         Text(
           title,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
             color: locked ? mc.inkSecondary : mc.inkPrimary,
           ),
@@ -404,7 +404,7 @@ class _HybridNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mc;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       decoration: BoxDecoration(
         color: mc.surfaceRecessed,
         borderRadius: BorderRadius.circular(8),
@@ -413,13 +413,13 @@ class _HybridNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.lock_outline_rounded, size: 15, color: mc.inkMuted),
+          Icon(Icons.lock_outline_rounded, size: 16, color: mc.inkMuted),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 height: 1.5,
                 color: mc.inkSecondary,
               ),

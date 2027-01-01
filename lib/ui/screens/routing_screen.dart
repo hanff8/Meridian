@@ -265,14 +265,14 @@ class _RoutingScreenState extends State<RoutingScreen>
           child: MeridianPageHeader(
             title: '路由与 DNS',
             badge: MeridianPill(
-              text: _hasRawProfile ? '原配置只读' : '实时生效 · 托管配置',
+              text: _hasRawProfile ? '原配置只读' : '托管配置',
               dotColor: _hasRawProfile ? mc.warning : mc.signalUp,
               fg: _hasRawProfile ? mc.warning : mc.signalUp,
               bg: _hasRawProfile ? mc.warningSoft : mc.signalUpSoft,
             ),
             subtitle: _hasRawProfile
-                ? '查看当前原生直通配置$nameLabel的实时规则（原配置只读，支持新增置顶动态规则）；离线生成请前往「模板与部署」'
-                : '管理当前托管配置$nameLabel实时生效的 DNS 与路由规则；离线生成请前往「模板与部署」',
+                ? '查看当前原生直通配置$nameLabel的实时规则，支持新增置顶动态规则'
+                : '管理当前托管配置$nameLabel实时生效的 DNS 与路由规则',
             actions: [
               if (widget.onOpenRuleSets != null)
                 OutlinedButton.icon(
@@ -443,8 +443,17 @@ class _RoutingScreenState extends State<RoutingScreen>
                 if (locked) ...[
                   _HybridModeNotice(scope: scope),
                   const SizedBox(height: 12),
-                ],
-                settingsSection,
+                  _CollapsibleReadOnlySection(
+                    title: scope == _HybridScope.dns
+                        ? 'DNS 基础设置 · 原生直通只读'
+                        : '路由策略 · 原生直通只读',
+                    icon: scope == _HybridScope.dns
+                        ? Icons.dns_rounded
+                        : Icons.alt_route_rounded,
+                    child: settingsSection,
+                  ),
+                ] else
+                  settingsSection,
                 const SizedBox(height: 16),
                 MeridianSectionHeader(
                   title: rulesSectionTitle,
@@ -853,6 +862,95 @@ class _UnsupportedRulesNotice extends StatelessWidget {
                 fontSize: 12,
                 height: 1.5,
                 color: mc.inkSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CollapsibleReadOnlySection extends StatefulWidget {
+  const _CollapsibleReadOnlySection({
+    required this.title,
+    required this.icon,
+    required this.child,
+  });
+
+  final String title;
+  final IconData icon;
+  final Widget child;
+
+  @override
+  State<_CollapsibleReadOnlySection> createState() =>
+      _CollapsibleReadOnlySectionState();
+}
+
+class _CollapsibleReadOnlySectionState
+    extends State<_CollapsibleReadOnlySection> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mc;
+    return MeridianCard(
+      radius: 12,
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(widget.icon, size: 16, color: mc.inkMuted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: mc.inkSecondary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    _expanded ? '收起' : '展开查看',
+                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    size: 18,
+                    color: mc.inkMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          ClipRect(
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: _expanded ? 1.0 : 0.0,
+              child: IgnorePointer(
+                ignoring: !_expanded,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Divider(height: 1, color: mc.border),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: widget.child,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

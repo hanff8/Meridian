@@ -178,9 +178,16 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
 
   void _showInfo(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 72),
+          showCloseIcon: true,
+        ),
+      );
   }
 
   void _updateView() {
@@ -838,7 +845,7 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
               subtitle:
                   '离线组装与编辑独立 config.json 草稿，不影响当前运行中的配置，确认后再导入本机或部署至 OpenWrt',
               actions: [
-                if (!_loadingRecipes && _selectedTab == 0)
+                if (!_loadingRecipes)
                   ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: constraints.maxWidth),
                     child: ConfigWorkspace(
@@ -860,21 +867,25 @@ class _TemplateDeployScreenState extends State<TemplateDeployScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: hPad),
-          child: TemplateDeploySegmentBar(
-            selectedIndex: _selectedTab,
-            onSelect: (index) => setState(() {
-              _selectedTab = index;
-              if (index == 2) _deployTabMounted = true;
-            }),
+          child: Wrap(
+            spacing: 16,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              TemplateDeploySegmentBar(
+                selectedIndex: _selectedTab,
+                onSelect: (index) => setState(() {
+                  _selectedTab = index;
+                  if (index == 2) _deployTabMounted = true;
+                }),
+              ),
+              _WorkflowContextStrip(activeIndex: _selectedTab),
+            ],
           ),
-        ),
-        const SizedBox(height: 8),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: hPad),
-          child: _WorkflowContextStrip(activeIndex: _selectedTab),
         ),
         const SizedBox(height: 12),
         Expanded(
@@ -1016,7 +1027,7 @@ class _WorkflowContextStrip extends StatelessWidget {
             Text(
               _steps[i],
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: i == activeIndex
                     ? FontWeight.w600
                     : FontWeight.w400,

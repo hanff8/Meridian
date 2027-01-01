@@ -260,7 +260,7 @@ class _DevicePresetBar extends StatelessWidget {
           ),
           alignment: Alignment.center,
           child: Icon(
-            Icons.router_outlined,
+            Icons.router_rounded,
             size: 16,
             color: colorScheme.onPrimaryContainer,
           ),
@@ -269,7 +269,7 @@ class _DevicePresetBar extends StatelessWidget {
         Text(
           '设备预设',
           style: TextStyle(
-            fontSize: 13.5,
+            fontSize: 14,
             fontWeight: FontWeight.w600,
             color: colorScheme.onSurface,
           ),
@@ -282,7 +282,7 @@ class _DevicePresetBar extends StatelessWidget {
             '尚无设备预设，填写下方连接信息后可保存。',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11.5, color: mc.inkMuted),
+            style: TextStyle(fontSize: 12, color: mc.inkMuted),
           )
         : SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -313,14 +313,14 @@ class _DevicePresetBar extends StatelessWidget {
       children: [
         TemplateDeployActionButton(
           label: '保存为预设',
-          icon: Icons.bookmark_add_outlined,
+          icon: Icons.bookmark_add_rounded,
           compact: true,
           onPressed: enabled ? onSavePreset : null,
         ),
         if (activePresetId.isNotEmpty)
           TemplateDeployActionButton(
             label: '删除当前预设',
-            icon: Icons.bookmark_remove_outlined,
+            icon: Icons.bookmark_remove_rounded,
             compact: true,
             tone: mc.danger,
             onPressed: enabled ? () => onDeletePreset(activePresetId) : null,
@@ -401,7 +401,7 @@ class _DraftDeploySummaryCard extends StatelessWidget {
         children: [
           TemplateSectionHeaderWithTrailing(
             title: '待推送配置',
-            icon: Icons.inventory_2_outlined,
+            icon: Icons.inventory_2_rounded,
             threshold: 420,
             badge: MeridianPill(
               text: summary.valid ? 'JSON 合法' : 'JSON 无效',
@@ -419,7 +419,7 @@ class _DraftDeploySummaryCard extends StatelessWidget {
               if (onJumpToGenerator != null)
                 TemplateDeployActionButton(
                   label: '返回编辑',
-                  icon: Icons.edit_outlined,
+                  icon: Icons.edit_rounded,
                   compact: true,
                   onPressed: enabled ? onJumpToGenerator : null,
                 ),
@@ -438,7 +438,7 @@ class _DraftDeploySummaryCard extends StatelessWidget {
                   bg: isManualDraft ? mc.warningSoft : mc.accentSoft,
                   icon: isManualDraft
                       ? Icons.edit_note_rounded
-                      : Icons.description_outlined,
+                      : Icons.description_rounded,
                   mono: false,
                 ),
               if (summary.valid) ...[
@@ -475,13 +475,13 @@ class _DraftDeploySummaryCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.shield_outlined, size: 15, color: mc.inkMuted),
+              Icon(Icons.shield_rounded, size: 15, color: mc.inkMuted),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   '推送前将自动剥离本机控制面凭据并保留远端路径配置',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     height: 1.45,
                     color: mc.inkMuted,
                   ),
@@ -511,7 +511,7 @@ class _DraftDeploySummaryCard extends StatelessWidget {
                     child: Text(
                       summary.routerHint,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         height: 1.45,
                         color: mc.inkPrimary,
                       ),
@@ -577,27 +577,22 @@ class _ConnectionCardState extends State<_ConnectionCard> {
             trailing: [
               TemplateDeployActionButton(
                 label: '保存设置',
-                icon: Icons.save_outlined,
+                icon: Icons.save_rounded,
                 compact: true,
                 onPressed: enabled ? widget.onSaveSettings : null,
               ),
               TemplateDeployActionButton(
                 label: '连通性测试',
-                icon: Icons.link_outlined,
+                icon: Icons.link_rounded,
                 compact: true,
                 onPressed: enabled ? widget.onTestConnection : null,
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            '填写设备地址与认证信息，设置仅保存在本机。',
-            style: TextStyle(fontSize: 11, height: 1.45, color: mc.inkMuted),
-          ),
           if (widget.transportHint.trim().isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: mc.surfaceRecessed,
                 borderRadius: BorderRadius.circular(8),
@@ -606,13 +601,13 @@ class _ConnectionCardState extends State<_ConnectionCard> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.vpn_key_outlined, size: 14, color: mc.inkMuted),
-                  const SizedBox(width: 6),
+                  Icon(Icons.vpn_key_rounded, size: 14, color: mc.inkMuted),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       widget.transportHint,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         height: 1.4,
                         color: mc.inkSecondary,
                       ),
@@ -706,6 +701,7 @@ class _ConnectionCardState extends State<_ConnectionCard> {
                           controller: widget.userController,
                           label: '用户名',
                           enabled: enabled,
+                          helperText: ' ',
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -758,11 +754,11 @@ class _ConnectionCardState extends State<_ConnectionCard> {
                 : null,
             title: const Text(
               '推送前自动备份路由器原配置',
-              style: TextStyle(fontSize: 12.5),
+              style: TextStyle(fontSize: 14),
             ),
             subtitle: Text(
               '关闭后推送配置将直接覆盖远端文件，不保留备份',
-              style: TextStyle(fontSize: 11, color: mc.inkMuted),
+              style: TextStyle(fontSize: 12, color: mc.inkMuted),
             ),
           ),
         ],
@@ -807,7 +803,7 @@ class _ControlCard extends StatelessWidget {
         children: [
           TemplateSectionHeaderWithTrailing(
             title: '部署与服务控制',
-            icon: Icons.rocket_launch_outlined,
+            icon: Icons.rocket_launch_rounded,
             trailing: [
               if (serviceState != null)
                 _ServiceStatePill(state: serviceState!),
@@ -831,26 +827,26 @@ class _ControlCard extends StatelessWidget {
             children: [
               TemplateDeployActionButton(
                 label: '推送并启动',
-                icon: Icons.rocket_launch_outlined,
+                icon: Icons.rocket_launch_rounded,
                 filled: true,
                 busy: deploying,
                 onPressed: enabled ? onPushAndStart : null,
               ),
               TemplateDeployActionButton(
                 label: '推送配置',
-                icon: Icons.cloud_upload_outlined,
+                icon: Icons.cloud_upload_rounded,
                 onPressed: enabled ? onPushConfig : null,
               ),
               TemplateDeployActionButton(
                 label: '预览配置',
-                icon: Icons.visibility_outlined,
+                icon: Icons.visibility_rounded,
                 onPressed: enabled ? onPreview : null,
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Divider(height: 1, thickness: 1, color: mc.borderSubtle),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           const _GroupLabel(text: '远端服务控制'),
           const SizedBox(height: 8),
           Wrap(
@@ -859,24 +855,24 @@ class _ControlCard extends StatelessWidget {
             children: [
               TemplateDeployActionButton(
                 label: '启动',
-                icon: Icons.play_arrow_outlined,
+                icon: Icons.play_arrow_rounded,
                 onPressed: enabled ? onStart : null,
               ),
               TemplateDeployActionButton(
                 label: '重启',
-                icon: Icons.restart_alt_outlined,
+                icon: Icons.restart_alt_rounded,
                 tone: mc.warning,
                 onPressed: enabled ? onRestart : null,
               ),
               TemplateDeployActionButton(
                 label: '停止',
-                icon: Icons.stop_circle_outlined,
+                icon: Icons.stop_circle_rounded,
                 tone: mc.danger,
                 onPressed: enabled ? onStop : null,
               ),
               TemplateDeployActionButton(
                 label: '查询状态',
-                icon: Icons.monitor_heart_outlined,
+                icon: Icons.monitor_heart_rounded,
                 onPressed: enabled ? onStatus : null,
               ),
             ],
@@ -979,14 +975,14 @@ class _ResultCardState extends State<_ResultCard> {
       if (result != null)
         TemplateDeployActionButton(
           label: '复制输出',
-          icon: Icons.copy_outlined,
+          icon: Icons.copy_rounded,
           compact: true,
           onPressed: () => _copyOutcome(result),
         ),
       if (result != null && widget.onClearOutcome != null)
         TemplateDeployActionButton(
           label: '清空',
-          icon: Icons.delete_sweep_outlined,
+          icon: Icons.delete_sweep_rounded,
           compact: true,
           onPressed: widget.onClearOutcome,
         ),
@@ -999,7 +995,7 @@ class _ResultCardState extends State<_ResultCard> {
         children: [
           TemplateSectionHeaderWithTrailing(
             title: '执行结果',
-            icon: Icons.receipt_long_outlined,
+            icon: Icons.receipt_long_rounded,
             trailing: trailing,
           ),
           if (result != null) ...[
@@ -1101,7 +1097,7 @@ class _EmptyOutcome extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.receipt_long_outlined,
+            Icons.receipt_long_rounded,
             size: 26,
             color: mc.inkMuted.withValues(alpha: 0.7),
           ),
@@ -1164,7 +1160,7 @@ class _OutcomeBody extends StatelessWidget {
               ),
             ),
             if (outcome.exitCode != null) ...[
-              Text('退出码', style: TextStyle(fontSize: 11.5, color: muted)),
+              Text('退出码', style: TextStyle(fontSize: 12, color: muted)),
               const SizedBox(width: 5),
               Text(
                 outcome.exitCode.toString(),
@@ -1236,9 +1232,9 @@ class _LogBlock extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: TextStyle(fontSize: 11.5, color: muted)),
+          Text(title, style: TextStyle(fontSize: 12, color: muted)),
           const SizedBox(height: 4),
-          Text(text, style: MeridianTheme.mono(size: 11.5, color: fg)),
+          Text(text, style: MeridianTheme.mono(size: 12, color: fg)),
         ],
       ),
     );
@@ -1261,7 +1257,7 @@ class _ServiceStatePill extends StatelessWidget {
     return MeridianPill(
       text: label,
       fg: color,
-      icon: Icons.dns_outlined,
+      icon: Icons.dns_rounded,
       mono: false,
     );
   }
@@ -1283,7 +1279,7 @@ class _ServiceStateLine extends StatelessWidget {
     };
     return Row(
       children: [
-        Text('服务状态', style: TextStyle(fontSize: 11.5, color: muted)),
+        Text('服务状态', style: TextStyle(fontSize: 12, color: muted)),
         const SizedBox(width: 8),
         Text(
           label,

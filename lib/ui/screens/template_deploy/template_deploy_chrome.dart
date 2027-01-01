@@ -185,7 +185,7 @@ class TemplateDeployActionButton extends StatelessWidget {
       }),
       textStyle: WidgetStateProperty.all<TextStyle?>(
         (Theme.of(context).textTheme.labelLarge ?? const TextStyle()).copyWith(
-          fontSize: compact ? 12 : 12.5,
+          fontSize: compact ? 12 : 14,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -428,8 +428,8 @@ class _TemplateDeployFieldState extends State<TemplateDeployField> {
                     visualDensity: VisualDensity.compact,
                     icon: Icon(
                       _obscured
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
+                          ? Icons.visibility_rounded
+                          : Icons.visibility_off_rounded,
                       size: 17,
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -499,7 +499,7 @@ class TemplateSectionHeaderWithTrailing extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 14.5,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
               color: colorScheme.onSurface,
             ),

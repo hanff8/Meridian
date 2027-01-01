@@ -16,9 +16,14 @@ import '../widgets/meridian_dialog.dart';
 ///   * 与远端最新版比对，提示是否已是最新；
 ///   * 允许修改核心来源仓库（默认官方 SagerNet/sing-box）。
 class CoreDownloadScreen extends StatefulWidget {
-  const CoreDownloadScreen({super.key, required this.controller});
+  const CoreDownloadScreen({
+    super.key,
+    required this.controller,
+    this.embedded = false,
+  });
 
   final AppController controller;
+  final bool embedded;
 
   @override
   State<CoreDownloadScreen> createState() => _CoreDownloadScreenState();
@@ -244,11 +249,10 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
     final mc = context.mc;
     if (AppSettings.isMobileHost) return _buildMobileReadOnly(context);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!widget.embedded) ...[
           MeridianPageHeader(
             title: '核心管理',
             subtitle: '单独下载与更新 sing-box 核心，不依赖系统安装或 PATH 探测',
@@ -268,81 +272,112 @@ class _CoreDownloadScreenState extends State<CoreDownloadScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          MeridianAnimatedVisibility(
-            visible: _error != null,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _Banner(message: _error ?? '', isError: true),
-            ),
-          ),
-          MeridianAnimatedVisibility(
-            visible: _notice != null,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _Banner(message: _notice ?? '', isError: false),
-            ),
-          ),
-          MeridianAnimatedVisibility(
-            visible: _source == CoreReleaseSource.htmlFallback,
-            child: const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: _Banner(
-                message: 'GitHub API 触发限流，已回退到发布页解析，'
-                    '版本号仍可用但缺少发布时间',
-                isError: false,
+        ] else ...[
+          Row(
+            children: [
+              if (_statusBadge(mc) case final badge?) ...[
+                badge,
+                const SizedBox(width: 8),
+              ],
+              const Spacer(),
+              OutlinedButton.icon(
+                onPressed: _checking || _downloading ? null : _checkUpdate,
+                icon: _checking
+                    ? const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh_rounded, size: 16),
+                label: Text(_checking ? '检测中' : '检查更新'),
               ),
-            ),
+            ],
           ),
-          _InstalledCard(
-            installed: _installed,
-            status: _updateStatus,
-            latest: _latest[CoreChannel.release],
-            downloader: widget.controller.coreDownloader,
-            onOpenFolder: _installed == null ? null : _showPath,
-            hasBackup: _hasBackup,
-            onRollback: _hasBackup ? _rollback : null,
-          ),
-          const SizedBox(height: 16),
-          for (final channel in CoreChannel.values) ...[
-            _ChannelCard(
-              channel: channel,
-              release: _latest[channel],
-              installedVersion: _installed?.version ?? '',
-              downloader: widget.controller.coreDownloader,
-              // 进度只属于正在下载的那个通道，另一张卡保持常态。
-              busy: _downloadingChannel == channel,
-              blocked: _downloading && _downloadingChannel != channel,
-              progress: _downloadingChannel == channel ? _progress : null,
-              onDownload: _download,
-              onOpenUrl: _openUrl,
-            ),
-            if (channel != CoreChannel.values.last) const SizedBox(height: 12),
-          ],
-          const SizedBox(height: 16),
-          _DownloadOptionsCard(
-            viaProxy: _viaProxy,
-            proxyPort: widget.controller.settings.mixedPort,
-            mirrorController: _mirrorCtrl,
-            onViaProxyChanged: _downloading
-                ? null
-                : (value) => _updateDownloadOptions(viaProxy: value),
-            onApplyMirror: _downloading
-                ? null
-                : () => _updateDownloadOptions(
-                      mirrorPrefix: _mirrorCtrl.text.trim(),
-                    ),
-          ),
-          const SizedBox(height: 16),
-          _SourceCard(
-            controller: _repoCtrl,
-            onSave: _downloading ? null : _saveRepo,
-            onReset: () {
-              _repoCtrl.text = CoreDownloadService.defaultRepo;
-              _saveRepo();
-            },
-          ),
+          const SizedBox(height: 12),
         ],
-      ),
+        MeridianAnimatedVisibility(
+          visible: _error != null,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _Banner(message: _error ?? '', isError: true),
+          ),
+        ),
+        MeridianAnimatedVisibility(
+          visible: _notice != null,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _Banner(message: _notice ?? '', isError: false),
+          ),
+        ),
+        MeridianAnimatedVisibility(
+          visible: _source == CoreReleaseSource.htmlFallback,
+          child: const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: _Banner(
+              message: 'GitHub API 触发限流，已回退到发布页解析，'
+                  '版本号仍可用但缺少发布时间',
+              isError: false,
+            ),
+          ),
+        ),
+        _InstalledCard(
+          installed: _installed,
+          status: _updateStatus,
+          latest: _latest[CoreChannel.release],
+          downloader: widget.controller.coreDownloader,
+          onOpenFolder: _installed == null ? null : _showPath,
+          hasBackup: _hasBackup,
+          onRollback: _hasBackup ? _rollback : null,
+        ),
+        const SizedBox(height: 16),
+        for (final channel in CoreChannel.values) ...[
+          _ChannelCard(
+            channel: channel,
+            release: _latest[channel],
+            installedVersion: _installed?.version ?? '',
+            downloader: widget.controller.coreDownloader,
+            // 进度只属于正在下载的那个通道，另一张卡保持常态。
+            busy: _downloadingChannel == channel,
+            blocked: _downloading && _downloadingChannel != channel,
+            progress: _downloadingChannel == channel ? _progress : null,
+            checking: _checking,
+            onCheckUpdate: _checking || _downloading ? null : _checkUpdate,
+            onDownload: _download,
+            onOpenUrl: _openUrl,
+          ),
+          if (channel != CoreChannel.values.last) const SizedBox(height: 12),
+        ],
+        const SizedBox(height: 16),
+        _DownloadOptionsCard(
+          viaProxy: _viaProxy,
+          proxyPort: widget.controller.settings.mixedPort,
+          mirrorController: _mirrorCtrl,
+          onViaProxyChanged: _downloading
+              ? null
+              : (value) => _updateDownloadOptions(viaProxy: value),
+          onApplyMirror: _downloading
+              ? null
+              : () => _updateDownloadOptions(
+                    mirrorPrefix: _mirrorCtrl.text.trim(),
+                  ),
+        ),
+        const SizedBox(height: 16),
+        _SourceCard(
+          controller: _repoCtrl,
+          onSave: _downloading ? null : _saveRepo,
+          onReset: () {
+            _repoCtrl.text = CoreDownloadService.defaultRepo;
+            _saveRepo();
+          },
+        ),
+      ],
+    );
+    if (widget.embedded) {
+      return content;
+    }
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: content,
     );
   }
 
@@ -696,6 +731,8 @@ class _ChannelCard extends StatelessWidget {
     required this.onDownload,
     required this.onOpenUrl,
     this.blocked = false,
+    this.checking = false,
+    this.onCheckUpdate,
   });
 
   final CoreChannel channel;
@@ -708,6 +745,8 @@ class _ChannelCard extends StatelessWidget {
   /// 另一条通道正在下载，本通道的下载按钮需禁用（核心目录只有一份）。
   final bool blocked;
 
+  final bool checking;
+  final VoidCallback? onCheckUpdate;
   final CoreDownloadProgress? progress;
   final void Function(CoreRelease) onDownload;
   final void Function(String) onOpenUrl;
@@ -760,9 +799,31 @@ class _ChannelCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           if (rel == null)
-            Text(
-              '未获取到该通道的发布信息',
-              style: TextStyle(fontSize: 12, color: mc.inkMuted),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '未获取到该通道的发布信息',
+                    style: TextStyle(fontSize: 12, color: mc.inkMuted),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: onCheckUpdate,
+                  icon: checking
+                      ? const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 16),
+                  label: Text(checking ? '检测中' : '检查更新'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 32),
+                  ),
+                ),
+              ],
             )
           else ...[
             Row(
