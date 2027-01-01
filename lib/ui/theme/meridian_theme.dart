@@ -739,15 +739,33 @@ class MeridianTheme {
               fillColor: dark
                   ? const Color(0x880B1324)
                   : const Color(0xB8FFFFFF),
-              isDense: true,
               contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 8,
+                horizontal: 14,
+                vertical: 14,
               ),
+              floatingLabelBehavior: FloatingLabelBehavior.auto,
               labelStyle: TextStyle(
                 color: colorScheme.onSurfaceVariant,
                 fontSize: MeridianType.body,
+                height: 1.2,
               ),
+              floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+                final color = states.contains(WidgetState.error)
+                    ? colorScheme.error
+                    : states.contains(WidgetState.focused)
+                    ? palette.accent
+                    : states.contains(WidgetState.disabled)
+                    ? palette.inkMuted.withValues(alpha: 0.65)
+                    : colorScheme.onSurfaceVariant;
+                return TextStyle(
+                  fontFamily: primaryFont,
+                  fontFamilyFallback: sans,
+                  color: color,
+                  fontSize: MeridianType.label,
+                  fontWeight: FontWeight.w500,
+                  height: 1.0,
+                );
+              }),
               hintStyle: TextStyle(
                 color: palette.inkMuted,
                 fontSize: MeridianType.body,
@@ -756,24 +774,24 @@ class MeridianTheme {
                 borderRadius: BorderRadius.circular(radiusControl),
                 borderSide: BorderSide(
                   color: dark
-                      ? Colors.white.withValues(alpha: 0.22)
-                      : const Color(0x3613223E),
+                      ? Colors.white.withValues(alpha: 0.24)
+                      : const Color(0x3D13223E),
                 ),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(radiusControl),
                 borderSide: BorderSide(
                   color: dark
-                      ? Colors.white.withValues(alpha: 0.22)
-                      : const Color(0x3613223E),
+                      ? Colors.white.withValues(alpha: 0.24)
+                      : const Color(0x3D13223E),
                 ),
               ),
               disabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(radiusControl),
                 borderSide: BorderSide(
                   color: dark
-                      ? Colors.white.withValues(alpha: 0.10)
-                      : const Color(0x1E13223E),
+                      ? Colors.white.withValues(alpha: 0.12)
+                      : const Color(0x2213223E),
                 ),
               ),
               focusedBorder: OutlineInputBorder(
@@ -783,37 +801,95 @@ class MeridianTheme {
                   width: MeridianElevation.focusBorderWidth,
                 ),
               ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(
+                  color: colorScheme.error.withValues(alpha: 0.85),
+                ),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(
+                  color: colorScheme.error,
+                  width: MeridianElevation.focusBorderWidth,
+                ),
+              ),
             )
           : InputDecorationTheme(
               filled: true,
               fillColor: dark
                   ? palette.surfaceRecessed
                   : colorScheme.surfaceContainerLowest,
-              isDense: true,
               contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 8,
+                horizontal: 14,
+                vertical: 14,
               ),
+              floatingLabelBehavior: FloatingLabelBehavior.auto,
               labelStyle: TextStyle(
                 color: colorScheme.onSurfaceVariant,
                 fontSize: MeridianType.body,
+                height: 1.2,
               ),
+              floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+                final color = states.contains(WidgetState.error)
+                    ? colorScheme.error
+                    : states.contains(WidgetState.focused)
+                    ? colorScheme.primary
+                    : states.contains(WidgetState.disabled)
+                    ? palette.inkMuted.withValues(alpha: 0.65)
+                    : colorScheme.onSurfaceVariant;
+                return TextStyle(
+                  fontFamily: primaryFont,
+                  fontFamilyFallback: sans,
+                  color: color,
+                  fontSize: MeridianType.label,
+                  fontWeight: FontWeight.w500,
+                  height: 1.0,
+                );
+              }),
               hintStyle: TextStyle(
                 color: palette.inkMuted,
                 fontSize: MeridianType.body,
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(radiusControl),
-                borderSide: BorderSide(color: colorScheme.outlineVariant),
+                borderSide: BorderSide(
+                  color: colorScheme.outline.withValues(
+                    alpha: dark ? 0.72 : 0.68,
+                  ),
+                ),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(radiusControl),
-                borderSide: BorderSide(color: colorScheme.outlineVariant),
+                borderSide: BorderSide(
+                  color: colorScheme.outline.withValues(
+                    alpha: dark ? 0.72 : 0.68,
+                  ),
+                ),
+              ),
+              disabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.65),
+                ),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(radiusControl),
                 borderSide: BorderSide(
                   color: colorScheme.primary,
+                  width: MeridianElevation.focusBorderWidth,
+                ),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(
+                  color: colorScheme.error.withValues(alpha: 0.85),
+                ),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(radiusControl),
+                borderSide: BorderSide(
+                  color: colorScheme.error,
                   width: MeridianElevation.focusBorderWidth,
                 ),
               ),

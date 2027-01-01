@@ -8,7 +8,7 @@ import '../theme/meridian_theme.dart';
 ///
 /// 统一所有弹窗的表层色、1px 边框、圆角、标题栏（含可选图标与关闭按钮）、
 /// 内容区自适应宽度与移动端安全边距，以及底部分隔操作栏（窄屏自动换行不溢出）。
-class MeridianDialog extends StatelessWidget {
+class MeridianDialog extends StatefulWidget {
   const MeridianDialog({
     super.key,
     required this.title,
@@ -41,6 +41,27 @@ class MeridianDialog extends StatelessWidget {
   final EdgeInsetsGeometry? contentPadding;
 
   @override
+  State<MeridianDialog> createState() => _MeridianDialogState();
+}
+
+class _MeridianDialogState extends State<MeridianDialog> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        Tooltip.dismissAllToolTips();
+      }
+    });
+  }
+
+  EdgeInsets _resolveScrollPadding(BuildContext context, EdgeInsetsGeometry raw) {
+    final resolved = raw.resolve(Directionality.of(context));
+    if (resolved.bottom >= MeridianSpace.lg) return resolved;
+    return resolved.copyWith(bottom: MeridianSpace.lg);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -50,14 +71,14 @@ class MeridianDialog extends StatelessWidget {
     final insetH = compact ? MeridianSpace.md : MeridianSpace.lg;
     final insetV = compact ? MeridianSpace.md : MeridianSpace.lg;
     final edge = compact ? MeridianSpace.md : MeridianSpace.lg;
-    final maxH = (size.height - insetV * 2) * maxHeightFactor;
+    final maxH = (size.height - insetV * 2) * widget.maxHeightFactor;
     final effectivePadding =
-        contentPadding ??
+        widget.contentPadding ??
         EdgeInsets.symmetric(horizontal: edge, vertical: MeridianSpace.md);
 
     final dialogBody = ConstrainedBox(
       constraints: BoxConstraints(
-        maxWidth: maxWidth,
+        maxWidth: widget.maxWidth,
         maxHeight: maxH > 220 ? maxH : size.height - insetV * 2,
       ),
       child: Column(
@@ -66,18 +87,18 @@ class MeridianDialog extends StatelessWidget {
         children: [
           _buildHeader(context, theme, mc, compact),
           Divider(height: 1, thickness: 1, color: mc.borderSubtle),
-          if (scrollable)
+          if (widget.scrollable)
             Flexible(
-              child: SingleChildScrollView(
-                padding: effectivePadding,
-                child: content,
+              child: _MeridianDialogScrollView(
+                padding: _resolveScrollPadding(context, effectivePadding),
+                child: widget.content,
               ),
             )
           else
             Flexible(
-              child: Padding(padding: effectivePadding, child: content),
+              child: Padding(padding: effectivePadding, child: widget.content),
             ),
-          if (actions.isNotEmpty) ...[
+          if (widget.actions.isNotEmpty) ...[
             Divider(height: 1, thickness: 1, color: mc.borderSubtle),
             Padding(
               padding: EdgeInsets.symmetric(
@@ -87,11 +108,11 @@ class MeridianDialog extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: Wrap(
-                  spacing: MeridianSpace.xs,
+                  spacing: MeridianSpace.sm,
                   runSpacing: MeridianSpace.xs,
                   alignment: WrapAlignment.end,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  children: actions,
+                  children: widget.actions,
                 ),
               ),
             ),
@@ -113,6 +134,7 @@ class MeridianDialog extends StatelessWidget {
           radius: MeridianRadius.lg,
           padding: EdgeInsets.zero,
           showShadow: true,
+          modal: true,
           child: dialogBody,
         ),
       );
@@ -139,11 +161,18 @@ class MeridianDialog extends StatelessWidget {
     bool compact,
   ) {
     final colorScheme = theme.colorScheme;
-    final hasCustomIconColor = iconColor != null;
+    final dark = theme.brightness == Brightness.dark;
+    final hasCustomIconColor = widget.iconColor != null;
     final badgeBg = hasCustomIconColor
-        ? iconColor!.withValues(alpha: 0.14)
+        ? widget.iconColor!.withValues(alpha: dark ? 0.16 : 0.12)
         : colorScheme.secondaryContainer;
-    final resolvedIconColor = iconColor ?? colorScheme.onSecondaryContainer;
+    final badgeBorder = hasCustomIconColor
+        ? Border.all(
+            color: widget.iconColor!.withValues(alpha: dark ? 0.28 : 0.20),
+          )
+        : null;
+    final resolvedIconColor =
+        widget.iconColor ?? colorScheme.onSecondaryContainer;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         compact ? MeridianSpace.md : MeridianSpace.lg,
@@ -154,16 +183,17 @@ class MeridianDialog extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (icon != null) ...[
+          if (widget.icon != null) ...[
             Container(
               width: 32,
               height: 32,
               decoration: BoxDecoration(
                 color: badgeBg,
                 borderRadius: MeridianRadius.rSm,
+                border: badgeBorder,
               ),
               child: Icon(
-                icon,
+                widget.icon,
                 size: MeridianIconSize.md,
                 color: resolvedIconColor,
               ),
@@ -176,7 +206,7 @@ class MeridianDialog extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  title,
+                  widget.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium?.copyWith(
@@ -185,26 +215,28 @@ class MeridianDialog extends StatelessWidget {
                     color: colorScheme.onSurface,
                   ),
                 ),
-                if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
+                if (widget.subtitle != null &&
+                    widget.subtitle!.trim().isNotEmpty) ...[
                   const SizedBox(height: MeridianSpace.xxs),
                   Text(
-                    subtitle!,
+                    widget.subtitle!,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       fontSize: MeridianType.caption,
-                      color: mc.inkMuted,
+                      height: 1.35,
+                      color: mc.inkSecondary,
                     ),
                   ),
                 ],
               ],
             ),
           ),
-          if (titleTrailing != null) ...[
+          if (widget.titleTrailing != null) ...[
             const SizedBox(width: MeridianSpace.xs),
-            titleTrailing!,
+            widget.titleTrailing!,
           ],
-          if (showCloseButton) ...[
+          if (widget.showCloseButton) ...[
             const SizedBox(width: MeridianSpace.xs),
             IconButton(
               tooltip: '关闭',
@@ -219,10 +251,104 @@ class MeridianDialog extends StatelessWidget {
                 size: MeridianIconSize.md,
                 color: mc.inkMuted,
               ),
-              onPressed: onClose ?? () => Navigator.of(context).pop(),
+              onPressed: widget.onClose ?? () => Navigator.of(context).pop(),
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _MeridianDialogScrollView extends StatefulWidget {
+  const _MeridianDialogScrollView({required this.padding, required this.child});
+
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  State<_MeridianDialogScrollView> createState() =>
+      _MeridianDialogScrollViewState();
+}
+
+class _MeridianDialogScrollViewState extends State<_MeridianDialogScrollView> {
+  final ScrollController _controller = ScrollController();
+  bool _isScrollable = false;
+  bool _canScrollDown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncMetrics());
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _syncMetrics([ScrollMetrics? metrics]) {
+    if (!mounted) return;
+    final ScrollMetrics? m =
+        metrics ?? (_controller.hasClients ? _controller.position : null);
+    if (m == null) return;
+    final scrollable = m.maxScrollExtent > 1.0;
+    final canScrollDown = scrollable && m.pixels < m.maxScrollExtent - 1.0;
+    if (scrollable != _isScrollable || canScrollDown != _canScrollDown) {
+      setState(() {
+        _isScrollable = scrollable;
+        _canScrollDown = canScrollDown;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scrollContent = SingleChildScrollView(
+      controller: _controller,
+      padding: widget.padding,
+      child: widget.child,
+    );
+
+    final masked = _canScrollDown
+        ? ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) {
+              const fadeHeight = 24.0;
+              final start = bounds.height <= fadeHeight
+                  ? 0.0
+                  : (bounds.height - fadeHeight) / bounds.height;
+              return LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, start, 1.0],
+                colors: const [Colors.white, Colors.white, Colors.transparent],
+              ).createShader(bounds);
+            },
+            child: scrollContent,
+          )
+        : scrollContent;
+
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification.depth == 0) {
+          _syncMetrics(notification.metrics);
+        }
+        return false;
+      },
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          if (notification.depth == 0) {
+            _syncMetrics(notification.metrics);
+          }
+          return false;
+        },
+        child: Scrollbar(
+          controller: _controller,
+          thumbVisibility: _isScrollable,
+          child: masked,
+        ),
       ),
     );
   }

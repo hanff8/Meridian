@@ -111,6 +111,7 @@ class _MeridianShellState extends State<MeridianShell> {
   /// 移动端没有侧边栏，把日志 / DNS / 路由 / 设置压成带返回键的普通路由，
   /// 避免出现旧版「越界索引回退到控制台」的问题。
   void _openTab(MeridianTab tab) {
+    Tooltip.dismissAllToolTips();
     if (tab == MeridianTab.dnsQuery) {
       _requestsTabNotifier.value = RequestsPrimaryTab.dns;
     }

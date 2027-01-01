@@ -1421,33 +1421,47 @@ class MeridianGlassSurface extends StatelessWidget {
   }
 
   /// 静态悬浮工具栏 / 侧边栏的高透折光参数（搭配 [AdaptiveLiquidGlassLayer] + [GlassQuality.premium]）。
+  ///
+  /// 传入 [modal] 为 `true` 时切换为高模糊、高不透明度模态衬底，避免弹窗背后
+  /// 的高饱和度进度条或按钮穿透影响表单文字可读性。
   static LiquidGlassSettings chromeSettingsFor({
     required bool dark,
     required Color accent,
     bool highlighted = false,
     Color? tintColor,
+    bool modal = false,
   }) {
     final baseTint =
         tintColor ??
-        (dark
-            ? Color.alphaBlend(
-                accent.withValues(alpha: highlighted ? 0.10 : 0.02),
-                const Color(0x470B1526),
-              )
-            : Color.alphaBlend(
-                accent.withValues(alpha: highlighted ? 0.08 : 0.0),
-                const Color(0x5CEFF6FF),
-              ));
+        (modal
+            ? (dark
+                  ? Color.alphaBlend(
+                      accent.withValues(alpha: highlighted ? 0.08 : 0.0),
+                      const Color(0xBD0B1322),
+                    )
+                  : Color.alphaBlend(
+                      accent.withValues(alpha: highlighted ? 0.06 : 0.0),
+                      const Color(0xC9F4F8FF),
+                    ))
+            : (dark
+                  ? Color.alphaBlend(
+                      accent.withValues(alpha: highlighted ? 0.10 : 0.02),
+                      const Color(0x470B1526),
+                    )
+                  : Color.alphaBlend(
+                      accent.withValues(alpha: highlighted ? 0.08 : 0.0),
+                      const Color(0x5CEFF6FF),
+                    )));
     return LiquidGlassSettings(
-      blur: dark ? 11 : 13,
-      thickness: 34,
-      refractiveIndex: 1.32,
-      saturation: dark ? 1.58 : 1.44,
-      lightIntensity: dark ? 0.84 : 0.94,
+      blur: modal ? (dark ? 22 : 24) : (dark ? 11 : 13),
+      thickness: modal ? 24 : 34,
+      refractiveIndex: modal ? 1.16 : 1.32,
+      saturation: modal ? (dark ? 1.14 : 1.12) : (dark ? 1.58 : 1.44),
+      lightIntensity: modal ? (dark ? 0.56 : 0.72) : (dark ? 0.84 : 0.94),
       ambientStrength: dark ? 0.18 : 0.24,
-      glowIntensity: 0.75,
+      glowIntensity: modal ? 0.35 : 0.75,
       shadowElevation: 0.0,
-      chromaticAberration: 0.038,
+      chromaticAberration: modal ? 0.012 : 0.038,
       specularSharpness: GlassSpecularSharpness.sharp,
       whitenStrength: dark ? 0.01 : 0.04,
       whitenGated: !dark,
@@ -1687,6 +1701,7 @@ class MeridianGlassChromePanel extends StatelessWidget {
     this.highlightColor,
     this.showShadow = true,
     this.blendAmount = 10.0,
+    this.modal = false,
   });
 
   final Widget child;
@@ -1697,6 +1712,9 @@ class MeridianGlassChromePanel extends StatelessWidget {
   final Color? highlightColor;
   final bool showShadow;
   final double blendAmount;
+
+  /// 为模态弹窗启用更高的底色不透明度与模糊半径，保障表单文字可读性。
+  final bool modal;
 
   @override
   Widget build(BuildContext context) {
@@ -1709,6 +1727,7 @@ class MeridianGlassChromePanel extends StatelessWidget {
       dark: dark,
       accent: accent,
       highlighted: highlighted,
+      modal: modal,
     );
 
     final Widget panel = MeridianSpecularRim(
@@ -1741,10 +1760,23 @@ class MeridianGlassChromePanel extends StatelessWidget {
                         gradient: LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [
-                            mc.onOcean.withValues(alpha: dark ? 0.04 : 0.14),
-                            mc.surface.withValues(alpha: dark ? 0.05 : 0.06),
-                          ],
+                          colors: modal
+                              ? [
+                                  mc.surfaceElevated.withValues(
+                                    alpha: dark ? 0.72 : 0.78,
+                                  ),
+                                  mc.surface.withValues(
+                                    alpha: dark ? 0.78 : 0.84,
+                                  ),
+                                ]
+                              : [
+                                  mc.onOcean.withValues(
+                                    alpha: dark ? 0.04 : 0.14,
+                                  ),
+                                  mc.surface.withValues(
+                                    alpha: dark ? 0.05 : 0.06,
+                                  ),
+                                ],
                         ),
                       ),
                       child: const SizedBox.expand(),
